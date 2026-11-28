@@ -81,6 +81,12 @@ double Calculator::ceil(double a) const {
 // BigReal
 // -----------------
 
+/// A product of a cut operand, (1/3)^{40}*3^{41}, sits under the integer it is only in its
+/// noise; it is that integer, as the integer readers take it (#288).
+BigReal Calculator::mul(const BigReal &a, const BigReal &b) const {
+    return calc_detail::snap_integer(a * b);
+}
+
 BigReal Calculator::div(const BigReal &a, const BigReal &b) const {
     calc_detail::require_nonzero(b);
     return calc_detail::checked_div(a, b);

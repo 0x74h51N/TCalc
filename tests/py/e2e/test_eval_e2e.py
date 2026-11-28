@@ -992,6 +992,8 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("gamma((1/3)^{40}*3^{41})", "2", id="noise-under-integer-gamma"),
         param("intdiv((1/3)^{40}*3^{41},1)", "3", id="noise-under-integer-intdiv"),
         param("mod((1/3)^{40}*3^{41},3)", "0", id="noise-under-integer-mod"),
+        param("(1/3)^{40}*3^{41}", "3", id="noise-under-integer-product"),
+        param("ln(((1/3)^{40}*3^{41})/3)", "0", id="noise-under-integer-product-ln"),
         param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
         param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
         param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
@@ -1071,6 +1073,7 @@ def test_bigreal_close_results(expr: str, exact: str) -> None:
         param("mod((3^{40}+12)/3^{39},3)", "2.9610948023891852693e-18", id="div-near-mod-over"),
         param("mod(3^{40}/(3^{39}+12),3)", "2.9999999999999999911", id="div-near-mod-under"),
         param("mod((2*10^{60}+1)/2,1)", "0.50000000000000000000", id="div-half-mod"),
+        param("(1/3)^{40}*(3^{41}+12)", "3.0000000000000000010", id="product-near-3"),
     ],
 )
 def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:

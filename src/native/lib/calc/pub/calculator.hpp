@@ -60,7 +60,7 @@ class Calculator {
     // BigReal ops (real-only, extended range)
     BigReal add(const BigReal &a, const BigReal &b) const { return a + b; }
     BigReal sub(const BigReal &a, const BigReal &b) const { return a - b; }
-    BigReal mul(const BigReal &a, const BigReal &b) const { return a * b; }
+    BigReal mul(const BigReal &a, const BigReal &b) const;
     BigReal div(const BigReal &a, const BigReal &b) const;
     BigReal pow(const BigReal &a, const BigReal &b) const;
     BigReal exp(const BigReal &a) const;
