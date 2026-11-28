@@ -105,6 +105,15 @@ inline bool whole(const Rational &y) {
     return y.denominator() == 1;
 }
 
+/// y as an int64 when it is one exactly; an integer-only reader takes it, not its double.
+inline std::optional<std::int64_t> whole_int64(const BigReal &y) {
+    static const BigReal kMax(std::numeric_limits<std::int64_t>::max());
+    static const BigReal kMin(std::numeric_limits<std::int64_t>::min());
+    if (!whole(y) || y > kMax || y < kMin)
+        return std::nullopt;
+    return y.convert_to<std::int64_t>();
+}
+
 /// Whether y is an integer at the precision BigReal advertises, not off its guard digits.
 inline bool snapped_whole(const BigReal &y) {
     return whole(snap_integer(y));

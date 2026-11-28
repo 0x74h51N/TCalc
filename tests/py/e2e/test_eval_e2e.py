@@ -587,6 +587,13 @@ def _eval(expr: str) -> object:
         param("gcd(3^{40}/3^{39},6)", "int", "3", id="gcd-bigreal-exact-quotient"),
         param("lcm(3^{40}/3^{39},4)", "int", "12", id="lcm-bigreal-exact-quotient"),
         param("gcd(7^{30}/7^{29},21)", "int", "7", id="gcd-bigreal-exact-quotient-7"),
+        param("\\sum_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="sum-bigreal-exact-upper-bound"),
+        param(
+            "\\prod_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="prod-bigreal-exact-upper-bound"
+        ),
+        param(
+            "\\sum_{n=3^{40}/3^{39}}^{5} n", "Rational", "12", id="sum-bigreal-exact-lower-bound"
+        ),
         param("gcd(10^20+5,15)", "int", "15", id="gcd-bigreal-odd-past-int64"),
         param("gcd(3^40,3^39)", "int", "4052555153018976267", id="gcd-powers-of-three-past-int64"),
         param("gcd(2^62,4)", "int", "4", id="gcd-two-to-62"),

@@ -338,6 +338,13 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
             a = lift_to_big(a);
         return args;
     }
+    // An int64-only op (nCr, nPr) reads a whole BigReal as its integer; as a double the int64
+    // arm below refuses it.
+    if (has_big && arms == arm_bit(Arm::Int64))
+        for (auto &a : args)
+            if (const auto *b = std::get_if<BigReal>(&a))
+                if (const auto i = calc_detail::whole_int64(*b))
+                    a = Value{*i};
     // Never demote a BigReal a double cannot hold: it exists for that. One a double holds,
     // such as an exact result past int64, goes on below as the double it was before it widened.
     // Past double's range the conversion is inf; below DBL_MIN boost gives 0, never a subnormal.
@@ -847,6 +854,9 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 
 /// A bound must be a whole number: 2.5 is an error, not a truncation.
 std::int64_t require_integer(const Value &v, std::string_view op_name) {
+    if (const auto *b = std::get_if<BigReal>(&v))
+        if (const auto i = calc_detail::whole_int64(*b))
+            return *i;
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));

@@ -252,6 +252,8 @@ def test_call_arg_errors(expr: str, expected_msg_substr: str) -> None:
         param("intdiv(7,2)", 3, id="intdiv"),
         param("nCr(5,2)", 10, id="ncr"),
         param("nPr(5,2)", 20, id="npr"),
+        param("nCr(3^{40}/3^{39},2)", 3, id="ncr-bigreal-exact-quotient"),
+        param("nPr(3^{40}/3^{39},2)", 6, id="npr-bigreal-exact-quotient"),
     ],
 )
 def test_fixed_arity_calls(expr: str, expected: int) -> None:
@@ -272,6 +274,11 @@ def test_fixed_arity_calls(expr: str, expected: int) -> None:
         param("mod 5", "mod must be written as mod(...)", id="bare-no-parens"),
         param("4 mod 3", "mod must be written as mod(...)", id="bare-infix"),
         param("4 nCr 3", "nCr must be written as nCr(...)", id="bare-infix-ncr"),
+        param(
+            "nCr(3^{40}/(3^{39}-12),2)",
+            "choose is only defined for integers",
+            id="ncr-bigreal-near-integer",
+        ),
     ],
 )
 def test_fixed_arity_errors(expr: str, expected_msg_substr: str) -> None:

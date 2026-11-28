@@ -1840,6 +1840,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "product non-integer bound",
          .input = "\\prod_{m=1}^{2.5} m",
          .expected = "Product limits must be whole numbers."},
+        {.id = "sum bound near an integer",
+         .input = "\\sum_{n=1}^{3^{40}/(3^{39}+12)} n",
+         .expected = "Sum limits must be whole numbers."},
+        {.id = "sum whole bound past int64",
+         .input = "\\sum_{n=1}^{10^{19}} n",
+         .expected = "Sum limits must be whole numbers."},
     };
 
     for (const auto &tc : iterated_msg_cases) {
