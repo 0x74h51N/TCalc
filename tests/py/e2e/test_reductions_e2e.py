@@ -254,6 +254,7 @@ def test_call_arg_errors(expr: str, expected_msg_substr: str) -> None:
         param("nPr(5,2)", 20, id="npr"),
         param("nCr(3^{40}/3^{39},2)", 3, id="ncr-bigreal-exact-quotient"),
         param("nPr(3^{40}/3^{39},2)", 6, id="npr-bigreal-exact-quotient"),
+        param("nCr((1/3)^{40}*3^{41},2)", 3, id="ncr-bigreal-noise-under-integer"),
     ],
 )
 def test_fixed_arity_calls(expr: str, expected: int) -> None:

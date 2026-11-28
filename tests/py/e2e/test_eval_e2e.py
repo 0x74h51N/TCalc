@@ -587,6 +587,13 @@ def _eval(expr: str) -> object:
         param("gcd(3^{40}/3^{39},6)", "int", "3", id="gcd-bigreal-exact-quotient"),
         param("lcm(3^{40}/3^{39},4)", "int", "12", id="lcm-bigreal-exact-quotient"),
         param("gcd(7^{30}/7^{29},21)", "int", "7", id="gcd-bigreal-exact-quotient-7"),
+        param("gcd((1/3)^{40}*3^{41},6)", "int", "3", id="gcd-bigreal-noise-under-integer"),
+        param(
+            "\\sum_{n=1}^{(1/3)^{40}*3^{41}} n",
+            "Rational",
+            "6",
+            id="sum-bigreal-noise-under-integer-bound",
+        ),
         param("\\sum_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="sum-bigreal-exact-upper-bound"),
         param(
             "\\prod_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="prod-bigreal-exact-upper-bound"
@@ -969,6 +976,25 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("intdiv((3^{40}+12)/3^{39},1)", "3", id="div-near-intdiv-over"),
         param("((3+10^{-60})*7)/7", "3." + "0" * 59 + "1", id="div-exact-past-promised-digits"),
         param("mod(((3+10^{-60})*7)/7,1)", "1e-60", id="div-exact-mod-past-promised-digits"),
+        param("3^{40}*3^{-39}", "3", id="fraction-by-bigreal"),
+        param("(3^{40}*3^{-39})!", "6", id="fraction-by-bigreal-factorial"),
+        param("ln((3^{40}*3^{-39})/3)", "0", id="fraction-by-bigreal-ln"),
+        param("mod((1/3)*3^{41},3)", "0", id="fraction-by-bigreal-mod"),
+        param("mod((3/7)*(7*10^{60}),3)", "0", id="fraction-by-bigreal-mod-7"),
+        param(
+            "intdiv((3/7)*(7*10^{20}),1)", "300000000000000000000", id="fraction-by-bigreal-intdiv"
+        ),
+        param("mod(3^{40}/(3/7),7)", "0", id="bigreal-over-fraction-mod"),
+        param("mod((3^{40}*7)/(7/3),3)", "0", id="bigreal-over-fraction-mod-3"),
+        param("(10/3)*(3*10^{18})", "10000000000000000000", id="fraction-product-past-int64"),
+        param("mod((10/3)*(3*10^{18}),10)", "0", id="fraction-product-past-int64-mod"),
+        param("((1/3)^{40}*3^{41})!", "6", id="noise-under-integer-factorial"),
+        param("gamma((1/3)^{40}*3^{41})", "2", id="noise-under-integer-gamma"),
+        param("intdiv((1/3)^{40}*3^{41},1)", "3", id="noise-under-integer-intdiv"),
+        param("mod((1/3)^{40}*3^{41},3)", "0", id="noise-under-integer-mod"),
+        param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
+        param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
+        param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:

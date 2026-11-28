@@ -71,15 +71,19 @@ struct BigDivRem {
     BigReal rem;
 };
 
-/// v snapped to the integer it already equals at the precision BigReal advertises.
-/// cpp_dec_float keeps more digits internally than it promises, so a value that is exactly
-/// N at 50 digits can sit just under N in the rest, and the integer extractions read those.
+/// The digits BigReal's arithmetic is right to: Boost's division and product are off by up to
+/// 1e-64 relative, past the 50 it promises (docs/superpowers/findings/combinatorics.md,
+/// 2026-11-28). A digit past these is noise; one before them, like the .5 of 10^{60}+1/2, is not.
+constexpr int kBigRealRightDigits = 62;
+
+/// v snapped to the integer it equals at the digits BigReal's arithmetic is right to: a value
+/// that is exactly N can sit just under N in the noise, and the integer extractions read it.
 /// Never snaps to zero: that would turn ceil of a tiny positive value into 0.
 inline BigReal snap_integer(const BigReal &v) {
     using boost::multiprecision::abs;
     using boost::multiprecision::pow;
     using boost::multiprecision::round;
-    static const BigReal resolution = pow(BigReal(kDecimalBase), -kBigRealPrecisionDigits);
+    static const BigReal resolution = pow(BigReal(kDecimalBase), -kBigRealRightDigits);
     BigReal n = round(v);
     if (n == v || n == 0) {
         return v;
@@ -105,16 +109,17 @@ inline bool whole(const Rational &y) {
     return y.denominator() == 1;
 }
 
-/// y as an int64 when it is one exactly; an integer-only reader takes it, not its double.
+/// The integer y stands for, as an int64; an integer-only reader takes it, not its double.
 inline std::optional<std::int64_t> whole_int64(const BigReal &y) {
     static const BigReal kMax(std::numeric_limits<std::int64_t>::max());
     static const BigReal kMin(std::numeric_limits<std::int64_t>::min());
-    if (!whole(y) || y > kMax || y < kMin)
+    const BigReal n = snap_integer(y);
+    if (!whole(n) || n > kMax || n < kMin)
         return std::nullopt;
-    return y.convert_to<std::int64_t>();
+    return n.convert_to<std::int64_t>();
 }
 
-/// Whether y is an integer at the precision BigReal advertises, not off its guard digits.
+/// Whether y is an integer at the digits BigReal's arithmetic is right to, not off its noise.
 inline bool snapped_whole(const BigReal &y) {
     return whole(snap_integer(y));
 }
@@ -170,21 +175,17 @@ inline std::optional<Calculator::Complex> integer_power(Calculator::Complex x, i
     return r;
 }
 
-/// The digits a BigReal quotient is checked at: Boost's division is good to about 64
-/// (docs/superpowers/findings/combinatorics.md, 2026-11-28).
-constexpr int kCheckedQuotientDigits = 62;
-
 /// a / b, the short quotient when Boost's own product gives a back: Boost divides as
 /// a * (1/b), which leaves an exact quotient under itself (#288).
 inline BigReal checked_div(const BigReal &a, const BigReal &b) {
     using boost::multiprecision::isfinite;
     using boost::multiprecision::round;
     BigReal q = a / b;
-    if (q == 0 || !isfinite(q))
+    if (!isfinite(q))
         return q;
     // Powers of ten from text: a multiplication by one is exact, a division would not be.
     const auto pow10 = [](auto n) { return BigReal("1e" + std::to_string(n)); };
-    const auto shift = kCheckedQuotientDigits - 1 - q.backend().order();
+    const auto shift = kBigRealRightDigits - 1 - q.backend().order();
     BigReal c = round(q * pow10(shift)) * pow10(-shift);
     if (c != q && c * b == a)
         return c;
@@ -194,9 +195,12 @@ inline BigReal checked_div(const BigReal &a, const BigReal &b) {
 /// Truncated division: quotient toward zero, plus its remainder. cpp_dec_float divides
 /// through a Newton-Raphson reciprocal, so an exact division lands just under its integer
 /// quotient and trunc drops a unit. A remainder reaching the divisor is what catches that.
-inline BigDivRem trunc_div(const BigReal &a, const BigReal &b) {
+/// An operand reads as the integer it stands for, as floor and trunc read it.
+inline BigDivRem trunc_div(const BigReal &dividend, const BigReal &divisor) {
     using boost::multiprecision::abs;
     using boost::multiprecision::trunc;
+    const BigReal a = snap_integer(dividend);
+    const BigReal b = snap_integer(divisor);
     BigReal q = trunc(checked_div(a, b));
     BigReal r = a - q * b;
     if (abs(r) >= abs(b)) {

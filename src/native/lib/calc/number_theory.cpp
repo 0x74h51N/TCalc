@@ -153,9 +153,10 @@ BigInt whole_operand(const BigReal &b, const char *name) {
     static const BigReal kRoundedFrom = mp::pow(BigReal(kDecimalBase), kExactBigDigits);
     if (BigReal(abs(b)) >= kRoundedFrom)
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
-    if (!whole(b))
+    const BigReal n = snap_integer(b);
+    if (!whole(n))
         throw CalculatorError(tcalc::errmsg::integers_only(name).c_str());
-    return whole_of(b);
+    return whole_of(n);
 }
 
 BigInt whole_operand(const Rational &r, const char *name) {

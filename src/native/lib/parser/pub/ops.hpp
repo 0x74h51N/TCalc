@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/calculator.hpp"
@@ -950,6 +951,9 @@ enum class Trait : std::uint8_t {
     /// The range rule guards only the double kernel: an exact arm takes integers whole and
     /// its overflow retries in BigReal.
     DoubleKernelRange,
+    /// A fraction beside a BigReal is read as its numerator and denominator by the op's
+    /// exact_retry, not lifted: 1/3 cut to BigReal's digits leaves 3^{40}*3^{-39} under 3.
+    ExactFraction,
     Count,
 };
 using TraitMask = std::uint8_t;
@@ -1085,6 +1089,27 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
     return Value{c.real_power(x, y)};
 }
 
+/// A Rational or a BigReal as numerator and denominator, each exact in BigReal.
+inline std::pair<BigReal, BigReal> num_den(const Value &v) {
+    if (const auto *r = std::get_if<Rational>(&v))
+        return {BigReal(r->numerator()), BigReal(r->denominator())};
+    return {std::get<BigReal>(v), BigReal(1)};
+}
+
+/// x*y with one division at the end, the checked one.
+inline std::optional<Value> exact_product(const Calculator &c, std::span<const Value> args) {
+    const auto [xn, xd] = num_den(args[0]);
+    const auto [yn, yd] = num_den(args[1]);
+    return Value{c.div(c.mul(xn, yn), c.mul(xd, yd))};
+}
+
+/// x/y with one division at the end, the checked one.
+inline std::optional<Value> exact_quotient(const Calculator &c, std::span<const Value> args) {
+    const auto [xn, xd] = num_den(args[0]);
+    const auto [yn, yd] = num_den(args[1]);
+    return Value{c.div(c.mul(xn, yd), c.mul(xd, yn))};
+}
+
 } // namespace detail
 
 inline constexpr std::array kOpRows = {
@@ -1093,8 +1118,12 @@ inline constexpr std::array kOpRows = {
         with_trait(binary(OpId::Add, TCALC_CALL(add)), Trait::ExactZero), detail::retry_in_big),
     with_retry_arm(
         with_trait(binary(OpId::Sub, TCALC_CALL(sub)), Trait::ExactZero), detail::retry_in_big),
-    with_retry_arm(binary(OpId::Mul, TCALC_CALL(mul)), detail::retry_in_big),
-    with_retry_arm(binary(OpId::Div, TCALC_CALL(div)), detail::retry_in_big),
+    with_exact_retry(
+        with_trait(binary(OpId::Mul, TCALC_CALL(mul)), Trait::ExactFraction),
+        detail::exact_product),
+    with_exact_retry(
+        with_trait(binary(OpId::Div, TCALC_CALL(div)), Trait::ExactFraction),
+        detail::exact_quotient),
     with_exact_retry(
         with_retry_arm(
             with_range(

@@ -6,6 +6,7 @@
 
 #include "eval/pub/eval.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <iterator>
@@ -439,6 +440,13 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // A power whose result cannot fit a double is widened before it runs, not after: the
     // rounding is not reversible once the kernel has returned.
     promote_big(id, args);
+
+    if (ops::has_trait(id, ops::Trait::ExactFraction) && has_arm(arms_present(args), Arm::Big) &&
+        std::ranges::any_of(args, [](const Value &v) {
+            const auto *r = std::get_if<Rational>(&v);
+            return r != nullptr && r->denominator() != 1;
+        }))
+        return promote_range(id, c, args, *ops::exact_retry_of(id)(c, args), unit);
 
     // The domain rule reads a real operand, so it runs on the arguments as they will be
     // dispatched, not as they arrived: coerce is what downcasts a Rational for an op with
