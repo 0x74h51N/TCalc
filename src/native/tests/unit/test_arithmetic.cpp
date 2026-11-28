@@ -121,6 +121,44 @@ void unit_arithmetic(TestContext &ctx) {
         });
     }
 
+    // Boost divides as a * (1/b), so an exact quotient came out under itself (#288).
+    struct BigDivCase {
+        const char *id;
+        BigReal a;
+        BigReal b;
+        BigReal expected;
+    };
+    using boost::multiprecision::pow;
+    const std::vector<BigDivCase> big_div_cases = {
+        {"exact integer", pow(BigReal(3), 40), pow(BigReal(3), 39), BigReal("3")},
+        {"exact half", pow(BigReal(7), 30), BigReal(2) * pow(BigReal(7), 29), BigReal("3.5")},
+        {"exact under one",
+         BigReal(2) * pow(BigReal(3), 39),
+         BigReal(4) * pow(BigReal(3), 39),
+         BigReal("0.5")},
+        {"exact past int64",
+         pow(BigReal(3), 80),
+         pow(BigReal(3), 40),
+         BigReal("12157665459056928801")},
+        {"negative divisor", pow(BigReal(3), 40), -pow(BigReal(3), 39), BigReal("-3")},
+        {"fraction past the promised digits",
+         BigReal("2e60") + BigReal(1),
+         BigReal(2),
+         BigReal("1e60") + BigReal("0.5")},
+        {"near the held digits", BigReal("3e71"), BigReal("1e71"), BigReal("3")},
+        {"near the held digits, not whole",
+         BigReal("3e71") + BigReal(1),
+         BigReal("1e71"),
+         BigReal("3") + BigReal("1e-71")},
+        {"zero dividend", BigReal(0), pow(BigReal(3), 40), BigReal(0)},
+        {"inexact stays Boost's", BigReal(1), BigReal(7), BigReal(1) / BigReal(7)},
+    };
+    for (const auto &tc : big_div_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: div ") + tc.id, [&] {
+            EXPECT_EQ(ctx, c.div(tc.a, tc.b), tc.expected);
+        });
+    }
+
     // BigComplex arithmetic
     const BigComplex bc_a("1.5", "-2.5");
     const BigComplex bc_b("0.5", "0.25");

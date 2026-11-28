@@ -158,7 +158,14 @@ def test_variadic_call_args(expr: str, expected: float) -> None:
             "gcd(10^{60}+1/2,3)", "only defined for integers", id="gcd-bigreal-fraction-past-snap"
         ),
         param(
-            "gcd(3^{40}/3^{39},6)", "only defined for integers", id="gcd-bigreal-just-under-integer"
+            "gcd((3^{40}+12)/3^{39},6)",
+            "only defined for integers",
+            id="gcd-bigreal-just-over-integer",
+        ),
+        param(
+            "gcd(3^{40}/(3^{39}+12),6)",
+            "only defined for integers",
+            id="gcd-bigreal-just-under-integer",
         ),
         param("gcd(10^{19}+1/2,3)", "only defined for integers", id="gcd-bigreal-half-past-int64"),
         param(

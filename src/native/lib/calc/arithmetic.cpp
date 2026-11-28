@@ -83,7 +83,7 @@ double Calculator::ceil(double a) const {
 
 BigReal Calculator::div(const BigReal &a, const BigReal &b) const {
     calc_detail::require_nonzero(b);
-    return a / b;
+    return calc_detail::checked_div(a, b);
 }
 
 BigReal Calculator::intdiv(const BigReal &a, const BigReal &b) const {
