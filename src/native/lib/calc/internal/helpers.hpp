@@ -66,9 +66,9 @@ inline void require_nonzero(const boost::rational<std::int64_t> &x) {
     require(x != 0);
 }
 
-struct BigDivRem {
-    BigReal quot;
-    BigReal rem;
+template <class T> struct DivRem {
+    T quot;
+    T rem;
 };
 
 /// The digits BigReal's arithmetic is right to: Boost's division and product are off by up to
@@ -193,7 +193,7 @@ inline BigReal checked_div(const BigReal &a, const BigReal &b) {
 /// shorten may still land just under its integer, and trunc drops a unit; a remainder reaching
 /// the divisor is what catches that.
 /// An operand reads as the integer it stands for, as floor and trunc read it.
-inline BigDivRem trunc_div(const BigReal &dividend, const BigReal &divisor) {
+inline DivRem<BigReal> trunc_div(const BigReal &dividend, const BigReal &divisor) {
     using boost::multiprecision::abs;
     using boost::multiprecision::trunc;
     const BigReal a = snap_integer(dividend);
@@ -505,6 +505,24 @@ inline std::optional<Rational> narrow(const WideRational &w) {
         den > int256_t(kMax))
         return std::nullopt;
     return Rational(static_cast<std::int64_t>(num), static_cast<std::int64_t>(den));
+}
+
+/// Truncated division of exact operands: an exact quotient has no noise to snap or fix up.
+inline DivRem<WideRational> trunc_div(const Rational &a, const Rational &b) {
+    // Two integers divide in int64, which skips int256's gcd reductions; int64 min by -1 is the
+    // one pair whose quotient leaves int64, and it traps.
+    if (a.denominator() == 1 && b.denominator() == 1 &&
+        !(a.numerator() == std::numeric_limits<std::int64_t>::min() && b.numerator() == -1))
+        return {
+            WideRational(a.numerator() / b.numerator()),
+            WideRational(a.numerator() % b.numerator())};
+    const WideRational x = widen(a);
+    const WideRational y = widen(b);
+    const WideRational q = x / y;
+    // int256 division truncates toward zero, as the double and BigReal arms do.
+    WideRational quot(q.numerator() / q.denominator());
+    WideRational rem = x - y * quot;
+    return {std::move(quot), std::move(rem)};
 }
 
 /// gcd and lcm past int64 (number_theory.cpp, #247) fold whole magnitudes in cpp_int.

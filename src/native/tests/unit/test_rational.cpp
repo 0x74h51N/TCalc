@@ -8,6 +8,11 @@
 #include "calc/pub/calculator.hpp"
 #include "internal/test_helpers.hpp"
 
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
 void unit_rational(TestContext &ctx) {
     Calculator c;
 
@@ -71,6 +76,62 @@ void unit_rational(TestContext &ctx) {
         auto result = Rational(a.frac * b.frac);
         EXPECT_EQ(ctx, result.numerator(), 1LL);
         EXPECT_EQ(ctx, result.denominator(), 1LL);
+    });
+
+    // The exact remainder, sign of the dividend; a double could not hold these (#262).
+    struct RationalModCase {
+        const char *id;
+        Rational x;
+        Rational y;
+        Rational expected;
+    };
+    const std::vector<RationalModCase> rational_mod_cases = {
+        {.id = "fraction", .x = Rational(7, 2), .y = Rational(1, 3), .expected = Rational(1, 6)},
+        {.id = "negative dividend",
+         .x = Rational(-7, 2),
+         .y = Rational(1, 3),
+         .expected = Rational(-1, 6)},
+        {.id = "negative divisor",
+         .x = Rational(7, 2),
+         .y = Rational(-1, 3),
+         .expected = Rational(1, 6)},
+        {.id = "negative both",
+         .x = Rational(-7, 2),
+         .y = Rational(-1, 3),
+         .expected = Rational(-1, 6)},
+        {.id = "integer past 2^53",
+         .x = Rational(9007199254740993),
+         .y = Rational(2),
+         .expected = Rational(1)},
+        {.id = "quotient past int64",
+         .x = Rational(std::numeric_limits<std::int64_t>::max()),
+         .y = Rational(1, 2),
+         .expected = Rational(0)},
+        {.id = "divisor over dividend",
+         .x = Rational(1, 3),
+         .y = Rational(7, 2),
+         .expected = Rational(1, 3)},
+        {.id = "int64 min by minus one",
+         .x = Rational(std::numeric_limits<std::int64_t>::min()),
+         .y = Rational(-1),
+         .expected = Rational(0)},
+    };
+    for (const auto &tc : rational_mod_cases) {
+        test_detail::with_case(ctx, std::string("rational :: mod ") + tc.id, [&] {
+            EXPECT_EQ(ctx, c.mod(tc.x, tc.y), tc.expected);
+        });
+    }
+    // Its quotient 2^63 is past int64.
+    TEST_CASE(ctx, "rational :: intdiv int64 min by minus one throws", {
+        EXPECT_THROWS(
+            ctx, c.intdiv(Rational(std::numeric_limits<std::int64_t>::min()), Rational(-1)));
+    });
+    TEST_CASE(ctx, "rational :: mod zero divisor throws", {
+        EXPECT_THROWS(ctx, c.mod(Rational(7, 2), Rational(0)));
+    });
+    // 2/16000000064000000063: the remainder's denominator is past int64.
+    TEST_CASE(ctx, "rational :: mod remainder past int64 throws", {
+        EXPECT_THROWS(ctx, c.mod(Rational(1, 4000000007), Rational(1, 4000000009)));
     });
 
     // -----------------------------------------------------------------------
