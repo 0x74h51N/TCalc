@@ -255,6 +255,8 @@ def test_call_arg_errors(expr: str, expected_msg_substr: str) -> None:
         param("nCr(3^{40}/3^{39},2)", 3, id="ncr-bigreal-exact-quotient"),
         param("nPr(3^{40}/3^{39},2)", 6, id="npr-bigreal-exact-quotient"),
         param("nCr((1/3)^{40}*3^{41},2)", 3, id="ncr-bigreal-noise-under-integer"),
+        param("nCr((3^{60})^{1/60},2)", 3, id="ncr-bigreal-root-power"),
+        param("nPr(\\sqrt{3^{42}}/3^{20},2)", 6, id="npr-bigreal-sqrt-noise"),
     ],
 )
 def test_fixed_arity_calls(expr: str, expected: int) -> None:
@@ -279,6 +281,9 @@ def test_fixed_arity_calls(expr: str, expected: int) -> None:
             "nCr(3^{40}/(3^{39}-12),2)",
             "choose is only defined for integers",
             id="ncr-bigreal-near-integer",
+        ),
+        param(
+            "nCr(-10^{19},2)", "choose is only defined for integers", id="ncr-bigreal-under-int64"
         ),
     ],
 )

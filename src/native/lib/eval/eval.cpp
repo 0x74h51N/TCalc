@@ -421,7 +421,9 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // the exponent loses q. An even q has no real value and is promoted to its principal
     // complex power below; a complex number set skips this and promotes every q. A root's
     // fractional degree loses its numerator the same way, so it becomes that power first.
-    if (args.size() > 1 && negative_real(args[0]))
+    // A BigReal base takes the root too: Boost's pow on the lifted exponent misses an exact
+    // root in its 50th digit, where the root kernel lands on it (#288).
+    if (args.size() > 1 && (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0])))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
             // A degree whose reciprocal is past int64 takes the ordinary path instead, where
@@ -430,10 +432,12 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
                 if (const auto inv =
                         calc_detail::narrow(calc_detail::WideRational(1) / calc_detail::widen(*e)))
                     return apply(c, OpId::Pow, {args[0], Value{*inv}}, unit);
+            // The root goes first: p/q is in lowest terms, so a rational power has a rational
+            // q-th root, while a p-th power past BigReal's digits rounds before it is rooted.
             if (ops::has_trait(id, ops::Trait::RootExponent) &&
-                calc_detail::odd_integer(e->denominator())) {
-                const Value power = apply(c, id, {args[0], Value{e->numerator()}}, unit);
-                return apply(c, OpId::Root, {power, Value{e->denominator()}}, unit);
+                (!negative_real(args[0]) || calc_detail::odd_integer(e->denominator()))) {
+                const Value root = apply(c, OpId::Root, {args[0], Value{e->denominator()}}, unit);
+                return apply(c, id, {root, Value{e->numerator()}}, unit);
             }
         }
 
