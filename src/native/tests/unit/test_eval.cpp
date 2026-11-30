@@ -650,6 +650,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "sinh(1000+i) overflows into BigComplex",
          .input = {OpId::Sinh, {Value{Complex(1000.0, 1.0)}}},
          .expected = Arm::BigCx},
+        {.id = "cosh(1000) overflows into BigReal",
+         .input = {OpId::Cosh, {Value{1000.0}}},
+         .expected = Arm::Big},
         // An op with a BigReal arm runs it on a BigReal, whether a double holds it or not.
         {.id = "atan(3^40 in BigReal) runs the BigReal arm",
          .input = {OpId::Atan, {Value{BigReal("12157665459056928801")}}},
