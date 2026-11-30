@@ -47,3 +47,76 @@ Task 6 first gave the real kernels `if (a < 0 && !whole(b) && odd_integer(1 / b)
 ## InverseDegree does not replace the reciprocal-degree branches (2026-11-12, fix/bigreal-negative-root 19bd4f3 plus uncommitted InverseDegree)
 
 Tried: with `Trait::InverseDegree` in place, commenting out Root's `whole(1 / y)` branch in the double and BigReal kernels and the `!whole(1.0 / y)` term of Root's domain rule. Native 1359 and e2e 380 stay green, but a degree that is not a Rational still reaches them: `(-1e400)⌄(1e400/2e400)`, `(-8)⌄(1e400/2e400)` and `(-1e400)⌄(1e400/3e400)` turn from BigReal `1e+800`, `64`, `-1e+1200` into BigComplex with a `+0i`, and `(-8)⌄(1/π·π/2)` and `(-π)⌄(π/π/2)` from float into complex `+0j`. InverseDegree reads only a Rational degree; the branches read a computed double or BigReal one, so both stay.
+
+## Boost's BigReal and BigComplex inverse trig, hyperbolic and cube root (2026-11-30, master 7c4d714, #229)
+
+Digits right against python-flint (arb at 600 bits), from a throwaway build of each Boost function on `cpp_dec_float<50, std::int64_t>`: `atan`, `asin`, `acos`, `sinh`, `cosh`, `tanh` (Boost.Multiprecision) and `asinh`, `acosh`, `atanh`, `cbrt` (Boost.Math).
+
+| Function | 1e-400 | 0.5 | 3^40 or 40 | 1e400 | domain edge |
+| --- | --- | --- | --- | --- | --- |
+| atan | 80 | 60 | 60 | 60 | |
+| asin | 80 | 61 | | | 63 at 1-1e-30 |
+| acos | 60 | 60 | | | 60 at 1-1e-30 |
+| sinh | 80 | 52 | 60 at 40 | 60 at 100000 | |
+| cosh | 80 | 52 | 60 at 40 | 60 at 100000 | |
+| tanh | 80 | 52 | 61 at 40 | 80 | |
+| asinh | 80 | 50 | 49 | 50 | |
+| acosh | | 51 at 2 | 49 | 50 | 61 at 1+1e-30 |
+| atanh | 80 | 49 | | | 50 at 1-1e-30 |
+| cbrt | 61 | 61 at 2 | 80 at 1e60 | 60 | |
+
+`cpp_complex_50` at `9007199254740993+i`, against mpmath at 50 digits: `sinh`, `cosh`, `tanh`, `atan`, `asinh` right to 49 to 50 digits; `asin`, `acos`, `acosh`, `atanh` to 32 to 36 in their smallest part (the `1.11e-16` parts).
+
+On the branch cut python-flint takes the lower side for `asin`, `acos` and `atanh` of a real past 1; TCalc's double arm takes the upper (`asin(2)` is `1.5707963267948966+1.3169578969248166i`), so an expected value there is flint's conjugate.
+
+`sinh(3^{40})` is `float inf` on master: the BigReal is demoted to a double and the double overflows; the value is `4.4400666436619268622e+5280007021694189188`.
+
+## Boost's BigComplex on the branch cut (2026-11-30, master 7c4d714, #229)
+
+- `cpp_complex_50` with a zero imaginary part takes the lower side of the cut for `asin` and `acos`: `asin(2)` is `(1.5707963,-1.3169579)`, `acos(2)` is `(0,1.3169579)`; the double arm (`std::asin` on `std::complex<double>`) gives `1.5707963267948966+1.3169578969248166i` and `-1.3169578969248166i`. `asin(-2)`, `acos(-2)`, `acosh(1/2)`, `acosh(-2)`, `atanh(2)`, `atanh(-2)` agree with the double arm.
+- `atanh(1e400+0i)` in `cpp_complex_50` is `(-5.47382212627e-48,1.57079632679)`; the real part is `1e-400` (python-flint), lost to a difference.
+- Boost.Math's complex `asin` (`boost/math/complex/asin.hpp`) does not compile on `std::complex<cpp_bin_float_50>`: it calls `std::fabs`.
+- Probe: `g++ -std=c++20 -O1 t.cpp` printing `asin`, `acos`, `acosh`, `atanh` of `cpp_complex_50` at `2`, `-2`, `1/2`, `1e400`, `-1e400`.
+
+## Speed of the new arms (2026-11-30, master 7c4d714 against feat/bigreal-arms-inverse-hyperbolic, #229)
+
+`scripts/native_probe eval EXPR --unit rad --time 20`, both trees Debug (`CMAKE_BUILD_TYPE=Debug`), median ns of the whole eval:
+
+Input | master | branch
+--- | --- | ---
+asinh(3^{40}) | 36801 | 463585
+atan(3^{40}) | 36597 | 62087
+cbrt(3^{42}) | 37137 | 62926
+asin(10^{400}) | Math Error | 327222
+asinh(2) | 4708 | 4641
+sinh(1000) | 4649 | 19776
+
+Only a BigReal argument, or a double result that overflows, pays: the slowest, Boost.Math's `asinh` on a BigReal, is under half a millisecond. An Int64 or double argument (`asinh(2)`) is unchanged.
+
+## Boost's BigComplex inverse functions off the cut, against Kahan's formulas (2026-11-30, feat/bigreal-arms-inverse-hyperbolic e0fcce5, #229)
+
+Boost 1.83's `complex_adaptor.hpp` computes them by the textbook formulas: `asinh(z) = log(z + sqrt(z^2+1))`, `asin(z) = -i·asinh(iz)`, `acos = π/2 - asin`, `atanh = (log(1+z) - log(1-z))/2`, `atan` from it. Each cancels for a large or a negative real part. Its `tanh_imp` sets the result to `±1` when the denominator is infinite but does not return, so the next lines overwrite it with `nan`.
+
+Measured on a grid against python-flint: real part in `0, ±0.5, ±2, ±1e5, ±1e20, ±1e30, ±1e400, 1e-400`, imaginary part in `1e-400, -1e-20, ±1, 1e20, 1e400` (tanh only up to `|im| = 1e5`; a larger one is #260's reduction). Worst correct digits over the grid, the smaller of the two parts:
+
+Function | Boost | Kahan
+--- | --- | ---
+asin | none (`0+1e400i`, `1e30+i` gives `nan+infi`) | 49
+acos | none (`1e400+1e-400i`) | 49
+asinh | none (`-0.5+1e400i`; `-1e400+i` gives `-inf`) | 49
+acosh | none (`0+1e-400i`) | 49
+atan | none (`0+1e400i`) | 50, the poles `±i` aside
+atanh | none (`0.5+1e400i`) | 49
+tanh | none (`1e20+i` gives `nan`) | 50, an imaginary part below BigComplex's range shown as 0
+
+Kahan's formulas, from "Branch Cuts for Complex Elementary Functions": `asin(z) = atan2(x, Re(ξη)) + i·asinh(Im(conj(ξ)η))` and `acos(z) = 2·atan2(Re ξ, Re η) + i·asinh(Im(conj(η)ξ))` with `ξ = sqrt(1-z)`, `η = sqrt(1+z)`; `acosh(z) = asinh(Re(conj(ξ)η)) + 2i·atan2(Im ξ, Re η)` with `ξ = sqrt(z-1)`, `η = sqrt(z+1)`; `atanh(z) = sgn(x)·log1p(4|x|/((1-|x|)^2+y^2))/4 + i·atan2(2y, (1-x)(1+x)-y^2)/2`; `asinh(z) = -i·asin(iz)`, `atan(z) = -i·atanh(iz)`. `log1p` needs the `overflow_error<ignore_error>` policy at `atan(±i)`.
+
+On a zero imaginary part Kahan's side of the cut is not consistent in `cpp_bin_float`: `asin(2+0i)` takes the lower side and `asin(-2+0i)` the upper, the sign of the zero being lost. On the imaginary axis Boost and Kahan both give `asinh(0-2i) = -1.3169578969248167-1.5707963267948966i`, where the double arm gives `1.3169578969248166-1.5707963267948966i`; `atan(0±2i)` agrees with the double arm. One flint reference at 4000 bits was wrong (`atan(1e400+1e-400i)` imaginary part `9.99946e-1201`); at 12000 bits it is `1e-1200`, which Kahan gives.
+
+Probe: the throwaway harness reads `fn re im` lines and prints Boost's and Kahan's parts at 60 digits; the grid script compares them to `acb(...).fn()` at `ctx.prec = 4000`.
+
+Speed after the Kahan kernels (Task 3), `evaluate_branch` timed with `timeit`, best of 5 x 2000, both trees built by `make native-build` (2026-11-30): `asin(10^{20}+i)` 169.0 us at e0fcce5 (a wrong result) and 240.8 us with Kahan; `atanh(10^{400}+i)` 297.1 us and 106.9 us; `asin(2+i)` (the double arm) 19.5 us and 19.3 us.
+
+A nan BigComplex reached Boost.Math's real `asinh` inside the Kahan formulas and its default `domain_error` policy threw, aborting the smoke run (`smoke stress :: ops :: asin :: bigcx (nan,0)`); the policy now ignores domain errors too, so nan stays a value as in Boost.Multiprecision.
+
+`atan(±i)` after the BigCx arms (whole review, 2026-11-30): the double arm's `0+inf·i` reran in the BigCx arm and `from_radians` multiplied it by the complex factor `1+0i`, giving `nan+infi` (master `complex infj`). The BigComplex `to_radians` and `from_radians` now scale each part by a real factor; `scripts/probe eval 'atan(i)' --unit rad` gives `BigComplex infi`.
