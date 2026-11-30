@@ -20,6 +20,7 @@ Scratch probe, `g++ -std=c++20 -O2`, std and Boost only, no TCalc code. 20 rows 
 - Double `pow` guess and one Newton step in double: 15 of 20, 36 ns.
 - `pow` guess and one Newton step in `long double`, `z^(n-1)` by squaring, rounded to double: 20 of 20, 20 ns. With `std::pow` for `z^(n-1)` and two steps: 20 of 20, 387 ns. On arm64 macOS `long double` is `double` (`complex-root.md`); not measured there.
 - BigReal `pow(x, 1/n)` (today): worst `9.7e-48` (`1e-300` at 3), `2.9e-48` (`1e300` at 3), 30.8 µs.
+- An inexact BigReal root past its 50th digit is the multiprecision mode's (#275), not a default-mode bug; the default keeps an exact root exact (`newton_root`'s 50-digit rounding check, and the root-first power of 2026-11-28 in `combinatorics.md`).
 - BigReal `pow` guess and two Newton steps: worst `3.6e-65`, 32.5 µs.
 - BigReal `boost::math::cbrt` at 3: worst `2.6e-65`, 4.3 µs.
 
