@@ -311,7 +311,7 @@ def _eval(expr: str) -> object:
             id="asin-of-bigreal-subnormal-in-double",
         ),
         param(
-            "asin((1/2)^{1100})", "BigReal", "7.36215182902286", id="asin-of-bigreal-zero-in-double"
+            "asin((1/2)^{1100})", "BigReal", "7.36215182902286", id="asin-of-bigreal-below-double"
         ),
         param("asin(1-10^{-30})", "BigReal", "1.570796326794895", id="asin-just-inside-the-domain"),
         param(
@@ -393,6 +393,20 @@ def _eval(expr: str) -> object:
             "+8.2887884022675",
             id="sinh-of-complex-overflows-into-bigcomplex",
         ),
+        # Off the cut, where Boost's textbook formulas cancel.
+        param(
+            "asin(10^{20}+i)", "BigComplex", "+46.744849040440", id="asin-of-bigcomplex-large-real"
+        ),
+        param(
+            "asin(10^{30}+i)", "BigComplex", "+69.770699970381", id="asin-of-bigcomplex-larger-real"
+        ),
+        param(
+            "asinh(-10^{400}+i)",
+            "BigComplex",
+            "-921.72718437817",
+            id="asinh-of-bigcomplex-negative-real",
+        ),
+        param("tanh(10^{20}+i)", "BigComplex", "1", id="tanh-of-bigcomplex-large-real"),
         param("√(-1e400)", "BigComplex", "0+1e+200i", id="sqrt-sign-huge-negative-bigreal"),
         param("sqrt(-1e-400)", "BigComplex", "0+1e-200i", id="sqrt-tiny-negative-bigreal"),
         param(

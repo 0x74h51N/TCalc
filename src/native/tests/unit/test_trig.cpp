@@ -379,6 +379,25 @@ void unit_trig(TestContext &ctx) {
          .expected =
              {"3.1415926535897932384626433832795028841971693993751",
               "-1.3169578969248167086250463473079684440269819714675"}},
+        // Off the cut with a large real part, where Boost's textbook formulas cancel.
+        {.id = "asin :: 1e20+i",
+         .input = {&Calculator::asin, "1e20", "1", U::RAD},
+         .expected =
+             {"1.5707963267948966192213216916397514420985846996876",
+              "46.744849040440858989777061215145460720097554906936"}},
+        {.id = "asin :: 1e30+i",
+         .input = {&Calculator::asin, "1e30", "1", U::RAD},
+         .expected =
+             {"1.5707963267948966192313216916387514420985846996876",
+              "69.770699970381315829956975761989102796108544793223"}},
+        {.id = "acos :: 1e20+i",
+         .input = {&Calculator::acos, "1e20", "1", U::RAD},
+         .expected =
+             {"1.0000000000000000000000000000000000000000166666667e-20",
+              "-46.744849040440858989777061215145460720097554906936"}},
+        {.id = "atan :: 1e400i",
+         .input = {&Calculator::atan, "0", "1e400", U::RAD},
+         .expected = {"1.5707963267948966192313216916397514420985846996876", "1e-400"}},
     };
     for (const auto &tc : big_cx_unit_cases) {
         test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
@@ -438,6 +457,30 @@ void unit_trig(TestContext &ctx) {
         {.id = "atanh :: cut at 1e400 keeps its tiny real part",
          .input = {&Calculator::atanh, "1e400", "0"},
          .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        // Off the cut, where Boost's textbook formulas cancel; asinh's own cut is the
+        // imaginary axis, taken on the double arm's side.
+        {.id = "asinh :: -1e400+i",
+         .input = {&Calculator::asinh, "-1e400", "1"},
+         .expected = {"-921.72718437817821891661381399520385960851609558587", "1e-400"}},
+        {.id = "asinh :: cut at -2i",
+         .input = {&Calculator::asinh, "0", "-2"},
+         .expected =
+             {"1.3169578969248167086250463473079684440269819714675",
+              "-1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "acosh :: 1e-400i",
+         .input = {&Calculator::acosh, "0", "1e-400"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: 1e400+i",
+         .input = {&Calculator::atanh, "1e400", "1"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "tanh :: 1e20+i is one, its imaginary part below the range",
+         .input = {&Calculator::tanh, "1e20", "1"},
+         .expected = {"1", "0"}},
+        {.id = "tanh :: 2+1e5i",
+         .input = {&Calculator::tanh, "2", "1e5"},
+         .expected =
+             {"0.96411463008011100529042529250500139490806333694749",
+              "-0.0025242955859386733809329045770464437782261061486681"}},
     };
     for (const auto &tc : big_cx_cases) {
         test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
