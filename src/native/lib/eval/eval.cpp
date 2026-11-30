@@ -450,7 +450,8 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
             const auto *r = std::get_if<Rational>(&v);
             return r != nullptr && r->denominator() != 1;
         }))
-        return promote_range(id, c, args, *ops::exact_retry_of(id)(c, args), unit);
+        if (const auto exact = ops::exact_retry_of(id)(c, args))
+            return promote_range(id, c, args, *exact, unit);
 
     // The domain rule reads a real operand, so it runs on the arguments as they will be
     // dispatched, not as they arrived: coerce is what downcasts a Rational for an op with
