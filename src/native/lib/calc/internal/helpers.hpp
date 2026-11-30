@@ -179,11 +179,11 @@ inline std::optional<Calculator::Complex> integer_power(Calculator::Complex x, i
 /// a * (1/b), which leaves an exact quotient under itself (#288).
 inline BigReal checked_div(const BigReal &a, const BigReal &b) {
     using boost::multiprecision::round;
+    using boost::multiprecision::scalbn;
     BigReal q = a / b;
-    // Powers of ten from text: a multiplication by one is exact, a division would not be.
-    const auto pow10 = [](auto n) { return BigReal("1e" + std::to_string(n)); };
+    // scalbn multiplies by the radix, 10 here, to a power: exact, where a division would not be.
     const auto shift = kBigRealRightDigits - 1 - q.backend().order();
-    BigReal c = round(q * pow10(shift)) * pow10(-shift);
+    BigReal c = scalbn(round(scalbn(q, shift)), -shift);
     if (c != q && c * b == a)
         return c;
     return q;
