@@ -66,7 +66,7 @@ $\color{#3b82f6}\textbf{Closed form}$: Answering an iterated op in one step from
 \sum_{n=1}^{m} n = \frac{m(m+1)}{2}
 ```
 
-$\color{#3b82f6}\textbf{Coerce}$: The step in apply that moves an op's operands onto one arm its kernel accepts: it lifts integers into Rational, downcasts a Rational for an op with no exact arm, joins a BigReal and a Complex into BigComplex, and rejects a complex operand for an op with no complex arm. It never demotes a BigReal.
+$\color{#3b82f6}\textbf{Coerce}$: The step in apply that moves an op's operands onto one arm its kernel accepts: it lifts integers into Rational, downcasts a Rational for an op with no exact arm, joins a BigReal and a Complex into BigComplex, and rejects a complex operand for an op with no complex arm. A BigReal goes to the Big arm when the op has one; otherwise it is read as the int64 or double it holds, and one a double cannot hold is rejected.
 
 $\color{#3b82f6}\textbf{Coll}$: The arm of a Value that holds a Collection.
 
@@ -166,7 +166,7 @@ $\color{#3b82f6}\textbf{Inner slot}$: The one slot of a ParenWidget, between its
 
 $\color{#3b82f6}\textbf{Int64}$: The arm of a Value that holds a 64-bit integer.
 
-$\color{#3b82f6}\textbf{int\_like}$: The loose integer test (int_like in calc/internal/helpers.hpp): a double within 1e-12 of an integer counts as one. The domain checks read it, such as factorial refusing a negative integer. -inf is not int_like, though it is whole.
+$`\color{#3b82f6}\textbf{int\_like}`$: The loose integer test (int_like in calc/internal/helpers.hpp): a double within 1e-12 of an integer counts as one. The domain checks read it, such as factorial refusing a negative integer. -inf is not int_like, though it is whole.
 
 $\color{#3b82f6}\textbf{Integer fold}$: Pairwise left fold of gcd or lcm over a List of integers (fold_integers in number_theory.cpp).
 
