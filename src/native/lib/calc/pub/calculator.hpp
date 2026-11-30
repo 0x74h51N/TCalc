@@ -146,6 +146,7 @@ class Calculator {
     Complex polar(double a, AngleUnit unit) const;
     Complex polar(Complex a, AngleUnit unit) const;
     BigComplex polar(const BigReal &a, AngleUnit unit) const;
+    BigComplex polar(const BigComplex &a, AngleUnit unit) const;
 
     // Trig ops
     double sin(double a, AngleUnit unit) const;
@@ -176,6 +177,9 @@ class Calculator {
     BigReal sinh(const BigReal &a) const;
     BigReal cosh(const BigReal &a) const;
     BigReal tanh(const BigReal &a) const;
+    BigComplex sinh(const BigComplex &a) const;
+    BigComplex cosh(const BigComplex &a) const;
+    BigComplex tanh(const BigComplex &a) const;
 
     // Inverse Trig ops
     double asin(double a, AngleUnit unit) const;
@@ -189,6 +193,9 @@ class Calculator {
     BigReal asin(const BigReal &a, AngleUnit unit) const;
     BigReal acos(const BigReal &a, AngleUnit unit) const;
     BigReal atan(const BigReal &a, AngleUnit unit) const;
+    BigComplex asin(const BigComplex &a, AngleUnit unit) const;
+    BigComplex acos(const BigComplex &a, AngleUnit unit) const;
+    BigComplex atan(const BigComplex &a, AngleUnit unit) const;
 
     // Inverse Trig Hyperbolic ops
     double asinh(double a) const;
@@ -202,6 +209,9 @@ class Calculator {
     BigReal asinh(const BigReal &a) const;
     BigReal acosh(const BigReal &a) const;
     BigReal atanh(const BigReal &a) const;
+    BigComplex asinh(const BigComplex &a) const;
+    BigComplex acosh(const BigComplex &a) const;
+    BigComplex atanh(const BigComplex &a) const;
 
     // Log ops
     double log(double a) const;
