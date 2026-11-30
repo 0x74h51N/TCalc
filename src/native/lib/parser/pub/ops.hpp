@@ -1157,7 +1157,8 @@ inline constexpr std::array kOpRows = {
             return detail::exact_power(
                 c, std::get<Rational>(args[0]), Rational(degree.denominator(), degree.numerator()));
         }),
-    with_trait(binary(OpId::Mod, TCALC_CALL(mod)), Trait::ExactZero),
+    with_retry_arm(
+        with_trait(binary(OpId::Mod, TCALC_CALL(mod)), Trait::ExactZero), detail::retry_in_big),
     with_retry_arm(
         with_trait(
             with_range(

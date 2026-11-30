@@ -3255,7 +3255,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Value{Rational(33)}},
         {.id = "sum: a function-call mask",
          .input = "\\sum_{n=1}^{3} n(1-mod(n,2))",
-         .expected = Value{2.0}}, // mod has no Rational kernel, so the mask is a double
+         .expected = Value{Rational(2)}},
         {.id = "sum: a divisor containing the variable",
          .input = "\\sum_{n=1}^{3} \\frac{n^{2}}{n+1}",
          .expected = Value{Rational(49, 12)}},

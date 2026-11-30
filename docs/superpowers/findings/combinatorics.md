@@ -157,3 +157,21 @@ Fixed in `apply`: a BigReal base takes `root(x, q)^p`, the root first, as the ne
 An inexact root is unchanged, against FLINT, on 78a12c0 and with the fix alike: `(10^{40}+3)^(1/2)` `2.06e-49`, `(3^{60}+5)^(59/60)` `1.06e-49`, `(3^{60}+5)^(-7/3)` `3.60e-50`, `(2^{90}+1)^(2/7)` `3.17e-54`. `newton_root` starts at Boost's `pow` and stops at `numeric_limits<BigReal>::digits` (50 digits), so it hands back the guess. Every digit of an inexact BigReal root is the multiprecision mode's (#275: "every digit of the 50-digit BigReal" with the mode on); the default keeps only an exact root exact, which this fix does. Do not reopen it in a default-mode bug.
 
 `mod(8^{4000/3},3)` gives `9.6e+1134`: `2^{4000}` is past BigReal's 80 digits; the same on 78a12c0.
+
+## 2026-11-30, fix/rational-mod (on master 2986617): mod of exact operands (#262)
+
+Time, Debug build, `scripts/native_probe eval EXPR --time 40`, the faster of two runs; master 2986617 / the Rational `mod` through int256 only / with the int64 path for two integers (221b7dc):
+
+| Input | master | int256 only | int64 path |
+| --- | --- | --- | --- |
+| mod(7,3) | 6.6 µs | 10.2 µs | 6.4 µs |
+| mod(-7,3) | 13.4 µs | 16.1 µs | 12.0 µs |
+| intdiv(7,3) | 8.6 µs | 10.0 µs | 6.2 µs |
+| mod(7/2,1/3) | 23.4 µs | 26.0 µs | 24.5 µs |
+| intdiv(7/2,1/3) | 24.8 µs | 26.1 µs | 24.4 µs |
+| \sum_{n=1}^{10000} intdiv(n,7) | 107.7 ms | 118.5 ms | 84.9 ms |
+| \sum_{n=1}^{10000} mod(n,7) | 65.2 ms | 117.4 ms | 84.0 ms |
+
+The `mod(n,7)` sum stays slower than master because its accumulator is a Rational now, not a double: the `intdiv(n,7)` sum, Rational on both, costs the same 84 ms. Release not measured.
+
+A remainder past int64 retries in BigReal; against python-flint (`scripts/probe eval EXPR --ref`): `mod(1/3,1/9223372036854775807)` relative error `4.76e-51`, `mod(1/4000000007,1/4000000009)` `2.87e-63`.

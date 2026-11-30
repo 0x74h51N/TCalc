@@ -155,10 +155,15 @@ Rational Calculator::div(const Rational &a, const Rational &b) const {
 
 std::int64_t Calculator::intdiv(const Rational &a, const Rational &b) const {
     calc_detail::require_nonzero(b.frac);
-    const calc_detail::WideRational q = calc_detail::widen(a) / calc_detail::widen(b);
-    // int256 division truncates toward zero, as the double and BigReal arms do.
-    if (auto r = calc_detail::narrow(calc_detail::WideRational(q.numerator() / q.denominator())))
+    if (auto r = calc_detail::narrow(calc_detail::trunc_div(a, b).quot))
         return r->numerator();
+    calc_detail::math_error();
+}
+
+Rational Calculator::mod(const Rational &a, const Rational &b) const {
+    calc_detail::require_nonzero(b.frac);
+    if (auto r = calc_detail::narrow(calc_detail::trunc_div(a, b).rem))
+        return *r;
     calc_detail::math_error();
 }
 
