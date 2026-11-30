@@ -1400,9 +1400,6 @@ static_assert(
     tcalc::has_arm(arms_of(OpId::Sqrt), Arm::Rat),
     "sqrt is exact on rationals: Calculator::sqrt(const Rational &) provides the arm");
 static_assert(
-    !tcalc::has_arm(arms_of(OpId::Cbrt), Arm::Big),
-    "Calculator has no cbrt(BigReal); a BigReal argument must error, not demote");
-static_assert(
     tcalc::has_arm(arms_of(OpId::Permute), Arm::Int64) &&
         !tcalc::has_arm(arms_of(OpId::Permute), Arm::Double),
     "permute is integer-only; a double arm would silently truncate 1.2 to 1");

@@ -6,12 +6,16 @@
 
 #include "calc/pub/calculator.hpp"
 #include "calc/internal/helpers.hpp"
+#include "value.hpp"
 
 #include <array>
 #include <cmath>
 #include <complex>
 
 #include <boost/math/constants/constants.hpp>
+#include <boost/math/special_functions/acosh.hpp>
+#include <boost/math/special_functions/asinh.hpp>
+#include <boost/math/special_functions/atanh.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/multiprecision/cpp_complex.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
@@ -225,6 +229,13 @@ Calculator::Complex Calculator::polar(Complex a, AngleUnit unit) const {
     return std::exp(Complex(0.0, 1.0) * t);
 }
 
+BigComplex Calculator::polar(const BigReal &a, AngleUnit unit) const {
+    const BigReal t = to_radians(a, unit);
+    return BigComplex(
+        tcalc::detail::BigComplexComponent(boost::multiprecision::cos(t)),
+        tcalc::detail::BigComplexComponent(boost::multiprecision::sin(t)));
+}
+
 double Calculator::sin(double a, AngleUnit unit) const {
     return std::sin(to_radians(reduce_turn(a, unit), unit));
 }
@@ -296,6 +307,16 @@ Calculator::Complex Calculator::tanh(Complex a) const {
     return std::tanh(a);
 }
 
+BigReal Calculator::sinh(const BigReal &a) const {
+    return boost::multiprecision::sinh(a);
+}
+BigReal Calculator::cosh(const BigReal &a) const {
+    return boost::multiprecision::cosh(a);
+}
+BigReal Calculator::tanh(const BigReal &a) const {
+    return boost::multiprecision::tanh(a);
+}
+
 double Calculator::asin(double a, AngleUnit unit) const {
     return from_radians(std::asin(a), unit);
 }
@@ -316,6 +337,16 @@ Calculator::Complex Calculator::atan(Complex a, AngleUnit unit) const {
     return from_radians(std::atan(a), unit);
 }
 
+BigReal Calculator::asin(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::asin(a)), unit);
+}
+BigReal Calculator::acos(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::acos(a)), unit);
+}
+BigReal Calculator::atan(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::atan(a)), unit);
+}
+
 double Calculator::asinh(double a) const {
     return std::asinh(a);
 }
@@ -334,4 +365,20 @@ Calculator::Complex Calculator::acosh(Complex a) const {
 }
 Calculator::Complex Calculator::atanh(Complex a) const {
     return std::atanh(a);
+}
+
+// Boost.Multiprecision has no inverse hyperbolics; Boost.Math's are generic over the type.
+// Their default policy throws on an infinite argument, where BigReal's own functions give
+// inf (`asinh(exp(3^{40}))` reached Python as a raw OverflowError), so overflow is inf here.
+using BigOverflowIsInf = boost::math::policies::policy<
+    boost::math::policies::overflow_error<boost::math::policies::ignore_error>>;
+
+BigReal Calculator::asinh(const BigReal &a) const {
+    return boost::math::asinh(a, BigOverflowIsInf{});
+}
+BigReal Calculator::acosh(const BigReal &a) const {
+    return boost::math::acosh(a, BigOverflowIsInf{});
+}
+BigReal Calculator::atanh(const BigReal &a) const {
+    return boost::math::atanh(a, BigOverflowIsInf{});
 }
