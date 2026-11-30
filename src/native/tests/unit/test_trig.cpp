@@ -304,18 +304,13 @@ void unit_trig(TestContext &ctx) {
         {.id = "atanh :: one half",
          .input = {&Calculator::atanh, "0.5"},
          .expected = "0.54930614433405484569762261846126285232374527891137"},
-        {.id = "cbrt :: 1e400",
-         .input = {&Calculator::cbrt, "1e400"},
-         .expected = "2.1544346900318837217592935665193504952593449421921e+133"},
-        {.id = "cbrt :: a negative keeps its sign",
-         .input = {&Calculator::cbrt, "-1e60"},
-         .expected = "-1e20"},
     };
     for (const auto &tc : big_cases) {
         test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
             EXPECT_TRUE(ctx, big_close((c.*tc.input.fn)(BigReal(tc.input.x)), tc.expected));
         });
     }
+    // The only BigReal kernel that returns a BigComplex, so it fits neither table.
     test_detail::with_case(ctx, "bigreal :: polar of 3^40", [&] {
         const BigComplex expected(
             "-0.79395154561310137945025714164232995555222171688787",
@@ -334,13 +329,13 @@ void unit_trig(TestContext &ctx) {
     // double arm does.
     using BF = boost::multiprecision::cpp_bin_float_50;
     const BF cx_rel_tol("1e-45");
+    // An infinite part (the pole atan(i)) has no relative error, so it matches by equality.
+    const auto part_close = [&](const BF &got, const BF &expected) {
+        return got == expected || boost::multiprecision::abs(got - expected) <=
+                                      cx_rel_tol * boost::multiprecision::abs(expected);
+    };
     const auto cx_close = [&](const BigComplex &got, const BigCxParts &expected) {
-        const BF re(expected.re);
-        const BF im(expected.im);
-        return boost::multiprecision::abs(got.real() - re) <=
-                   cx_rel_tol * boost::multiprecision::abs(re) &&
-               boost::multiprecision::abs(got.imag() - im) <=
-                   cx_rel_tol * boost::multiprecision::abs(im);
+        return part_close(got.real(), BF(expected.re)) && part_close(got.imag(), BF(expected.im));
     };
     const std::vector<BigCxUnitCase> big_cx_unit_cases = {
         {.id = "asin :: 2+i",
@@ -395,6 +390,14 @@ void unit_trig(TestContext &ctx) {
          .expected =
              {"1.0000000000000000000000000000000000000000166666667e-20",
               "-46.744849040440858989777061215145460720097554906936"}},
+        {.id = "atan :: the pole i",
+         .input = {&Calculator::atan, "0", "1", U::RAD},
+         .expected = {"0", "inf"}},
+        {.id = "polar :: 2+i",
+         .input = {&Calculator::polar, "2", "1", U::RAD},
+         .expected =
+             {"-0.15309186567422629125834611841376286831184622646934",
+              "0.33451182923926224842205082598376135540570473757314"}},
         {.id = "atan :: 1e400i",
          .input = {&Calculator::atan, "0", "1e400", U::RAD},
          .expected = {"1.5707963267948966192313216916397514420985846996876", "1e-400"}},
@@ -488,12 +491,6 @@ void unit_trig(TestContext &ctx) {
             EXPECT_TRUE(ctx, cx_close((c.*tc.input.fn)(z), tc.expected));
         });
     }
-    test_detail::with_case(ctx, "bigcomplex :: polar of 2+i", [&] {
-        const BigComplex expected(
-            "-0.15309186567422629125834611841376286831184622646934",
-            "0.33451182923926224842205082598376135540570473757314");
-        EXPECT_TRUE(ctx, approx_big(c.polar(BigComplex("2", "1"), U::RAD), expected, BF("1e-45")));
-    });
 
     // half_turns: a degrees/grads argument in half turns, so the angle is pi*t. Radians go
     // through a different exact test entirely (scalar_half_turns's own pi-coefficient check,
