@@ -6,12 +6,17 @@
 
 #include "calc/pub/calculator.hpp"
 #include "calc/internal/helpers.hpp"
+#include "value.hpp"
 
 #include <array>
 #include <cmath>
 #include <complex>
 
 #include <boost/math/constants/constants.hpp>
+#include <boost/math/special_functions/acosh.hpp>
+#include <boost/math/special_functions/asinh.hpp>
+#include <boost/math/special_functions/atanh.hpp>
+#include <boost/math/special_functions/log1p.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/multiprecision/cpp_complex.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
@@ -79,74 +84,106 @@ template <typename T> inline T from_radians(T x, Calculator::AngleUnit unit) noe
     return x * from_radians_factor(unit);
 }
 
-inline BigReal radians_factor_big(Calculator::AngleUnit unit) {
-    const BigReal &pi = boost::math::constants::pi<BigReal>();
+// One switch for both Big real types: BigReal, and the BigComplex component.
+template <typename R> R big_radians_factor(Calculator::AngleUnit unit) {
+    const R &pi = boost::math::constants::pi<R>();
     switch (unit) {
     case Calculator::AngleUnit::DEG:
-        return pi / BigReal(kDegreesPerHalfTurn);
+        return pi / R(kDegreesPerHalfTurn);
     case Calculator::AngleUnit::GRAD:
-        return pi / BigReal(kGradsPerHalfTurn);
+        return pi / R(kGradsPerHalfTurn);
     case Calculator::AngleUnit::RAD:
     default:
-        return BigReal(1);
+        return R(1);
     }
 }
 
-inline BigReal from_radians_factor_big(Calculator::AngleUnit unit) {
-    const BigReal &pi = boost::math::constants::pi<BigReal>();
+template <typename R> R big_from_radians_factor(Calculator::AngleUnit unit) {
+    const R &pi = boost::math::constants::pi<R>();
     switch (unit) {
     case Calculator::AngleUnit::DEG:
-        return BigReal(kDegreesPerHalfTurn) / pi;
+        return R(kDegreesPerHalfTurn) / pi;
     case Calculator::AngleUnit::GRAD:
-        return BigReal(kGradsPerHalfTurn) / pi;
+        return R(kGradsPerHalfTurn) / pi;
     case Calculator::AngleUnit::RAD:
     default:
-        return BigReal(1);
+        return R(1);
     }
 }
 
 inline BigReal to_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
-    return x * radians_factor_big(unit);
+    return x * big_radians_factor<BigReal>(unit);
 }
 
 inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
-    return x * from_radians_factor_big(unit);
+    return x * big_from_radians_factor<BigReal>(unit);
 }
 
-inline BigComplex radians_factor_bigcx(Calculator::AngleUnit unit) {
-    using BF = boost::multiprecision::cpp_bin_float_50;
-    const BF &pi = boost::math::constants::pi<BF>();
-    switch (unit) {
-    case Calculator::AngleUnit::DEG:
-        return BigComplex(pi / BF(kDegreesPerHalfTurn), BF(0));
-    case Calculator::AngleUnit::GRAD:
-        return BigComplex(pi / BF(kGradsPerHalfTurn), BF(0));
-    case Calculator::AngleUnit::RAD:
-    default:
-        return BigComplex(BF(1), BF(0));
-    }
-}
+using Part = tcalc::detail::BigComplexComponent;
 
-inline BigComplex from_radians_factor_bigcx(Calculator::AngleUnit unit) {
-    using BF = boost::multiprecision::cpp_bin_float_50;
-    const BF &pi = boost::math::constants::pi<BF>();
-    switch (unit) {
-    case Calculator::AngleUnit::DEG:
-        return BigComplex(BF(kDegreesPerHalfTurn) / pi, BF(0));
-    case Calculator::AngleUnit::GRAD:
-        return BigComplex(BF(kGradsPerHalfTurn) / pi, BF(0));
-    case Calculator::AngleUnit::RAD:
-    default:
-        return BigComplex(BF(1), BF(0));
-    }
+// Each part is scaled alone: a complex product turns `0+inf·i` (atan(i)) into `nan+inf·i`.
+inline BigComplex scale_parts(const BigComplex &x, const Part &f) {
+    return BigComplex(x.real() * f, x.imag() * f);
 }
 
 inline BigComplex to_radians(const BigComplex &x, Calculator::AngleUnit unit) {
-    return x * radians_factor_bigcx(unit);
+    return scale_parts(x, big_radians_factor<Part>(unit));
 }
 
 inline BigComplex from_radians(const BigComplex &x, Calculator::AngleUnit unit) {
-    return x * from_radians_factor_bigcx(unit);
+    return scale_parts(x, big_from_radians_factor<Part>(unit));
+}
+
+inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
+    return BigComplex(
+        tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
+}
+
+// Inf and nan stay values, as in Boost.Multiprecision (findings/bigreal-domain.md).
+using BigMathAsValues = boost::math::policies::policy<
+    boost::math::policies::overflow_error<boost::math::policies::ignore_error>,
+    boost::math::policies::domain_error<boost::math::policies::ignore_error>>;
+
+// Kahan's formulas, in radians; Boost's textbook ones cancel (findings/bigreal-domain.md).
+
+BigComplex kahan_asin(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(1 - x, -y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(1 + x, y));
+    return BigComplex(
+        boost::multiprecision::atan2(x, (xi * eta).real()),
+        boost::math::asinh((boost::multiprecision::conj(xi) * eta).imag(), BigMathAsValues{}));
+}
+
+BigComplex kahan_acos(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(1 - x, -y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(1 + x, y));
+    return BigComplex(
+        2 * boost::multiprecision::atan2(xi.real(), eta.real()),
+        boost::math::asinh((boost::multiprecision::conj(eta) * xi).imag(), BigMathAsValues{}));
+}
+
+BigComplex kahan_acosh(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(x - 1, y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(x + 1, y));
+    return BigComplex(
+        boost::math::asinh((boost::multiprecision::conj(xi) * eta).real(), BigMathAsValues{}),
+        2 * boost::multiprecision::atan2(xi.imag(), eta.real()));
+}
+
+BigComplex kahan_atanh(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const Part ax = boost::multiprecision::abs(x);
+    const Part re =
+        boost::math::log1p(4 * ax / ((1 - ax) * (1 - ax) + y * y), BigMathAsValues{}) / 4;
+    return BigComplex(
+        x < 0 ? Part(-re) : re, boost::multiprecision::atan2(2 * y, (1 - x) * (1 + x) - y * y) / 2);
 }
 
 // Niven's theorem as a table: at a rational multiple of pi the only rational values are
@@ -225,6 +262,16 @@ Calculator::Complex Calculator::polar(Complex a, AngleUnit unit) const {
     return std::exp(Complex(0.0, 1.0) * t);
 }
 
+BigComplex Calculator::polar(const BigReal &a, AngleUnit unit) const {
+    const BigReal t = to_radians(a, unit);
+    return big_complex(boost::multiprecision::cos(t), boost::multiprecision::sin(t));
+}
+
+BigComplex Calculator::polar(const BigComplex &a, AngleUnit unit) const {
+    const BigComplex i(0, 1);
+    return boost::multiprecision::exp(i * to_radians(a, unit));
+}
+
 double Calculator::sin(double a, AngleUnit unit) const {
     return std::sin(to_radians(reduce_turn(a, unit), unit));
 }
@@ -296,6 +343,33 @@ Calculator::Complex Calculator::tanh(Complex a) const {
     return std::tanh(a);
 }
 
+BigReal Calculator::sinh(const BigReal &a) const {
+    return boost::multiprecision::sinh(a);
+}
+BigReal Calculator::cosh(const BigReal &a) const {
+    return boost::multiprecision::cosh(a);
+}
+BigReal Calculator::tanh(const BigReal &a) const {
+    return boost::multiprecision::tanh(a);
+}
+
+BigComplex Calculator::sinh(const BigComplex &a) const {
+    return boost::multiprecision::sinh(a);
+}
+BigComplex Calculator::cosh(const BigComplex &a) const {
+    return boost::multiprecision::cosh(a);
+}
+// Boost's formula; its tanh_imp drops the ±1 of an infinite denominator (`tanh(1e20+i)` nan).
+BigComplex Calculator::tanh(const BigComplex &a) const {
+    const Part t = boost::multiprecision::tan(a.imag());
+    const Part s = boost::multiprecision::sinh(a.real());
+    const Part b = (1 + t * t) * s;
+    const Part d = 1 + b * s;
+    if (boost::multiprecision::isinf(d))
+        return BigComplex(Part(boost::multiprecision::sign(s)), Part(0));
+    return BigComplex(boost::multiprecision::sqrt(1 + s * s) * b / d, t / d);
+}
+
 double Calculator::asin(double a, AngleUnit unit) const {
     return from_radians(std::asin(a), unit);
 }
@@ -316,6 +390,43 @@ Calculator::Complex Calculator::atan(Complex a, AngleUnit unit) const {
     return from_radians(std::atan(a), unit);
 }
 
+BigReal Calculator::asin(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::asin(a)), unit);
+}
+BigReal Calculator::acos(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::acos(a)), unit);
+}
+BigReal Calculator::atan(const BigReal &a, AngleUnit unit) const {
+    return from_radians(BigReal(boost::multiprecision::atan(a)), unit);
+}
+
+// On the cut, the BigReal identities of the double arm's side (findings/bigreal-domain.md).
+BigComplex Calculator::asin(const BigComplex &a, AngleUnit unit) const {
+    const BigReal x(a.real());
+    if (a.imag() == 0 && boost::multiprecision::abs(x) > 1)
+        return from_radians(
+            big_complex(
+                asin(BigReal(boost::multiprecision::sign(x)), AngleUnit::RAD),
+                acosh(BigReal(boost::multiprecision::abs(x)))),
+            unit);
+    return from_radians(kahan_asin(a), unit);
+}
+BigComplex Calculator::acos(const BigComplex &a, AngleUnit unit) const {
+    const BigReal x(a.real());
+    if (a.imag() == 0 && boost::multiprecision::abs(x) > 1)
+        return from_radians(
+            big_complex(
+                acos(BigReal(boost::multiprecision::sign(x)), AngleUnit::RAD),
+                -acosh(BigReal(boost::multiprecision::abs(x)))),
+            unit);
+    return from_radians(kahan_acos(a), unit);
+}
+BigComplex Calculator::atan(const BigComplex &a, AngleUnit unit) const {
+    // atan(z) = -i·atanh(iz)
+    const BigComplex w = kahan_atanh(BigComplex(-a.imag(), a.real()));
+    return from_radians(BigComplex(w.imag(), -w.real()), unit);
+}
+
 double Calculator::asinh(double a) const {
     return std::asinh(a);
 }
@@ -334,4 +445,45 @@ Calculator::Complex Calculator::acosh(Complex a) const {
 }
 Calculator::Complex Calculator::atanh(Complex a) const {
     return std::atanh(a);
+}
+
+// Boost.Multiprecision has no inverse hyperbolics; Boost.Math's are generic over the type.
+
+BigReal Calculator::asinh(const BigReal &a) const {
+    return boost::math::asinh(a, BigMathAsValues{});
+}
+BigReal Calculator::acosh(const BigReal &a) const {
+    return boost::math::acosh(a, BigMathAsValues{});
+}
+BigReal Calculator::atanh(const BigReal &a) const {
+    return boost::math::atanh(a, BigMathAsValues{});
+}
+
+BigComplex Calculator::asinh(const BigComplex &a) const {
+    // On its cut, the imaginary axis past ±i, the double arm takes the right side.
+    if (a.real() == 0 && boost::multiprecision::abs(a.imag()) > 1) {
+        const BigReal y(a.imag());
+        return big_complex(
+            acosh(BigReal(boost::multiprecision::abs(y))),
+            asin(BigReal(boost::multiprecision::sign(y)), AngleUnit::RAD));
+    }
+    // asinh(z) = -i·asin(iz)
+    const BigComplex w = kahan_asin(BigComplex(-a.imag(), a.real()));
+    return BigComplex(w.imag(), -w.real());
+}
+BigComplex Calculator::acosh(const BigComplex &a) const {
+    const BigReal x(a.real());
+    if (a.imag() == 0 && x < 1) {
+        if (x < -1)
+            return big_complex(
+                acosh(BigReal(boost::multiprecision::abs(x))), acos(BigReal(-1), AngleUnit::RAD));
+        return big_complex(BigReal(0), acos(x, AngleUnit::RAD));
+    }
+    return kahan_acosh(a);
+}
+BigComplex Calculator::atanh(const BigComplex &a) const {
+    const BigReal x(a.real());
+    if (a.imag() == 0 && boost::multiprecision::abs(x) > 1)
+        return big_complex(atanh(BigReal(1) / x), asin(BigReal(1), AngleUnit::RAD));
+    return kahan_atanh(a);
 }

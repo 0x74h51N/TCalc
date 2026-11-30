@@ -52,6 +52,7 @@ class Calculator {
     double exp(double a) const;
     double sqrt(double a) const;
     double cbrt(double a) const;
+    BigReal cbrt(const BigReal &a) const;
     double root(double a, double b) const;
     double trunc(double a) const;
     double floor(double a) const;
@@ -144,6 +145,8 @@ class Calculator {
     // Polar (cis): cos(a) + i*sin(a) using selected angle unit
     Complex polar(double a, AngleUnit unit) const;
     Complex polar(Complex a, AngleUnit unit) const;
+    BigComplex polar(const BigReal &a, AngleUnit unit) const;
+    BigComplex polar(const BigComplex &a, AngleUnit unit) const;
 
     // Trig ops
     double sin(double a, AngleUnit unit) const;
@@ -171,6 +174,13 @@ class Calculator {
     Complex cosh(Complex a) const;
     Complex tanh(Complex a) const;
 
+    BigReal sinh(const BigReal &a) const;
+    BigReal cosh(const BigReal &a) const;
+    BigReal tanh(const BigReal &a) const;
+    BigComplex sinh(const BigComplex &a) const;
+    BigComplex cosh(const BigComplex &a) const;
+    BigComplex tanh(const BigComplex &a) const;
+
     // Inverse Trig ops
     double asin(double a, AngleUnit unit) const;
     double acos(double a, AngleUnit unit) const;
@@ -180,6 +190,13 @@ class Calculator {
     Complex acos(Complex a, AngleUnit unit) const;
     Complex atan(Complex a, AngleUnit unit) const;
 
+    BigReal asin(const BigReal &a, AngleUnit unit) const;
+    BigReal acos(const BigReal &a, AngleUnit unit) const;
+    BigReal atan(const BigReal &a, AngleUnit unit) const;
+    BigComplex asin(const BigComplex &a, AngleUnit unit) const;
+    BigComplex acos(const BigComplex &a, AngleUnit unit) const;
+    BigComplex atan(const BigComplex &a, AngleUnit unit) const;
+
     // Inverse Trig Hyperbolic ops
     double asinh(double a) const;
     double acosh(double a) const;
@@ -188,6 +205,13 @@ class Calculator {
     Complex asinh(Complex a) const;
     Complex acosh(Complex a) const;
     Complex atanh(Complex a) const;
+
+    BigReal asinh(const BigReal &a) const;
+    BigReal acosh(const BigReal &a) const;
+    BigReal atanh(const BigReal &a) const;
+    BigComplex asinh(const BigComplex &a) const;
+    BigComplex acosh(const BigComplex &a) const;
+    BigComplex atanh(const BigComplex &a) const;
 
     // Log ops
     double log(double a) const;

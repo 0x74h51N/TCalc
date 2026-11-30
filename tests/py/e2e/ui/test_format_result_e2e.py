@@ -139,7 +139,11 @@ FORMAT_CASES = [
         id="bigcomplex-both",
     ),
     pytest.param(FormatCase(_eval("10^{10}-1/10^{12}"), True, "1e+10"), id="rounds-up-to-1e10"),
-    pytest.param(FormatCase(_eval("cosh(1000)"), True, "inf"), id="double-inf"),
+    pytest.param(
+        FormatCase(_eval("cosh(1000)"), True, "9.8503555700852349694e+433"),
+        id="cosh-past-double-widens-bigreal",
+    ),
+    pytest.param(FormatCase(_eval("exp(3^{40})"), True, "inf"), id="bigreal-inf"),
     pytest.param(FormatCase(_eval("1e308*10"), True, "1e+309"), id="double-overflow-mul"),
     pytest.param(FormatCase(_eval("1e308+1e308"), True, "2e+308"), id="double-overflow-add"),
     pytest.param(

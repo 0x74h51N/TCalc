@@ -62,6 +62,47 @@ struct ComplexArg {
 /// Case row for complex trig, compared within a shared per-table tolerance.
 using ComplexCase = Case<ComplexArg, double>;
 
+/// A BigReal call with an angle unit: which overload, the argument as text, and the unit.
+struct BigUnitArg {
+    BigReal (Calculator::*fn)(const BigReal &, U) const;
+    const char *x;
+    U unit;
+};
+/// Case row for a BigReal call with a unit, compared against python-flint text.
+using BigUnitCase = Case<BigUnitArg, const char *>;
+
+/// A BigReal call with no unit: which overload and the argument as text.
+struct BigArg {
+    BigReal (Calculator::*fn)(const BigReal &) const;
+    const char *x;
+};
+/// Case row for a BigReal call with no unit, compared against python-flint text.
+using BigCase = Case<BigArg, const char *>;
+
+/// A BigComplex call with an angle unit: which overload, the argument's parts as text, and
+/// the unit.
+struct BigCxUnitArg {
+    BigComplex (Calculator::*fn)(const BigComplex &, U) const;
+    const char *re;
+    const char *im;
+    U unit;
+};
+/// A BigComplex call with no unit: which overload and the argument's parts as text.
+struct BigCxArg {
+    BigComplex (Calculator::*fn)(const BigComplex &) const;
+    const char *re;
+    const char *im;
+};
+/// The expected result's parts as python-flint text.
+struct BigCxParts {
+    const char *re;
+    const char *im;
+};
+/// Case row for a BigComplex call with a unit.
+using BigCxUnitCase = Case<BigCxUnitArg, BigCxParts>;
+/// Case row for a BigComplex call with no unit.
+using BigCxCase = Case<BigCxArg, BigCxParts>;
+
 /// half_turns's own argument shape: a turns value and the unit it is read in.
 struct TurnArg {
     Rational t;
@@ -216,6 +257,240 @@ void unit_trig(TestContext &ctx) {
         EXPECT_TRUE(
             ctx, approx_big(c.tan(bc_z, U::RAD), c.sin(bc_z, U::RAD) / c.cos(bc_z, U::RAD)));
     });
+
+    // BigReal kernels against python-flint at 50 digits. Boost measured right to 49 digits or
+    // more on these (findings/bigreal-domain.md), so the tolerance is relative to the value.
+    const BigReal big_rel_tol("1e-48");
+    const auto big_close = [&](const BigReal &got, const char *expected) {
+        const BigReal e(expected);
+        return approx_big(got, e, big_rel_tol * boost::multiprecision::abs(e));
+    };
+    const std::vector<BigUnitCase> big_unit_cases = {
+        {.id = "atan :: 3^40",
+         .input = {&Calculator::atan, "12157665459056928801", U::RAD},
+         .expected = "1.5707963267948966191490690582400518512857641156815"},
+        {.id = "asin :: one half",
+         .input = {&Calculator::asin, "0.5", U::RAD},
+         .expected = "0.52359877559829887307710723054658381403286156656252"},
+        {.id = "asin :: one half in degrees",
+         .input = {&Calculator::asin, "0.5", U::DEG},
+         .expected = "30"},
+        {.id = "acos :: one half",
+         .input = {&Calculator::acos, "0.5", U::RAD},
+         .expected = "1.0471975511965977461542144610931676280657231331250"},
+    };
+    for (const auto &tc : big_unit_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
+            EXPECT_TRUE(
+                ctx, big_close((c.*tc.input.fn)(BigReal(tc.input.x), tc.input.unit), tc.expected));
+        });
+    }
+    const std::vector<BigCase> big_cases = {
+        {.id = "sinh :: 40",
+         .input = {&Calculator::sinh, "40"},
+         .expected = "117692633418509992.70394995537451740013025868098148"},
+        {.id = "cosh :: 40",
+         .input = {&Calculator::cosh, "40"},
+         .expected = "117692633418509992.70394995537451740437861293627307"},
+        {.id = "tanh :: one half",
+         .input = {&Calculator::tanh, "0.5"},
+         .expected = "0.46211715726000975850231848364367254873028928033011"},
+        {.id = "asinh :: 3^40",
+         .input = {&Calculator::asinh, "12157665459056928801"},
+         .expected = "44.637638727284332965227041598359204753976813821196"},
+        {.id = "acosh :: 3^40",
+         .input = {&Calculator::acosh, "12157665459056928801"},
+         .expected = "44.637638727284332965227041598359204753973431073345"},
+        {.id = "atanh :: one half",
+         .input = {&Calculator::atanh, "0.5"},
+         .expected = "0.54930614433405484569762261846126285232374527891137"},
+    };
+    for (const auto &tc : big_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
+            EXPECT_TRUE(ctx, big_close((c.*tc.input.fn)(BigReal(tc.input.x)), tc.expected));
+        });
+    }
+    // The only BigReal kernel that returns a BigComplex, so it fits neither table.
+    test_detail::with_case(ctx, "bigreal :: polar of 3^40", [&] {
+        const BigComplex expected(
+            "-0.79395154561310137945025714164232995555222171688787",
+            "-0.60798103853538672650605094618831138931943084400439");
+        EXPECT_TRUE(
+            ctx,
+            approx_big(
+                c.polar(BigReal("12157665459056928801"), U::RAD),
+                expected,
+                boost::multiprecision::cpp_bin_float_50("1e-45")));
+    });
+
+    // BigComplex kernels against python-flint at 50 digits, each part within its own
+    // magnitude: atanh(1e400) has a real part of 1e-400 beside an imaginary part of pi/2. The
+    // cut rows (a zero imaginary part outside the real domain) take its upper side, as the
+    // double arm does.
+    using BF = boost::multiprecision::cpp_bin_float_50;
+    const BF cx_rel_tol("1e-45");
+    // An infinite part (the pole atan(i)) has no relative error, so it matches by equality.
+    const auto part_close = [&](const BF &got, const BF &expected) {
+        return got == expected || boost::multiprecision::abs(got - expected) <=
+                                      cx_rel_tol * boost::multiprecision::abs(expected);
+    };
+    const auto cx_close = [&](const BigComplex &got, const BigCxParts &expected) {
+        return part_close(got.real(), BF(expected.re)) && part_close(got.imag(), BF(expected.im));
+    };
+    const std::vector<BigCxUnitCase> big_cx_unit_cases = {
+        {.id = "asin :: 2+i",
+         .input = {&Calculator::asin, "2", "1", U::RAD},
+         .expected =
+             {"1.0634400235777520561894919970895510028518424086279",
+              "1.4693517443681852732558443173616476167878033573348"}},
+        {.id = "acos :: 2+i",
+         .input = {&Calculator::acos, "2", "1", U::RAD},
+         .expected =
+             {"0.50735630321714456304182969455020043924674229105965",
+              "-1.4693517443681852732558443173616476167878033573348"}},
+        {.id = "atan :: 2+i",
+         .input = {&Calculator::atan, "2", "1", U::RAD},
+         .expected =
+             {"1.1780972450961724644234912687298135815739385247657",
+              "0.17328679513998632735430803036454414201887503359006"}},
+        {.id = "asin :: cut at 2",
+         .input = {&Calculator::asin, "2", "0", U::RAD},
+         .expected =
+             {"1.5707963267948966192313216916397514420985846996876",
+              "1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "asin :: cut at -2",
+         .input = {&Calculator::asin, "-2", "0", U::RAD},
+         .expected =
+             {"-1.5707963267948966192313216916397514420985846996876",
+              "1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "asin :: cut at 1e400 in degrees",
+         .input = {&Calculator::asin, "1e400", "0", U::DEG},
+         .expected = {"90", "52811.077527346274629652056955007576296084385343328"}},
+        {.id = "acos :: cut at 2",
+         .input = {&Calculator::acos, "2", "0", U::RAD},
+         .expected = {"0", "-1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "acos :: cut at -2",
+         .input = {&Calculator::acos, "-2", "0", U::RAD},
+         .expected =
+             {"3.1415926535897932384626433832795028841971693993751",
+              "-1.3169578969248167086250463473079684440269819714675"}},
+        // Off the cut with a large real part, where Boost's textbook formulas cancel.
+        {.id = "asin :: 1e20+i",
+         .input = {&Calculator::asin, "1e20", "1", U::RAD},
+         .expected =
+             {"1.5707963267948966192213216916397514420985846996876",
+              "46.744849040440858989777061215145460720097554906936"}},
+        {.id = "asin :: 1e30+i",
+         .input = {&Calculator::asin, "1e30", "1", U::RAD},
+         .expected =
+             {"1.5707963267948966192313216916387514420985846996876",
+              "69.770699970381315829956975761989102796108544793223"}},
+        {.id = "acos :: 1e20+i",
+         .input = {&Calculator::acos, "1e20", "1", U::RAD},
+         .expected =
+             {"1.0000000000000000000000000000000000000000166666667e-20",
+              "-46.744849040440858989777061215145460720097554906936"}},
+        {.id = "atan :: the pole i",
+         .input = {&Calculator::atan, "0", "1", U::RAD},
+         .expected = {"0", "inf"}},
+        {.id = "polar :: 2+i",
+         .input = {&Calculator::polar, "2", "1", U::RAD},
+         .expected =
+             {"-0.15309186567422629125834611841376286831184622646934",
+              "0.33451182923926224842205082598376135540570473757314"}},
+        {.id = "atan :: 1e400i",
+         .input = {&Calculator::atan, "0", "1e400", U::RAD},
+         .expected = {"1.5707963267948966192313216916397514420985846996876", "1e-400"}},
+    };
+    for (const auto &tc : big_cx_unit_cases) {
+        test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
+            const BigComplex z(tc.input.re, tc.input.im);
+            EXPECT_TRUE(ctx, cx_close((c.*tc.input.fn)(z, tc.input.unit), tc.expected));
+        });
+    }
+    const std::vector<BigCxCase> big_cx_cases = {
+        {.id = "sinh :: 2+i",
+         .input = {&Calculator::sinh, "2", "1"},
+         .expected =
+             {"1.9596010414216058970703520499893582784363201601846",
+              "3.1657785132161681467407346171919055383791107678915"}},
+        {.id = "cosh :: 2+i",
+         .input = {&Calculator::cosh, "2", "1"},
+         .expected =
+             {"2.0327230070196655294363434484995142637319904066388",
+              "3.0518977991518000575121156868951054528884376177333"}},
+        {.id = "tanh :: 2+i",
+         .input = {&Calculator::tanh, "2", "1"},
+         .expected =
+             {"1.0147936161466335681170541754179676141632174711235",
+              "0.033812826079896690284370559725287301640187669330756"}},
+        {.id = "asinh :: 2+i",
+         .input = {&Calculator::asinh, "2", "1"},
+         .expected =
+             {"1.5285709194809981612724561847936733932886832962359",
+              "0.42707858639247612548064688331895685930333615088099"}},
+        {.id = "acosh :: 2+i",
+         .input = {&Calculator::acosh, "2", "1"},
+         .expected =
+             {"1.4693517443681852732558443173616476167878033573348",
+              "0.50735630321714456304182969455020043924674229105965"}},
+        {.id = "atanh :: 2+i",
+         .input = {&Calculator::atanh, "2", "1"},
+         .expected =
+             {"0.40235947810852509365018983330654690988140033856713",
+              "1.3389725222944935611241935759091442410843161725445"}},
+        {.id = "acosh :: cut at one half",
+         .input = {&Calculator::acosh, "0.5", "0"},
+         .expected = {"0", "1.0471975511965977461542144610931676280657231331250"}},
+        {.id = "acosh :: cut at -2",
+         .input = {&Calculator::acosh, "-2", "0"},
+         .expected =
+             {"1.3169578969248167086250463473079684440269819714675",
+              "3.1415926535897932384626433832795028841971693993751"}},
+        {.id = "atanh :: cut at 2",
+         .input = {&Calculator::atanh, "2", "0"},
+         .expected =
+             {"0.54930614433405484569762261846126285232374527891137",
+              "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: cut at -2",
+         .input = {&Calculator::atanh, "-2", "0"},
+         .expected =
+             {"-0.54930614433405484569762261846126285232374527891137",
+              "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: cut at 1e400 keeps its tiny real part",
+         .input = {&Calculator::atanh, "1e400", "0"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        // Off the cut, where Boost's textbook formulas cancel; asinh's own cut is the
+        // imaginary axis, taken on the double arm's side.
+        {.id = "asinh :: -1e400+i",
+         .input = {&Calculator::asinh, "-1e400", "1"},
+         .expected = {"-921.72718437817821891661381399520385960851609558587", "1e-400"}},
+        {.id = "asinh :: cut at -2i",
+         .input = {&Calculator::asinh, "0", "-2"},
+         .expected =
+             {"1.3169578969248167086250463473079684440269819714675",
+              "-1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "acosh :: 1e-400i",
+         .input = {&Calculator::acosh, "0", "1e-400"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: 1e400+i",
+         .input = {&Calculator::atanh, "1e400", "1"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "tanh :: 1e20+i is one, its imaginary part below the range",
+         .input = {&Calculator::tanh, "1e20", "1"},
+         .expected = {"1", "0"}},
+        {.id = "tanh :: 2+1e5i",
+         .input = {&Calculator::tanh, "2", "1e5"},
+         .expected =
+             {"0.96411463008011100529042529250500139490806333694749",
+              "-0.0025242955859386733809329045770464437782261061486681"}},
+    };
+    for (const auto &tc : big_cx_cases) {
+        test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
+            const BigComplex z(tc.input.re, tc.input.im);
+            EXPECT_TRUE(ctx, cx_close((c.*tc.input.fn)(z), tc.expected));
+        });
+    }
 
     // half_turns: a degrees/grads argument in half turns, so the angle is pi*t. Radians go
     // through a different exact test entirely (scalar_half_turns's own pi-coefficient check,

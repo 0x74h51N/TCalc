@@ -14,7 +14,7 @@ One line per findings file: the file, then the subject in a few words. Read this
 - [python-test-layers.md](python-test-layers.md): which modules load the native module, what the fake `calc_native` is really used for, and the test and mypy baselines (#205).
 - [editor-dissolve-cursor.md](editor-dissolve-cursor.md): where Left, Right and Backspace move the cursor through a Math Widget, where it lands after a dissolve, and a failed fix (#184, #219).
 - [complex-root.md](complex-root.md): where the complex root noise comes from, and the exactness and cost of pow, Newton, half turns and wider types on the root rows (#223, #225).
-- [bigreal-domain.md](bigreal-domain.md): a negative BigReal under sqrt, root, ln and log is a math error instead of a BigComplex, and what works next to it (#226).
+- [bigreal-domain.md](bigreal-domain.md): a negative BigReal under sqrt, root, ln and log is a math error instead of a BigComplex, and what works next to it (#226); Boost's BigReal and BigComplex inverse trig, hyperbolic and cube root measured (#229).
 - [generated-stubs.md](generated-stubs.md): how `patch_stub` was removed, why `CalcValue` drift needs no extra check, and why `ops.pyi` sits beside `ops.py` (#108).
 - [native-warnings.md](native-warnings.md): what the native warning flags found, and the Int64 retry path behind `dispatch` (#108).
 - [combinatorics.md](combinatorics.md): the nPr and nCr loops against a Gamma closed form, accuracy and time by size (#248); factorial of a whole number, tgamma against Boost's table (#261); an integer just under itself in BigReal's guard digits through factorial, gamma, mod, intdiv, nCr, nPr and gcd, and Boost's division measured (#288); mod of exact operands, the int64 path and the BigReal retry (#262).

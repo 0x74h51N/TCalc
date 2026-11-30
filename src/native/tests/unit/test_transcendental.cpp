@@ -516,6 +516,16 @@ void unit_transcendental(TestContext &ctx) {
          .input = "4.0",
          .expected = "2.0",
          .tol = nullptr},
+        {.id = "cbrt :: 1e400",
+         .fn = BIG_FN(cbrt),
+         .input = "1e400",
+         .expected = "2.1544346900318837217592935665193504952593449421921e+133",
+         .tol = "1e85"},
+        {.id = "cbrt :: a negative keeps its sign",
+         .fn = BIG_FN(cbrt),
+         .input = "-1e60",
+         .expected = "-1e20",
+         .tol = "1e-28"},
     };
 
     for (const auto &tc : big_cases) {

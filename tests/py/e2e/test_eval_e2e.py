@@ -263,28 +263,66 @@ def _eval(expr: str) -> object:
             (0.6055675116158038, 0.5408543608076344),
             id="acosh-of-negative-base-fractional-power",
         ),
-        param("atan(3^{40})", "float", 1.5707963267948966, id="atan-of-power-past-i64"),
-        param("asin((1/3)^{40})", "float", 8.225263339969959e-20, id="asin-of-tiny-power"),
-        param("acos((1/2)^{64})", "float", 1.5707963267948966, id="acos-of-tiny-power"),
-        param("sinh(1/10^{19})", "float", 1e-19, id="sinh-of-tiny-quotient"),
-        param("cosh(1/10^{19})", "float", 1.0, id="cosh-of-tiny-quotient"),
-        param("tanh(2^{64})", "float", 1.0, id="tanh-of-power-past-i64"),
+        # A BigReal runs the BigReal arm of these ops (#229). Expected: python-flint.
+        param("atan(3^{40})", "BigReal", "1.57079632679489", id="atan-of-power-past-i64"),
+        param("asin((1/3)^{40})", "BigReal", "8.22526333996995", id="asin-of-tiny-power"),
+        param("acos((1/2)^{64})", "BigReal", "1.57079632679489", id="acos-of-tiny-power"),
+        param("sinh(1/10^{19})", "BigReal", "1e-19", id="sinh-of-tiny-quotient"),
+        param("cosh(1/10^{19})-1", "BigReal", "5e-39", id="cosh-of-tiny-quotient"),
         param(
-            "asinh(9223372036854775807+1)", "float", 44.3614195558365, id="asinh-of-sum-past-i64"
+            "asinh(9223372036854775807+1)",
+            "BigReal",
+            "44.3614195558365",
+            id="asinh-of-sum-past-i64",
         ),
-        param("acosh(10^{19})", "float", 44.44226394744682, id="acosh-of-power-past-i64"),
+        param("acosh(10^{19})", "BigReal", "44.4422639474468", id="acosh-of-power-past-i64"),
         param(
             "atanh(1/(3037000500*3037000500))",
-            "float",
-            1.084202172468404e-19,
+            "BigReal",
+            "1.0842021724684",
             id="atanh-of-tiny-quotient",
         ),
-        param("cbrt(3^{42})", "float", 4782969.0, id="cbrt-of-power-past-i64"),
-        param("atan(intdiv(1e16,1))", "float", 1.5707963267948966, id="atan-of-wide-intdiv"),
+        param("cbrt(3^{42})", "BigReal", "4782969", id="cbrt-of-power-past-i64"),
+        param("atan(intdiv(1e16,1))", "BigReal", "1.57079632679489", id="atan-of-wide-intdiv"),
         param(
-            "atan(10000000000000000000)", "float", 1.5707963267948966, id="atan-of-bigreal-literal"
+            "atan(10000000000000000000)",
+            "BigReal",
+            "1.57079632679489",
+            id="atan-of-bigreal-literal",
         ),
-        param("atan(10^{400}-10^{400})", "float", 0.0, id="atan-of-bigreal-zero"),
+        param("atan(10^{400})", "BigReal", "1.57079632679489", id="atan-of-bigreal-past-double"),
+        param("atan(1/10^{400})", "BigReal", "1e-400", id="atan-of-bigreal-below-double"),
+        param("asin(1/10^{400})", "BigReal", "1e-400", id="asin-of-bigreal-below-double"),
+        param("sinh(1/10^{400})", "BigReal", "1e-400", id="sinh-of-bigreal-below-double"),
+        param("asinh(10^{400})", "BigReal", "921.727184378178", id="asinh-of-bigreal-past-double"),
+        param("acosh(10^{400})", "BigReal", "921.727184378178", id="acosh-of-bigreal-past-double"),
+        param("atanh(1/10^{400})", "BigReal", "1e-400", id="atanh-of-bigreal-below-double"),
+        param("cbrt(10^{400})", "BigReal", "2.15443469003188", id="cbrt-of-bigreal-past-double"),
+        param("cbrt(10^{60})", "BigReal", "1e+20", id="cbrt-of-bigreal-a-double-rounds"),
+        param("cbrt(-10^{400})", "BigReal", "-2.15443469003188", id="cbrt-of-negative-bigreal"),
+        param("asinh(3^{40})", "BigReal", "44.6376387272843", id="asinh-keeps-bigreal-digits"),
+        param(
+            "asin((1/2)^{1030})",
+            "BigReal",
+            "8.69169475979375",
+            id="asin-of-bigreal-subnormal-in-double",
+        ),
+        param(
+            "asin((1/2)^{1100})",
+            "BigReal",
+            "7.36215182902286",
+            id="asin-of-bigreal-far-below-double",
+        ),
+        param("asin(1-10^{-30})", "BigReal", "1.570796326794895", id="asin-just-inside-the-domain"),
+        param(
+            "acosh(1+10^{-30})", "BigReal", "1.41421356237309", id="acosh-just-inside-the-domain"
+        ),
+        # A double result that overflows reruns in the new BigReal arm.
+        param("sinh(1000)", "BigReal", "9.85035557008523", id="sinh-overflows-into-bigreal"),
+        param("cosh(1000)", "BigReal", "9.85035557008523", id="cosh-overflows-into-bigreal"),
+        param(
+            "∠(3^{40})", "BigComplex", "-0.793951545613101", id="polar-of-bigreal-keeps-its-digits"
+        ),
         param("sqrt(10^309)", "BigReal", "e+154", id="bigreal-sqrt-does-not-overflow"),
         param("(10^307)/(10^306)", "BigReal", "10", id="div-of-big-powers-stays-big"),
         param("(10^309)/(10^308)", "BigReal", "10", id="bigreal-div-keeps-bigreal"),
@@ -321,6 +359,54 @@ def _eval(expr: str) -> object:
         # a BigReal outside the real domain -> BigComplex
         # ----------------------------
         param("sqrt(-1e400)", "BigComplex", "0+1e+200i", id="sqrt-huge-negative-bigreal"),
+        # The upper side of the cut, pinned by the imaginary part's sign (#229).
+        param(
+            "asin(10^{400})", "BigComplex", "+921.72718437817", id="asin-of-bigreal-past-the-domain"
+        ),
+        param(
+            "acos(10^{400})",
+            "BigComplex",
+            "0-921.72718437817",
+            id="acos-of-bigreal-past-the-domain",
+        ),
+        param(
+            "acosh(-10^{400})",
+            "BigComplex",
+            "+3.1415926535897",
+            id="acosh-of-bigreal-past-the-domain",
+        ),
+        param(
+            "atanh(10^{400})",
+            "BigComplex",
+            "+1.5707963267948",
+            id="atanh-of-bigreal-past-the-domain",
+        ),
+        param(
+            "asin(10^{400}+0i)",
+            "BigComplex",
+            "+921.72718437817",
+            id="asin-of-bigcomplex-on-the-cut",
+        ),
+        param(
+            "sinh(1000+i)",
+            "BigComplex",
+            "+8.2887884022675",
+            id="sinh-of-complex-overflows-into-bigcomplex",
+        ),
+        # Off the cut, where Boost's textbook formulas cancel.
+        param(
+            "asin(10^{20}+i)", "BigComplex", "+46.744849040440", id="asin-of-bigcomplex-large-real"
+        ),
+        param(
+            "asin(10^{30}+i)", "BigComplex", "+69.770699970381", id="asin-of-bigcomplex-larger-real"
+        ),
+        param(
+            "asinh(-10^{400}+i)",
+            "BigComplex",
+            "-921.72718437817",
+            id="asinh-of-bigcomplex-negative-real",
+        ),
+        param("tanh(10^{20}+i)", "BigComplex", "1+0i", id="tanh-of-bigcomplex-large-real"),
         param("√(-1e400)", "BigComplex", "0+1e+200i", id="sqrt-sign-huge-negative-bigreal"),
         param("sqrt(-1e-400)", "BigComplex", "0+1e-200i", id="sqrt-tiny-negative-bigreal"),
         param(
@@ -783,6 +869,11 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
     ("expr", "expected"),
     [
         param("(10^308*10)/(10^309)", "1", id="pow-boundary-divides-exactly"),
+        # The BigReal arms of #229, where the result is 1 or 0 to every digit BigReal holds.
+        param("tanh(2^{64})", "1", id="tanh-of-power-past-i64"),
+        param("atan(10^{400}-10^{400})", "0", id="atan-of-bigreal-zero"),
+        param("cosh(1/10^{400})", "1", id="cosh-of-bigreal-below-double"),
+        param("tanh(10^{400})", "1", id="tanh-of-bigreal-past-double"),
         # Big literals reach the BigReal arm, where an exact quotient came out a unit short.
         param("mod(9e400,3e400)", "0", id="mod-exact-division"),
         param("intdiv(9e400,3e400)", "3", id="intdiv-exact-division"),
@@ -1512,10 +1603,6 @@ class TestRational:
             param("intdiv(7,0)", id="intdiv-by-zero"),
             param("(-1)!", id="factorial-of-negative-integer"),
             param("Γ(0)", id="gamma-pole"),
-            param("atan(10^{400})", id="atan-of-bigreal-past-double"),
-            param("cbrt(10^{400})", id="cbrt-of-bigreal-past-double"),
-            param("asin((1/2)^{1030})", id="asin-of-bigreal-subnormal-in-double"),
-            param("asin((1/2)^{1100})", id="asin-of-bigreal-zero-in-double"),
             param("(5)⌄(0)", id="root-zero-degree"),
             param("0^(-1/2)", id="zero-to-neg-fraction"),
             param("0⌄(-2)", id="zero-root-neg-degree"),

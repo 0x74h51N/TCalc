@@ -16,6 +16,7 @@
 
 #include <boost/multiprecision/cpp_dec_float.hpp>
 #include <boost/multiprecision/cpp_complex.hpp>
+#include <boost/math/special_functions/cbrt.hpp>
 #include <boost/math/tools/roots.hpp>
 
 namespace {
@@ -177,6 +178,10 @@ BigReal Calculator::sqrt(const BigReal &a) const {
     calc_detail::require(a >= 0);
     using boost::multiprecision::sqrt;
     return sqrt(a);
+}
+
+BigReal Calculator::cbrt(const BigReal &a) const {
+    return boost::math::cbrt(a);
 }
 
 BigReal Calculator::log(const BigReal &a) const {

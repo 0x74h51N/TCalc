@@ -346,14 +346,15 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
             if (const auto *b = std::get_if<BigReal>(&a))
                 if (const auto i = calc_detail::whole_int64(*b))
                     a = Value{*i};
-    // Never demote a BigReal a double cannot hold: it exists for that. One a double holds,
-    // such as an exact result past int64, goes on below as the double it was before it widened.
-    // Past double's range the conversion is inf; below DBL_MIN boost gives 0, never a subnormal.
+    // Only an integer-only op reaches here with a BigReal (every op with a double arm has a Big
+    // arm), and only one that is not a whole int64, so never a zero. A double it holds goes on
+    // to the integer rule below. Never demote a BigReal a double cannot hold: past double's
+    // range the conversion is inf; below DBL_MIN boost gives 0, never a subnormal.
     if (has_big)
         for (auto &a : args)
             if (const auto *b = std::get_if<BigReal>(&a)) {
                 const double d = to_double(*b);
-                if (std::isinf(d) || (d == 0.0 && *b != 0))
+                if (std::isinf(d) || d == 0.0)
                     throw_math(errmsg::unsupported_operand(op_name(id)));
                 a = Value{d};
             }
