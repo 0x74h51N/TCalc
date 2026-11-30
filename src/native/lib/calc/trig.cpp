@@ -118,40 +118,45 @@ inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) noexce
     return x * from_radians_factor_big(unit);
 }
 
-inline BigComplex radians_factor_bigcx(Calculator::AngleUnit unit) {
-    using BF = boost::multiprecision::cpp_bin_float_50;
+inline tcalc::detail::BigComplexComponent radians_factor_bigcx(Calculator::AngleUnit unit) {
+    using BF = tcalc::detail::BigComplexComponent;
     const BF &pi = boost::math::constants::pi<BF>();
     switch (unit) {
     case Calculator::AngleUnit::DEG:
-        return BigComplex(pi / BF(kDegreesPerHalfTurn), BF(0));
+        return pi / BF(kDegreesPerHalfTurn);
     case Calculator::AngleUnit::GRAD:
-        return BigComplex(pi / BF(kGradsPerHalfTurn), BF(0));
+        return pi / BF(kGradsPerHalfTurn);
     case Calculator::AngleUnit::RAD:
     default:
-        return BigComplex(BF(1), BF(0));
+        return BF(1);
     }
 }
 
-inline BigComplex from_radians_factor_bigcx(Calculator::AngleUnit unit) {
-    using BF = boost::multiprecision::cpp_bin_float_50;
+inline tcalc::detail::BigComplexComponent from_radians_factor_bigcx(Calculator::AngleUnit unit) {
+    using BF = tcalc::detail::BigComplexComponent;
     const BF &pi = boost::math::constants::pi<BF>();
     switch (unit) {
     case Calculator::AngleUnit::DEG:
-        return BigComplex(BF(kDegreesPerHalfTurn) / pi, BF(0));
+        return BF(kDegreesPerHalfTurn) / pi;
     case Calculator::AngleUnit::GRAD:
-        return BigComplex(BF(kGradsPerHalfTurn) / pi, BF(0));
+        return BF(kGradsPerHalfTurn) / pi;
     case Calculator::AngleUnit::RAD:
     default:
-        return BigComplex(BF(1), BF(0));
+        return BF(1);
     }
+}
+
+// Each part is scaled alone: a complex product turns `0+inf·i` (atan(i)) into `nan+inf·i`.
+inline BigComplex scale_parts(const BigComplex &x, const tcalc::detail::BigComplexComponent &f) {
+    return BigComplex(x.real() * f, x.imag() * f);
 }
 
 inline BigComplex to_radians(const BigComplex &x, Calculator::AngleUnit unit) {
-    return x * radians_factor_bigcx(unit);
+    return scale_parts(x, radians_factor_bigcx(unit));
 }
 
 inline BigComplex from_radians(const BigComplex &x, Calculator::AngleUnit unit) {
-    return x * from_radians_factor_bigcx(unit);
+    return scale_parts(x, from_radians_factor_bigcx(unit));
 }
 
 inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
