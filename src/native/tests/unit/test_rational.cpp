@@ -126,6 +126,7 @@ void unit_rational(TestContext &ctx) {
         EXPECT_THROWS(
             ctx, c.intdiv(Rational(std::numeric_limits<std::int64_t>::min()), Rational(-1)));
     });
+    // A remainder by zero has no value.
     TEST_CASE(ctx, "rational :: mod zero divisor throws", {
         EXPECT_THROWS(ctx, c.mod(Rational(7, 2), Rational(0)));
     });
