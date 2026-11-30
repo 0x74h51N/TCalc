@@ -933,8 +933,9 @@ using RangeRule = bool (*)(double x, double y);
 /// arm exactly and retries in double, like every other inexact result.
 using RetryArmRule = Arm (*)(std::span<const Value> args);
 
-/// The value of a power the exact kernel refused, computed from its exact Rational operands
-/// where a cast to double would round the exponent first. No value: the catch casts to double.
+/// The value of an op from its exact operands, where lifting a Rational would round it first:
+/// a power the exact kernel refused, or a product or quotient beside a BigReal. No value: the
+/// catch casts to double.
 using ExactRetry = std::optional<Value> (*)(const Calculator &c, std::span<const Value> args);
 
 /// Eval-time properties an op's kernel signature cannot report. Separate from
@@ -1089,24 +1090,17 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
     return Value{c.real_power(x, y)};
 }
 
-/// A Rational or a BigReal as numerator and denominator, each exact in BigReal.
-inline std::pair<BigReal, BigReal> num_den(const Value &v) {
-    if (const auto *r = std::get_if<Rational>(&v))
-        return {BigReal(r->numerator()), BigReal(r->denominator())};
-    return {std::get<BigReal>(v), BigReal(1)};
-}
-
 /// x*y with one division at the end, the checked one.
 inline std::optional<Value> exact_product(const Calculator &c, std::span<const Value> args) {
-    const auto [xn, xd] = num_den(args[0]);
-    const auto [yn, yd] = num_den(args[1]);
+    const auto [xn, xd] = parser::num_den(args[0]);
+    const auto [yn, yd] = parser::num_den(args[1]);
     return Value{c.div(c.mul(xn, yn), c.mul(xd, yd))};
 }
 
 /// x/y with one division at the end, the checked one.
 inline std::optional<Value> exact_quotient(const Calculator &c, std::span<const Value> args) {
-    const auto [xn, xd] = num_den(args[0]);
-    const auto [yn, yd] = num_den(args[1]);
+    const auto [xn, xd] = parser::num_den(args[0]);
+    const auto [yn, yd] = parser::num_den(args[1]);
     return Value{c.div(c.mul(xn, yd), c.mul(xd, yn))};
 }
 

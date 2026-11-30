@@ -9,6 +9,10 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
+#include <utility>
+#include <variant>
+
+#include "value.hpp"
 
 namespace tcalc::parser {
 
@@ -40,6 +44,13 @@ consteval std::array<const Spec *, Count> index_by_id(const Range &items) {
         out[idx] = &item;
     }
     return out;
+}
+
+/// A Rational or a BigReal as numerator and denominator, each exact in BigReal.
+inline std::pair<BigReal, BigReal> num_den(const Value &v) {
+    if (const auto *r = std::get_if<Rational>(&v))
+        return {BigReal(r->numerator()), BigReal(r->denominator())};
+    return {std::get<BigReal>(v), BigReal(1)};
 }
 
 } // namespace tcalc::parser

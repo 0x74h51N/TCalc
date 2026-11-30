@@ -178,11 +178,8 @@ inline std::optional<Calculator::Complex> integer_power(Calculator::Complex x, i
 /// a / b, the short quotient when Boost's own product gives a back: Boost divides as
 /// a * (1/b), which leaves an exact quotient under itself (#288).
 inline BigReal checked_div(const BigReal &a, const BigReal &b) {
-    using boost::multiprecision::isfinite;
     using boost::multiprecision::round;
     BigReal q = a / b;
-    if (!isfinite(q))
-        return q;
     // Powers of ten from text: a multiplication by one is exact, a division would not be.
     const auto pow10 = [](auto n) { return BigReal("1e" + std::to_string(n)); };
     const auto shift = kBigRealRightDigits - 1 - q.backend().order();
@@ -192,9 +189,9 @@ inline BigReal checked_div(const BigReal &a, const BigReal &b) {
     return q;
 }
 
-/// Truncated division: quotient toward zero, plus its remainder. cpp_dec_float divides
-/// through a Newton-Raphson reciprocal, so an exact division lands just under its integer
-/// quotient and trunc drops a unit. A remainder reaching the divisor is what catches that.
+/// Truncated division: quotient toward zero, plus its remainder. A quotient checked_div cannot
+/// shorten may still land just under its integer, and trunc drops a unit; a remainder reaching
+/// the divisor is what catches that.
 /// An operand reads as the integer it stands for, as floor and trunc read it.
 inline BigDivRem trunc_div(const BigReal &dividend, const BigReal &divisor) {
     using boost::multiprecision::abs;

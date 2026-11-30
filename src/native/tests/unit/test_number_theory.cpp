@@ -242,7 +242,7 @@ void unit_number_theory(TestContext &ctx) {
     });
     // The value Boost's 3^{40}/3^{39} gave (#288): under 3 only in its noise, so 3, as floor reads
     // it.
-    TEST_CASE(ctx, "gcd :: a BigReal under an integer in its noise reads as it", {
+    TEST_CASE(ctx, "gcd :: a BigReal under an integer in its noise reads as that integer", {
         EXPECT_EQ(
             ctx,
             std::get<std::int64_t>(c.gcd(list(
