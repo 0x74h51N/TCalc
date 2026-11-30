@@ -647,10 +647,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "exp(1000+i) overflows into BigComplex",
          .input = {OpId::Exp, {Value{Complex(1000.0, 1.0)}}},
          .expected = Arm::BigCx},
-        // An op with no BigCx arm keeps its Complex, as one with no BigReal arm keeps its double.
-        {.id = "sinh(1000+i) keeps its Complex",
+        {.id = "sinh(1000+i) overflows into BigComplex",
          .input = {OpId::Sinh, {Value{Complex(1000.0, 1.0)}}},
-         .expected = Arm::Cx},
+         .expected = Arm::BigCx},
         // An op with a BigReal arm runs it on a BigReal, whether a double holds it or not.
         {.id = "atan(3^40 in BigReal) runs the BigReal arm",
          .input = {OpId::Atan, {Value{BigReal("12157665459056928801")}}},
@@ -815,7 +814,7 @@ void unit_eval(TestContext &ctx) {
         {.id = "add(1.5e308, 1.5e308i) keeps parts a double holds",
          .input = {OpId::Add, {Value{Complex(1.5e308, 0.0)}, Value{Complex(0.0, 1.5e308)}}},
          .expected = Value{Complex(1.5e308, 1.5e308)}},
-        // sinh(1000+i) has no BigCx arm and stays inf+infi; the inf came in, it did not escape.
+        // An infinite operand stays inf+infi: the inf came in, it did not escape.
         {.id = "mul(inf+infi, 2) keeps an infinite operand's Complex",
          .input =
              {OpId::Mul,

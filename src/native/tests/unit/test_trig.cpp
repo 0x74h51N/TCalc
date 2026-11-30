@@ -79,6 +79,30 @@ struct BigArg {
 /// Case row for a BigReal call with no unit, compared against python-flint text.
 using BigCase = Case<BigArg, const char *>;
 
+/// A BigComplex call with an angle unit: which overload, the argument's parts as text, and
+/// the unit.
+struct BigCxUnitArg {
+    BigComplex (Calculator::*fn)(const BigComplex &, U) const;
+    const char *re;
+    const char *im;
+    U unit;
+};
+/// A BigComplex call with no unit: which overload and the argument's parts as text.
+struct BigCxArg {
+    BigComplex (Calculator::*fn)(const BigComplex &) const;
+    const char *re;
+    const char *im;
+};
+/// The expected result's parts as python-flint text.
+struct BigCxParts {
+    const char *re;
+    const char *im;
+};
+/// Case row for a BigComplex call with a unit.
+using BigCxUnitCase = Case<BigCxUnitArg, BigCxParts>;
+/// Case row for a BigComplex call with no unit.
+using BigCxCase = Case<BigCxArg, BigCxParts>;
+
 /// half_turns's own argument shape: a turns value and the unit it is read in.
 struct TurnArg {
     Rational t;
@@ -302,6 +326,130 @@ void unit_trig(TestContext &ctx) {
                 c.polar(BigReal("12157665459056928801"), U::RAD),
                 expected,
                 boost::multiprecision::cpp_bin_float_50("1e-45")));
+    });
+
+    // BigComplex kernels against python-flint at 50 digits, each part within its own
+    // magnitude: atanh(1e400) has a real part of 1e-400 beside an imaginary part of pi/2. The
+    // cut rows (a zero imaginary part outside the real domain) take its upper side, as the
+    // double arm does.
+    using BF = boost::multiprecision::cpp_bin_float_50;
+    const BF cx_rel_tol("1e-45");
+    const auto cx_close = [&](const BigComplex &got, const BigCxParts &expected) {
+        const BF re(expected.re);
+        const BF im(expected.im);
+        return boost::multiprecision::abs(got.real() - re) <=
+                   cx_rel_tol * boost::multiprecision::abs(re) &&
+               boost::multiprecision::abs(got.imag() - im) <=
+                   cx_rel_tol * boost::multiprecision::abs(im);
+    };
+    const std::vector<BigCxUnitCase> big_cx_unit_cases = {
+        {.id = "asin :: 2+i",
+         .input = {&Calculator::asin, "2", "1", U::RAD},
+         .expected =
+             {"1.0634400235777520561894919970895510028518424086279",
+              "1.4693517443681852732558443173616476167878033573348"}},
+        {.id = "acos :: 2+i",
+         .input = {&Calculator::acos, "2", "1", U::RAD},
+         .expected =
+             {"0.50735630321714456304182969455020043924674229105965",
+              "-1.4693517443681852732558443173616476167878033573348"}},
+        {.id = "atan :: 2+i",
+         .input = {&Calculator::atan, "2", "1", U::RAD},
+         .expected =
+             {"1.1780972450961724644234912687298135815739385247657",
+              "0.17328679513998632735430803036454414201887503359006"}},
+        {.id = "asin :: cut at 2",
+         .input = {&Calculator::asin, "2", "0", U::RAD},
+         .expected =
+             {"1.5707963267948966192313216916397514420985846996876",
+              "1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "asin :: cut at -2",
+         .input = {&Calculator::asin, "-2", "0", U::RAD},
+         .expected =
+             {"-1.5707963267948966192313216916397514420985846996876",
+              "1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "asin :: cut at 1e400 in degrees",
+         .input = {&Calculator::asin, "1e400", "0", U::DEG},
+         .expected = {"90", "52811.077527346274629652056955007576296084385343328"}},
+        {.id = "acos :: cut at 2",
+         .input = {&Calculator::acos, "2", "0", U::RAD},
+         .expected = {"0", "-1.3169578969248167086250463473079684440269819714675"}},
+        {.id = "acos :: cut at -2",
+         .input = {&Calculator::acos, "-2", "0", U::RAD},
+         .expected =
+             {"3.1415926535897932384626433832795028841971693993751",
+              "-1.3169578969248167086250463473079684440269819714675"}},
+    };
+    for (const auto &tc : big_cx_unit_cases) {
+        test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
+            const BigComplex z(tc.input.re, tc.input.im);
+            EXPECT_TRUE(ctx, cx_close((c.*tc.input.fn)(z, tc.input.unit), tc.expected));
+        });
+    }
+    const std::vector<BigCxCase> big_cx_cases = {
+        {.id = "sinh :: 2+i",
+         .input = {&Calculator::sinh, "2", "1"},
+         .expected =
+             {"1.9596010414216058970703520499893582784363201601846",
+              "3.1657785132161681467407346171919055383791107678915"}},
+        {.id = "cosh :: 2+i",
+         .input = {&Calculator::cosh, "2", "1"},
+         .expected =
+             {"2.0327230070196655294363434484995142637319904066388",
+              "3.0518977991518000575121156868951054528884376177333"}},
+        {.id = "tanh :: 2+i",
+         .input = {&Calculator::tanh, "2", "1"},
+         .expected =
+             {"1.0147936161466335681170541754179676141632174711235",
+              "0.033812826079896690284370559725287301640187669330756"}},
+        {.id = "asinh :: 2+i",
+         .input = {&Calculator::asinh, "2", "1"},
+         .expected =
+             {"1.5285709194809981612724561847936733932886832962359",
+              "0.42707858639247612548064688331895685930333615088099"}},
+        {.id = "acosh :: 2+i",
+         .input = {&Calculator::acosh, "2", "1"},
+         .expected =
+             {"1.4693517443681852732558443173616476167878033573348",
+              "0.50735630321714456304182969455020043924674229105965"}},
+        {.id = "atanh :: 2+i",
+         .input = {&Calculator::atanh, "2", "1"},
+         .expected =
+             {"0.40235947810852509365018983330654690988140033856713",
+              "1.3389725222944935611241935759091442410843161725445"}},
+        {.id = "acosh :: cut at one half",
+         .input = {&Calculator::acosh, "0.5", "0"},
+         .expected = {"0", "1.0471975511965977461542144610931676280657231331250"}},
+        {.id = "acosh :: cut at -2",
+         .input = {&Calculator::acosh, "-2", "0"},
+         .expected =
+             {"1.3169578969248167086250463473079684440269819714675",
+              "3.1415926535897932384626433832795028841971693993751"}},
+        {.id = "atanh :: cut at 2",
+         .input = {&Calculator::atanh, "2", "0"},
+         .expected =
+             {"0.54930614433405484569762261846126285232374527891137",
+              "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: cut at -2",
+         .input = {&Calculator::atanh, "-2", "0"},
+         .expected =
+             {"-0.54930614433405484569762261846126285232374527891137",
+              "1.5707963267948966192313216916397514420985846996876"}},
+        {.id = "atanh :: cut at 1e400 keeps its tiny real part",
+         .input = {&Calculator::atanh, "1e400", "0"},
+         .expected = {"1e-400", "1.5707963267948966192313216916397514420985846996876"}},
+    };
+    for (const auto &tc : big_cx_cases) {
+        test_detail::with_case(ctx, std::string("bigcomplex :: ") + tc.id, [&] {
+            const BigComplex z(tc.input.re, tc.input.im);
+            EXPECT_TRUE(ctx, cx_close((c.*tc.input.fn)(z), tc.expected));
+        });
+    }
+    test_detail::with_case(ctx, "bigcomplex :: polar of 2+i", [&] {
+        const BigComplex expected(
+            "-0.15309186567422629125834611841376286831184622646934",
+            "0.33451182923926224842205082598376135540570473757314");
+        EXPECT_TRUE(ctx, approx_big(c.polar(BigComplex("2", "1"), U::RAD), expected, BF("1e-45")));
     });
 
     // half_turns: a degrees/grads argument in half turns, so the angle is pi*t. Radians go

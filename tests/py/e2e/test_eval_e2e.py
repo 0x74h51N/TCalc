@@ -359,6 +359,40 @@ def _eval(expr: str) -> object:
         # a BigReal outside the real domain -> BigComplex
         # ----------------------------
         param("sqrt(-1e400)", "BigComplex", "0+1e+200i", id="sqrt-huge-negative-bigreal"),
+        # The upper side of the cut, pinned by the imaginary part's sign (#229).
+        param(
+            "asin(10^{400})", "BigComplex", "+921.72718437817", id="asin-of-bigreal-past-the-domain"
+        ),
+        param(
+            "acos(10^{400})",
+            "BigComplex",
+            "0-921.72718437817",
+            id="acos-of-bigreal-past-the-domain",
+        ),
+        param(
+            "acosh(-10^{400})",
+            "BigComplex",
+            "+3.1415926535897",
+            id="acosh-of-bigreal-past-the-domain",
+        ),
+        param(
+            "atanh(10^{400})",
+            "BigComplex",
+            "+1.5707963267948",
+            id="atanh-of-bigreal-past-the-domain",
+        ),
+        param(
+            "asin(10^{400}+0i)",
+            "BigComplex",
+            "+921.72718437817",
+            id="asin-of-bigcomplex-on-the-cut",
+        ),
+        param(
+            "sinh(1000+i)",
+            "BigComplex",
+            "+8.2887884022675",
+            id="sinh-of-complex-overflows-into-bigcomplex",
+        ),
         param("√(-1e400)", "BigComplex", "0+1e+200i", id="sqrt-sign-huge-negative-bigreal"),
         param("sqrt(-1e-400)", "BigComplex", "0+1e-200i", id="sqrt-tiny-negative-bigreal"),
         param(
