@@ -16,6 +16,7 @@
 #include <boost/math/special_functions/acosh.hpp>
 #include <boost/math/special_functions/asinh.hpp>
 #include <boost/math/special_functions/atanh.hpp>
+#include <boost/math/special_functions/log1p.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/multiprecision/cpp_complex.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
@@ -156,6 +157,59 @@ inline BigComplex from_radians(const BigComplex &x, Calculator::AngleUnit unit) 
 inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
     return BigComplex(
         tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
+}
+
+// Boost.Math's default policy throws on an infinite result or a nan argument, where
+// Boost.Multiprecision's own functions give inf and nan (`asinh(exp(3^{40}))` reached Python as
+// a raw OverflowError; a nan BigComplex aborted the smoke run), so they are values here too.
+using BigMathAsValues = boost::math::policies::policy<
+    boost::math::policies::overflow_error<boost::math::policies::ignore_error>,
+    boost::math::policies::domain_error<boost::math::policies::ignore_error>>;
+
+// Boost's BigComplex inverse functions are textbook formulas that cancel for a large or a
+// negative real part (`asin(1e30+i)` is nan+infi). These are Kahan's, from "Branch Cuts for
+// Complex Elementary Functions", measured to 49 digits where Boost keeps none
+// (findings/bigreal-domain.md). All in radians.
+using Part = tcalc::detail::BigComplexComponent;
+
+BigComplex kahan_asin(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(1 - x, -y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(1 + x, y));
+    return BigComplex(
+        boost::multiprecision::atan2(x, (xi * eta).real()),
+        boost::math::asinh((boost::multiprecision::conj(xi) * eta).imag(), BigMathAsValues{}));
+}
+
+BigComplex kahan_acos(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(1 - x, -y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(1 + x, y));
+    return BigComplex(
+        2 * boost::multiprecision::atan2(xi.real(), eta.real()),
+        boost::math::asinh((boost::multiprecision::conj(eta) * xi).imag(), BigMathAsValues{}));
+}
+
+BigComplex kahan_acosh(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const BigComplex xi = boost::multiprecision::sqrt(BigComplex(x - 1, y));
+    const BigComplex eta = boost::multiprecision::sqrt(BigComplex(x + 1, y));
+    return BigComplex(
+        boost::math::asinh((boost::multiprecision::conj(xi) * eta).real(), BigMathAsValues{}),
+        2 * boost::multiprecision::atan2(xi.imag(), eta.real()));
+}
+
+BigComplex kahan_atanh(const BigComplex &z) {
+    const Part &x = z.real();
+    const Part &y = z.imag();
+    const Part ax = boost::multiprecision::abs(x);
+    const Part re =
+        boost::math::log1p(4 * ax / ((1 - ax) * (1 - ax) + y * y), BigMathAsValues{}) / 4;
+    return BigComplex(
+        x < 0 ? Part(-re) : re, boost::multiprecision::atan2(2 * y, (1 - x) * (1 + x) - y * y) / 2);
 }
 
 // Niven's theorem as a table: at a rational multiple of pi the only rational values are
@@ -331,8 +385,16 @@ BigComplex Calculator::sinh(const BigComplex &a) const {
 BigComplex Calculator::cosh(const BigComplex &a) const {
     return boost::multiprecision::cosh(a);
 }
+// Boost's own formula: its tanh_imp sets ±1 when the denominator is infinite but does not
+// return, so `tanh(1e20+i)` came out nan.
 BigComplex Calculator::tanh(const BigComplex &a) const {
-    return boost::multiprecision::tanh(a);
+    const Part t = boost::multiprecision::tan(a.imag());
+    const Part s = boost::multiprecision::sinh(a.real());
+    const Part b = (1 + t * t) * s;
+    const Part d = 1 + b * s;
+    if (boost::multiprecision::isinf(d))
+        return BigComplex(Part(boost::multiprecision::sign(s)), Part(0));
+    return BigComplex(boost::multiprecision::sqrt(1 + s * s) * b / d, t / d);
 }
 
 double Calculator::asin(double a, AngleUnit unit) const {
@@ -377,7 +439,7 @@ BigComplex Calculator::asin(const BigComplex &a, AngleUnit unit) const {
                 asin(BigReal(boost::multiprecision::sign(x)), AngleUnit::RAD),
                 acosh(BigReal(boost::multiprecision::abs(x)))),
             unit);
-    return from_radians(BigComplex(boost::multiprecision::asin(a)), unit);
+    return from_radians(kahan_asin(a), unit);
 }
 BigComplex Calculator::acos(const BigComplex &a, AngleUnit unit) const {
     const BigReal x(a.real());
@@ -387,10 +449,12 @@ BigComplex Calculator::acos(const BigComplex &a, AngleUnit unit) const {
                 acos(BigReal(boost::multiprecision::sign(x)), AngleUnit::RAD),
                 -acosh(BigReal(boost::multiprecision::abs(x)))),
             unit);
-    return from_radians(BigComplex(boost::multiprecision::acos(a)), unit);
+    return from_radians(kahan_acos(a), unit);
 }
 BigComplex Calculator::atan(const BigComplex &a, AngleUnit unit) const {
-    return from_radians(BigComplex(boost::multiprecision::atan(a)), unit);
+    // atan(z) = -i·atanh(iz)
+    const BigComplex w = kahan_atanh(BigComplex(-a.imag(), a.real()));
+    return from_radians(BigComplex(w.imag(), -w.real()), unit);
 }
 
 double Calculator::asinh(double a) const {
@@ -414,23 +478,28 @@ Calculator::Complex Calculator::atanh(Complex a) const {
 }
 
 // Boost.Multiprecision has no inverse hyperbolics; Boost.Math's are generic over the type.
-// Their default policy throws on an infinite argument, where BigReal's own functions give
-// inf (`asinh(exp(3^{40}))` reached Python as a raw OverflowError), so overflow is inf here.
-using BigOverflowIsInf = boost::math::policies::policy<
-    boost::math::policies::overflow_error<boost::math::policies::ignore_error>>;
 
 BigReal Calculator::asinh(const BigReal &a) const {
-    return boost::math::asinh(a, BigOverflowIsInf{});
+    return boost::math::asinh(a, BigMathAsValues{});
 }
 BigReal Calculator::acosh(const BigReal &a) const {
-    return boost::math::acosh(a, BigOverflowIsInf{});
+    return boost::math::acosh(a, BigMathAsValues{});
 }
 BigReal Calculator::atanh(const BigReal &a) const {
-    return boost::math::atanh(a, BigOverflowIsInf{});
+    return boost::math::atanh(a, BigMathAsValues{});
 }
 
 BigComplex Calculator::asinh(const BigComplex &a) const {
-    return boost::multiprecision::asinh(a);
+    // On its cut, the imaginary axis past ±i, the double arm takes the right side.
+    if (a.real() == 0 && boost::multiprecision::abs(a.imag()) > 1) {
+        const BigReal y(a.imag());
+        return big_complex(
+            acosh(BigReal(boost::multiprecision::abs(y))),
+            asin(BigReal(boost::multiprecision::sign(y)), AngleUnit::RAD));
+    }
+    // asinh(z) = -i·asin(iz)
+    const BigComplex w = kahan_asin(BigComplex(-a.imag(), a.real()));
+    return BigComplex(w.imag(), -w.real());
 }
 BigComplex Calculator::acosh(const BigComplex &a) const {
     const BigReal x(a.real());
@@ -440,11 +509,11 @@ BigComplex Calculator::acosh(const BigComplex &a) const {
                 acosh(BigReal(boost::multiprecision::abs(x))), acos(BigReal(-1), AngleUnit::RAD));
         return big_complex(BigReal(0), acos(x, AngleUnit::RAD));
     }
-    return boost::multiprecision::acosh(a);
+    return kahan_acosh(a);
 }
 BigComplex Calculator::atanh(const BigComplex &a) const {
     const BigReal x(a.real());
     if (a.imag() == 0 && boost::multiprecision::abs(x) > 1)
         return big_complex(atanh(BigReal(1) / x), asin(BigReal(1), AngleUnit::RAD));
-    return boost::multiprecision::atanh(a);
+    return kahan_atanh(a);
 }
