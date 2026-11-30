@@ -420,8 +420,8 @@ def _eval(expr: str) -> object:
         ),
         param(
             "(-9223372036854775807-1)^(-1/3)",
-            "BigReal",
-            "-4.76837158203125e-07",
+            "Rational",
+            "-1/2097152",
             id="pow-minus-third-recip-i64-min",
         ),
         param(
@@ -584,6 +584,29 @@ def _eval(expr: str) -> object:
         param("gcd(1e19,3)", "int", "1", id="gcd-double-past-2-63-coprime"),
         param("gcd(10000000000000000000,3)", "int", "1", id="gcd-literal-past-int64"),
         param("gcd(10^19+2,3)", "int", "3", id="gcd-bigreal-past-int64"),
+        param("gcd(3^{40}/3^{39},6)", "int", "3", id="gcd-bigreal-exact-quotient"),
+        param("lcm(3^{40}/3^{39},4)", "int", "12", id="lcm-bigreal-exact-quotient"),
+        param("gcd(7^{30}/7^{29},21)", "int", "7", id="gcd-bigreal-exact-quotient-7"),
+        param("gcd((1/3)^{40}*3^{41},6)", "int", "3", id="gcd-bigreal-noise-under-integer"),
+        param("gcd((3^{60})^{1/60},6)", "int", "3", id="gcd-bigreal-root-power"),
+        param("gcd((2^{90})^{1/3},6)", "int", "2", id="gcd-bigreal-root-power-cube"),
+        param("gcd(\\sqrt{3^{42}},3)", "int", "3", id="gcd-bigreal-sqrt-noise"),
+        param(
+            "\\sum_{n=1}^{(3^{60})^{1/60}} n", "Rational", "6", id="sum-bigreal-root-power-bound"
+        ),
+        param(
+            "\\sum_{n=1}^{(1/3)^{40}*3^{41}} n",
+            "Rational",
+            "6",
+            id="sum-bigreal-noise-under-integer-bound",
+        ),
+        param("\\sum_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="sum-bigreal-exact-upper-bound"),
+        param(
+            "\\prod_{n=1}^{3^{40}/3^{39}} n", "Rational", "6", id="prod-bigreal-exact-upper-bound"
+        ),
+        param(
+            "\\sum_{n=3^{40}/3^{39}}^{5} n", "Rational", "12", id="sum-bigreal-exact-lower-bound"
+        ),
         param("gcd(10^20+5,15)", "int", "15", id="gcd-bigreal-odd-past-int64"),
         param("gcd(3^40,3^39)", "int", "4052555153018976267", id="gcd-powers-of-three-past-int64"),
         param("gcd(2^62,4)", "int", "4", id="gcd-two-to-62"),
@@ -916,6 +939,102 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
     assert Decimal(str(out)) == Decimal(expected)
 
 
+# An exact BigReal quotient is exact in every digit BigReal holds, not only the 50 it shows:
+# Boost divides as a * (1/b) and left the quotient under itself (#288).
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        param("3^{40}/3^{39}", "3", id="div-exact-3-40-over-3-39"),
+        param("\\frac{3^{40}}{3^{39}}", "3", id="div-exact-frac"),
+        param("7^{30}/7^{29}", "7", id="div-exact-7"),
+        param("11^{20}/11^{19}", "11", id="div-exact-11"),
+        param("(2*3^{40})/3^{39}", "6", id="div-exact-twice"),
+        param("3^{80}/3^{40}", "12157665459056928801", id="div-exact-past-int64"),
+        param("3^{40}/3", "4052555153018976267", id="div-exact-by-int64"),
+        param("3^{40}/3^{38}", "9", id="div-exact-9"),
+        param("7^{30}/(2*7^{29})", "3.5", id="div-exact-half"),
+        param("3^{41}/(2*3^{39})", "4.5", id="div-exact-half-9"),
+        param("2^{70}/2^{69}", "2", id="div-exact-power-of-two"),
+        param("10^{60}/10^{59}", "10", id="div-exact-power-of-ten"),
+        param("ln((3^{40}/3^{39})/3)", "0", id="div-exact-ln-3"),
+        param("ln((\\frac{3^{40}}{3^{39}})/3)", "0", id="div-exact-ln-frac"),
+        param("ln((7^{30}/7^{29})/7)", "0", id="div-exact-ln-7"),
+        param("ln((11^{20}/11^{19})/11)", "0", id="div-exact-ln-11"),
+        param("ln((7^{30}/(2*7^{29}))/3.5)", "0", id="div-exact-ln-half"),
+        param("ln((2^{70}/2^{69})/2)", "0", id="div-exact-ln-power-of-two"),
+        param("((3^{40}/3^{39})/3)^{10^{60}}", "1", id="div-exact-power-3"),
+        param("((11^{20}/11^{19})/11)^{10^{60}}", "1", id="div-exact-power-11"),
+        param("((10^{60}/10^{59})/10)^{10^{60}}", "1", id="div-exact-power-of-ten-power"),
+        param("(3^{40}/3^{39})!", "6", id="div-exact-factorial"),
+        param("gamma(3^{40}/3^{39})", "2", id="div-exact-gamma"),
+        param("(7^{30}/7^{29})!", "5040", id="div-exact-factorial-7"),
+        param("(11^{20}/11^{19})!", "39916800", id="div-exact-factorial-11"),
+        param("(13^{20}/13^{19})!", "6227020800", id="div-exact-factorial-13"),
+        param("((2*3^{40})/3^{39})!", "720", id="div-exact-factorial-twice"),
+        param("mod(3^{40}/3^{39},3)", "0", id="div-exact-mod"),
+        param("mod(7^{30}/7^{29},7)", "0", id="div-exact-mod-7"),
+        param("mod(3,3^{40}/3^{39})", "0", id="div-exact-mod-divisor"),
+        param("mod((-3^{40})/3^{39},3)", "0", id="div-exact-mod-negative"),
+        param("intdiv(3^{40}/3^{39},1)", "3", id="div-exact-intdiv"),
+        param("intdiv(11^{20}/11^{19},1)", "11", id="div-exact-intdiv-11"),
+        param("intdiv(6,3^{40}/3^{39})", "2", id="div-exact-intdiv-divisor"),
+        param("intdiv(3^{40}/(3^{39}+12),1)", "2", id="div-near-intdiv-under"),
+        param("intdiv((3^{40}+12)/3^{39},1)", "3", id="div-near-intdiv-over"),
+        param("((3+10^{-60})*7)/7", "3." + "0" * 59 + "1", id="div-exact-past-promised-digits"),
+        param("mod(((3+10^{-60})*7)/7,1)", "1e-60", id="div-exact-mod-past-promised-digits"),
+        param("3^{40}*3^{-39}", "3", id="fraction-by-bigreal"),
+        param("(3^{40}*3^{-39})!", "6", id="fraction-by-bigreal-factorial"),
+        param("ln((3^{40}*3^{-39})/3)", "0", id="fraction-by-bigreal-ln"),
+        param("mod((1/3)*3^{41},3)", "0", id="fraction-by-bigreal-mod"),
+        param("mod((3/7)*(7*10^{60}),3)", "0", id="fraction-by-bigreal-mod-7"),
+        param(
+            "intdiv((3/7)*(7*10^{20}),1)", "300000000000000000000", id="fraction-by-bigreal-intdiv"
+        ),
+        param("mod(3^{40}/(3/7),7)", "0", id="bigreal-over-fraction-mod"),
+        param("mod((3^{40}*7)/(7/3),3)", "0", id="bigreal-over-fraction-mod-3"),
+        param("(10/3)*(3*10^{18})", "10000000000000000000", id="fraction-product-past-int64"),
+        param("mod((10/3)*(3*10^{18}),10)", "0", id="fraction-product-past-int64-mod"),
+        param("((1/3)^{40}*3^{41})!", "6", id="noise-under-integer-factorial"),
+        param("gamma((1/3)^{40}*3^{41})", "2", id="noise-under-integer-gamma"),
+        param("intdiv((1/3)^{40}*3^{41},1)", "3", id="noise-under-integer-intdiv"),
+        param("mod((1/3)^{40}*3^{41},3)", "0", id="noise-under-integer-mod"),
+        param("(1/3)^{40}*3^{41}", "3", id="noise-under-integer-product"),
+        param("ln(((1/3)^{40}*3^{41})/3)", "0", id="noise-under-integer-product-ln"),
+        param("3^{40}*(5/(2*3^{39}))", "7.5", id="fraction-by-bigreal-not-whole"),
+        param("3^{40}/(6/7)", "14183943035566416934.5", id="bigreal-over-fraction-not-whole"),
+        param("(3^{60})^{1/60}", "3", id="root-power"),
+        param("floor((3^{60})^{1/60})", "3", id="root-power-floor"),
+        param("trunc((3^{60})^{1/60})", "3", id="root-power-trunc"),
+        param("ceil((3^{60})^{1/60})", "3", id="root-power-ceil"),
+        param("intdiv((3^{60})^{1/60},1)", "3", id="root-power-intdiv"),
+        param("mod((3^{60})^{1/60},3)", "0", id="root-power-mod"),
+        param("((3^{60})^{1/60})!", "6", id="root-power-factorial"),
+        param("gamma((3^{60})^{1/60})", "2", id="root-power-gamma"),
+        param("ln((3^{60})^{1/60}/3)", "0", id="root-power-ln"),
+        param("(3^{60})^{-1/60}*3", "1", id="root-power-negative-exponent"),
+        param("(2^{90})^{1/3}", "1073741824", id="root-power-cube"),
+        param("floor((2^{90})^{1/3})", "1073741824", id="root-power-cube-floor"),
+        param("mod((2^{90})^{1/3},3)", "1", id="root-power-cube-mod"),
+        param("(3^{60})^{59/60}", "14130386091738734504764811067", id="root-power-numerator"),
+        param("mod((3^{60})^{59/60},3)", "0", id="root-power-numerator-mod"),
+        param("(10^{40})^{1/2}", "100000000000000000000", id="root-power-square"),
+        param("\\root{3^{60}}{3/2}", "12157665459056928801", id="fractional-degree"),
+        param("mod(\\root{3^{60}}{3/2},3)", "0", id="fractional-degree-mod"),
+        param("intdiv(\\sqrt{3^{42}},1)", "10460353203", id="sqrt-noise-intdiv"),
+        param("mod(\\sqrt{3^{42}},3)", "0", id="sqrt-noise-mod"),
+        param("(\\sqrt{3^{42}}/3^{20})!", "6", id="sqrt-noise-factorial"),
+        param("gamma(\\sqrt{3^{42}}/3^{20})", "2", id="sqrt-noise-gamma"),
+        param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
+        param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
+        param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
+    ],
+)
+def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
+    assert Decimal(calc_native.decimal_text(out, 75)) == Decimal(expected)
+
+
 # gcd and lcm of a power or a factorial read from its tokens (#247): the exact result has
 # more digits than BigReal holds, so it is compared within BigReal's 73 digits (#275).
 @pytest.mark.parametrize(
@@ -958,6 +1077,43 @@ def test_bigreal_close_results(expr: str, exact: str) -> None:
     # Every digit the value holds, not the 16 str() shows.
     got = Decimal(calc_native.decimal_text(out, 100))
     assert abs(got - Decimal(exact)) <= Decimal(exact) * Decimal("1e-72")
+
+
+# Near an integer and not one: a double loses the 12 (3^{39}+12 is 3^{39} in double), and the
+# exact BigReal quotient must not take the integer either (#288). The result line is FLINT's
+# value at the 20 digits it shows; the held digits stay off the integer.
+@pytest.mark.parametrize(
+    ("expr", "shown"),
+    [
+        param("3^{40}/(3^{39}-12)", "3.0000000000000000089", id="div-near-3-under-divisor"),
+        param("3^{40}/(3^{39}+12)", "2.9999999999999999911", id="div-near-3-over-divisor"),
+        param("(3^{40}+12)/3^{39}", "3.0000000000000000030", id="div-near-3-over-dividend"),
+        param("(3^{40}-12)/3^{39}", "2.9999999999999999970", id="div-near-3-under-dividend"),
+        param("(2*3^{40}+12)/3^{39}", "6.0000000000000000030", id="div-near-6"),
+        param("3^{40}/(3^{39}-3)", "3.0000000000000000022", id="div-near-3-by-3"),
+        param("11^{20}/(11^{19}+12)", "10.999999999999999998", id="div-near-11"),
+        param("7^{30}/(7^{29}-12)", "7.0000000000000000000", id="div-near-7"),
+        param("(2*10^{60}+1)/2", "1.0000000000000000000e+60", id="div-half-past-promised-digits"),
+        param("ln((3^{40}/(3^{39}+12))/3)", "-2.9610948023891852649e-18", id="div-near-ln-3"),
+        param("ln((7^{30}/(7^{29}-12))/7)", "3.7268171524384967118e-24", id="div-near-ln-7"),
+        param("((3^{40}/(3^{39}+12))/3)^{10^{18}}", "0.051762216741947073031", id="div-near-power"),
+        param("(3^{40}/(3^{39}-12))!", "6.0000000000000000670", id="div-near-factorial-over"),
+        param("((3^{40}+12)/3^{39})!", "6.0000000000000000223", id="div-near-factorial-dividend"),
+        param("gamma(3^{40}/(3^{39}+12))", "1.9999999999999999836", id="div-near-gamma"),
+        param("mod((3^{40}+12)/3^{39},3)", "2.9610948023891852693e-18", id="div-near-mod-over"),
+        param("mod(3^{40}/(3^{39}+12),3)", "2.9999999999999999911", id="div-near-mod-under"),
+        param("mod((2*10^{60}+1)/2,1)", "0.50000000000000000000", id="div-half-mod"),
+        param("(1/3)^{40}*(3^{41}+12)", "3.0000000000000000010", id="product-near-3"),
+    ],
+)
+def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
+    from tcalc.ui.controller.utils import format_result
+
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
+    held = Decimal(calc_native.decimal_text(out, 75))
+    assert held != held.to_integral_value()
+    assert Decimal(format_result(out)) == Decimal(shown)
 
 
 @dataclass(frozen=True)

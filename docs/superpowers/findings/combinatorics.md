@@ -128,3 +128,32 @@ Where each goes wrong:
 - `floor`, `trunc`, `ceil` and the root degree snap first (`snap_integer`, c92ceb4, 2026-08-21) and are right.
 
 Not the multiprecision mode's (#275): the value is right to 50 digits, inside the default's line, and `6` against `2` is a wrong integer, not a lost digit. The residue shows on its own: `3^{40}/3^{39}-3` is `-1.056e-69`. No issue mentions guard digits, `snap_integer`, `trunc_div` or this operand (searched 2026-11-26).
+
+## 2026-11-28, fix/integer-under-guard-digits (origin/master 0e4dc40): Boost's BigReal division (#288)
+
+Read in Boost 1.83's `cpp_dec_float.hpp` and measured in scratch C++ programs (`g++ -O2 -DNDEBUG`), each result compared with the exact `cpp_rational`:
+
+- `operator/=` is `a * (1/b)`: `calculate_inv` (Newton-Raphson from a double estimate, at 12, 24 and 48 digits, each step at `(digits+10)*2` digits), then `operator*=`. Its only shortcut is two identical operands, which give `1`.
+- `operator*=` forms the whole product and keeps its top limbs: it truncates, it does not round. `cpp_dec_float_50` holds 10 limbs of 8 digits (`max_digits10` 80) and promises 50 (`digits10`).
+- 20000 random `a/b`, `a` and `b` of up to 40 digits: 355 exact, 19371 under, 274 over; worst relative error `1.0e-64`, spread evenly from `1e-65` to `1e-72`. `1/b` alone: 19364 under, 289 over, 347 exact.
+- 20000 exact integer quotients `(b*k)/b`: 520 right, 19480 off, worst `1.1e-64`.
+- 20000 products whose result fits the held digits: all exact.
+- Cost per operation, 4000 pairs, best of 5: add 52 ns, mul 108 ns, div 533 ns, `1/b` 542 ns.
+
+So the division is good to about 64 digits, mostly low, and the 50 promised are always right: Boost keeps its contract. A quotient read past the 50 digits (an integer read with `convert_to`, a `trunc`, an exact `whole`) reads the noise.
+
+A candidate check repairs it with Boost's own operations: `q = a/b`, `c` is `q` rounded to 62 digits (a multiplication by a power of ten, `round`, the power back), and `c` is taken when `c*b == a`. Over 12318 integer and half quotients and 23992 short-decimal ones, all exact at 62 and 63 digits, 20 off at 64, 2474 off at 66; `(2*10^{60}+1)/2` keeps its `.5`, `1/7` and `10/3` are unchanged; 0.5 µs to 1.1 µs per division. Tried and dropped: snapping to 50 digits (it takes `10^{60}+1/2` for an integer), dividing in `WideReal` (100 digits is the multiprecision mode's), and a gcd reduction to Boost's long division by a `unsigned long long` (13 µs, a divisor under `10^8` only, and `1/7` wrong from the 63rd digit).
+
+Applied as `calc_detail::checked_div` (`calc/internal/helpers.hpp`), Release build, best of 5: `Calculator::div` on (`3^{40}`, `3^{39}`) 518 ns before, 1118 ns after; on (`1`, `7`) 505 ns before, 1109 ns after (20000 calls, scratch program linked against `libcalc_core.a`). `\sum_{n=1}^{2000} 3^{40}/(3^{39}+n)` through `evaluate_branch`: 14.15 ms before, 15.67 ms after.
+
+The same value with no division stays wrong on 08dcdf7: `3^{-39}` next to a BigReal is the BigReal `1/3^{39}`, already cut at the held digits, so the product is under 3. Result line: `(3^{40}*3^{-39})!` gives `2` (FLINT `6`), `ln((3^{40}*3^{-39})/3)` gives `-3.53e-70` (FLINT `0`), `ln(((1/3)^{40}*3^{41})/3)` gives `-1.4826626e-65` (FLINT `0`). Fixed later in this branch: a fraction beside a BigReal divides once (eddf38c), a BigReal product snaps at 62 digits (78a12c0). Cost of the product snap, Release: `Calculator::mul` on BigReals 87 ns to 325 ns; `\sum_{n=1}^{2000} 3^{40}*sqrt(n)` 15.62 ms to 16.44 ms; `\prod_{n=1}^{300} (1+1/(3^{40}+n))` 2.14 ms to 2.19 ms. On 2026-11-30 `checked_div` took `scalbn` in place of powers of ten read from text (6f3de90): `apply` on a BigReal division, Release, median of 20000, 1105 to 1172 ns before, 925 to 950 ns after.
+
+## 2026-11-28, fix/integer-under-guard-digits (78a12c0): a BigReal base under an exact exponent p/q
+
+Found by the branch review once the snap read 62 digits: `(2^{90})^{1/3}` held `1073741823.99...9347` (relative `6e-57`), so `floor` gave `1073741823`; `(3^{60})^{1/60}` held `2.99...9459` (`1.8e-51`), `floor` `2`. The 50-digit snap had hidden it. `apply` lifted `1/q` to BigReal and Boost's `pow` (`exp(y*ln x)`) missed the exact root in its 50th digit; the `RootExponent` rewrite to a root ran only for a negative base. `\root{2^{90}}{3}` gave `1073741824` exactly: `newton_root` rounds to 50 digits and keeps that when its power is the radicand.
+
+Fixed in `apply`: a BigReal base takes `root(x, q)^p`, the root first, as the negative base now does too. Release, `native_probe apply pow --time 2000`, median: `x^(1/60)` 30.7 to 33.4 µs, `x^(59/60)` 30.9 to 34.9 µs, `x^(1/3)` 5.9 to 7.2 µs before, 8.7 to 9.6 µs after, `x^(2/7)` 7.6 to 10.8 µs, a negative base 11.3 µs unchanged.
+
+An inexact root is unchanged, against FLINT, on 78a12c0 and with the fix alike: `(10^{40}+3)^(1/2)` `2.06e-49`, `(3^{60}+5)^(59/60)` `1.06e-49`, `(3^{60}+5)^(-7/3)` `3.60e-50`, `(2^{90}+1)^(2/7)` `3.17e-54`. `newton_root` starts at Boost's `pow` and stops at `numeric_limits<BigReal>::digits` (50 digits), so it hands back the guess. Every digit of an inexact BigReal root is the multiprecision mode's (#275: "every digit of the 50-digit BigReal" with the mode on); the default keeps only an exact root exact, which this fix does. Do not reopen it in a default-mode bug.
+
+`mod(8^{4000/3},3)` gives `9.6e+1134`: `2^{4000}` is past BigReal's 80 digits; the same on 78a12c0.

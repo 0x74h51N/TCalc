@@ -59,25 +59,22 @@ std::int64_t Calculator::gamma(const Rational &a) const {
 BigReal Calculator::fact(const BigReal &a) const {
     calc_detail::require(a >= 0);
     // Boost's BigReal table is exact to 50 digits and far cheaper than its tgamma.
-    if (calc_detail::snapped_whole(a) && a <= boost::math::max_factorial<BigReal>::value)
-        return boost::math::factorial<BigReal>(a.convert_to<unsigned>());
+    if (const BigReal n = calc_detail::snap_integer(a);
+        calc_detail::whole(n) && n <= boost::math::max_factorial<BigReal>::value)
+        return boost::math::factorial<BigReal>(n.convert_to<unsigned>());
 
     using boost::math::tgamma;
     return tgamma(a + 1);
 }
 
 BigReal Calculator::gamma(const BigReal &a) const {
-    if (a <= 0) {
-        // gamma's poles sit on the non-positive integers, so integerness is read at the
-        // precision BigReal advertises rather than off its guard digits.
-        const BigReal snapped = calc_detail::snap_integer(a);
-        using boost::multiprecision::floor;
-        if (floor(snapped) == snapped) {
-            calc_detail::math_error();
-        }
-    }
-    if (calc_detail::snapped_whole(a) && a <= boost::math::max_factorial<BigReal>::value + 1)
-        return boost::math::factorial<BigReal>(a.convert_to<unsigned>() - 1);
+    // gamma's poles sit on the non-positive integers, so integerness is read at the digits
+    // BigReal is right to rather than off its guard digits.
+    const BigReal n = calc_detail::snap_integer(a);
+    if (n <= 0 && calc_detail::whole(n))
+        calc_detail::math_error();
+    if (calc_detail::whole(n) && n <= boost::math::max_factorial<BigReal>::value + 1)
+        return boost::math::factorial<BigReal>(n.convert_to<unsigned>() - 1);
 
     using boost::math::tgamma;
     return tgamma(a);

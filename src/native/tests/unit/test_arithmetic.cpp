@@ -101,6 +101,11 @@ void unit_arithmetic(TestContext &ctx) {
          "1e60",
          "1e60",
          "1e60"},
+        {"a half past the promised digits",
+         BigReal("1e60") + BigReal("0.5"),
+         "1e60",
+         "1e60",
+         "1000000000000000000000000000000000000000000000000000000000001"},
         {"a plain fraction", BigReal("2.7"), "2", "2", "3"},
         {"a negative fraction", BigReal("-2.7"), "-2", "-3", "-2"},
         {"an integer", BigReal("3"), "3", "3", "3"},
@@ -118,6 +123,63 @@ void unit_arithmetic(TestContext &ctx) {
         });
         test_detail::with_case(ctx, std::string("bigreal :: ceil :: ") + tc.id, [&] {
             EXPECT_EQ(ctx, c.ceil(tc.input), BigReal(tc.ceil));
+        });
+    }
+
+    // Boost divides as x * (1/y), so an exact quotient came out under itself (#288).
+    struct BigDivCase {
+        const char *id;
+        BigReal x;
+        BigReal y;
+        BigReal expected;
+    };
+    const std::vector<BigDivCase> big_div_cases = {
+        {.id = "exact integer",
+         .x = BigReal("12157665459056928801"),
+         .y = BigReal("4052555153018976267"),
+         .expected = BigReal("3")},
+        {.id = "exact half",
+         .x = BigReal("22539340290692258087863249"),
+         .y = BigReal("6439811511626359453675214"),
+         .expected = BigReal("3.5")},
+        {.id = "exact under one",
+         .x = BigReal("8105110306037952534"),
+         .y = BigReal("16210220612075905068"),
+         .expected = BigReal("0.5")},
+        {.id = "exact past int64",
+         .x = BigReal("147808829414345923316083210206383297601"),
+         .y = BigReal("12157665459056928801"),
+         .expected = BigReal("12157665459056928801")},
+        {.id = "negative divisor",
+         .x = BigReal("12157665459056928801"),
+         .y = BigReal("-4052555153018976267"),
+         .expected = BigReal("-3")},
+        {.id = "fraction past the promised digits",
+         .x = BigReal("2000000000000000000000000000000000000000000000000000000000001"),
+         .y = BigReal("2"),
+         .expected = BigReal("1000000000000000000000000000000000000000000000000000000000000.5")},
+        {.id = "near the held digits",
+         .x = BigReal("3e71"),
+         .y = BigReal("1e71"),
+         .expected = BigReal("3")},
+        {.id = "near the held digits, not whole",
+         .x = BigReal("300000000000000000000000000000000000000000000000000000000000000000000001"),
+         .y = BigReal("1e71"),
+         .expected =
+             BigReal("3.00000000000000000000000000000000000000000000000000000000000000000000001")},
+        {.id = "zero dividend",
+         .x = BigReal("0"),
+         .y = BigReal("12157665459056928801"),
+         .expected = BigReal("0")},
+        // Not text: the row says an inexact quotient is Boost's own, unchanged.
+        {.id = "inexact stays Boost's",
+         .x = BigReal("1"),
+         .y = BigReal("7"),
+         .expected = BigReal("1") / BigReal("7")},
+    };
+    for (const auto &tc : big_div_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: div ") + tc.id, [&] {
+            EXPECT_EQ(ctx, c.div(tc.x, tc.y), tc.expected);
         });
     }
 

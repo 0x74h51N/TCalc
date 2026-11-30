@@ -6,6 +6,7 @@
 
 #include "eval/pub/eval.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <iterator>
@@ -338,6 +339,13 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
             a = lift_to_big(a);
         return args;
     }
+    // An int64-only op (nCr, nPr) reads a whole BigReal as its integer; as a double the int64
+    // arm below refuses it.
+    if (has_big && arms == arm_bit(Arm::Int64))
+        for (auto &a : args)
+            if (const auto *b = std::get_if<BigReal>(&a))
+                if (const auto i = calc_detail::whole_int64(*b))
+                    a = Value{*i};
     // Never demote a BigReal a double cannot hold: it exists for that. One a double holds,
     // such as an exact result past int64, goes on below as the double it was before it widened.
     // Past double's range the conversion is inf; below DBL_MIN boost gives 0, never a subnormal.
@@ -413,7 +421,9 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // the exponent loses q. An even q has no real value and is promoted to its principal
     // complex power below; a complex number set skips this and promotes every q. A root's
     // fractional degree loses its numerator the same way, so it becomes that power first.
-    if (args.size() > 1 && negative_real(args[0]))
+    // A BigReal base takes the root too: Boost's pow on the lifted exponent misses an exact
+    // root in its 50th digit, where the root kernel lands on it (#288).
+    if (args.size() > 1 && (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0])))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
             // A degree whose reciprocal is past int64 takes the ordinary path instead, where
@@ -422,16 +432,26 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
                 if (const auto inv =
                         calc_detail::narrow(calc_detail::WideRational(1) / calc_detail::widen(*e)))
                     return apply(c, OpId::Pow, {args[0], Value{*inv}}, unit);
+            // The root goes first: p/q is in lowest terms, so a rational power has a rational
+            // q-th root, while a p-th power past BigReal's digits rounds before it is rooted.
             if (ops::has_trait(id, ops::Trait::RootExponent) &&
-                calc_detail::odd_integer(e->denominator())) {
-                const Value power = apply(c, id, {args[0], Value{e->numerator()}}, unit);
-                return apply(c, OpId::Root, {power, Value{e->denominator()}}, unit);
+                (!negative_real(args[0]) || calc_detail::odd_integer(e->denominator()))) {
+                const Value root = apply(c, OpId::Root, {args[0], Value{e->denominator()}}, unit);
+                return apply(c, id, {root, Value{e->numerator()}}, unit);
             }
         }
 
     // A power whose result cannot fit a double is widened before it runs, not after: the
     // rounding is not reversible once the kernel has returned.
     promote_big(id, args);
+
+    if (ops::has_trait(id, ops::Trait::ExactFraction) && has_arm(arms_present(args), Arm::Big) &&
+        std::ranges::any_of(args, [](const Value &v) {
+            const auto *r = std::get_if<Rational>(&v);
+            return r != nullptr && r->denominator() != 1;
+        }))
+        if (const auto exact = ops::exact_retry_of(id)(c, args))
+            return promote_range(id, c, args, *exact, unit);
 
     // The domain rule reads a real operand, so it runs on the arguments as they will be
     // dispatched, not as they arrived: coerce is what downcasts a Rational for an op with
@@ -847,6 +867,9 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 
 /// A bound must be a whole number: 2.5 is an error, not a truncation.
 std::int64_t require_integer(const Value &v, std::string_view op_name) {
+    if (const auto *b = std::get_if<BigReal>(&v))
+        if (const auto i = calc_detail::whole_int64(*b))
+            return *i;
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));

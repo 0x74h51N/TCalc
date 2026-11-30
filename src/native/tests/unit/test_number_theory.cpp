@@ -232,7 +232,7 @@ void unit_number_theory(TestContext &ctx) {
         EXPECT_EQ(
             ctx, std::get<std::int64_t>(c.gcd(list({BigReal("1e72") - 1, BigReal("3")}))), 3LL);
     });
-    // Past 50 digits the snap would make it whole; the exact whole does not.
+    // Past the 50 promised digits but before the 62 BigReal is right to: the .5 is no noise.
     TEST_CASE(ctx, "gcd :: a BigReal fraction past 50 digits rejected", {
         EXPECT_THROWS(
             ctx,
@@ -240,14 +240,16 @@ void unit_number_theory(TestContext &ctx) {
                 {BigReal("1000000000000000000000000000000000000000000000000000000000000.5"),
                  BigReal("3")})));
     });
-    // The value 3^{40}/3^{39} gives; the snap would read it as 3.
-    TEST_CASE(ctx, "gcd :: a BigReal just under an integer rejected", {
-        EXPECT_THROWS(
+    // The value Boost's 3^{40}/3^{39} gave (#288): under 3 only in its noise, so 3, as floor reads
+    // it.
+    TEST_CASE(ctx, "gcd :: a BigReal under an integer in its noise reads as that integer", {
+        EXPECT_EQ(
             ctx,
-            c.gcd(list(
+            std::get<std::int64_t>(c.gcd(list(
                 {BigReal(
                      "2.999999999999999999999999999999999999999999999999999999999999999999998944"),
-                 BigReal("6")})));
+                 BigReal("6")}))),
+            3LL);
     });
     TEST_CASE(ctx, "gcd :: INT64_MIN + 1 accepted", {
         const auto lo = std::numeric_limits<std::int64_t>::min() + 1;

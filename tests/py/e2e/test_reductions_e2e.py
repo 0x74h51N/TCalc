@@ -158,7 +158,14 @@ def test_variadic_call_args(expr: str, expected: float) -> None:
             "gcd(10^{60}+1/2,3)", "only defined for integers", id="gcd-bigreal-fraction-past-snap"
         ),
         param(
-            "gcd(3^{40}/3^{39},6)", "only defined for integers", id="gcd-bigreal-just-under-integer"
+            "gcd((3^{40}+12)/3^{39},6)",
+            "only defined for integers",
+            id="gcd-bigreal-just-over-integer",
+        ),
+        param(
+            "gcd(3^{40}/(3^{39}+12),6)",
+            "only defined for integers",
+            id="gcd-bigreal-just-under-integer",
         ),
         param("gcd(10^{19}+1/2,3)", "only defined for integers", id="gcd-bigreal-half-past-int64"),
         param(
@@ -245,6 +252,11 @@ def test_call_arg_errors(expr: str, expected_msg_substr: str) -> None:
         param("intdiv(7,2)", 3, id="intdiv"),
         param("nCr(5,2)", 10, id="ncr"),
         param("nPr(5,2)", 20, id="npr"),
+        param("nCr(3^{40}/3^{39},2)", 3, id="ncr-bigreal-exact-quotient"),
+        param("nPr(3^{40}/3^{39},2)", 6, id="npr-bigreal-exact-quotient"),
+        param("nCr((1/3)^{40}*3^{41},2)", 3, id="ncr-bigreal-noise-under-integer"),
+        param("nCr((3^{60})^{1/60},2)", 3, id="ncr-bigreal-root-power"),
+        param("nPr(\\sqrt{3^{42}}/3^{20},2)", 6, id="npr-bigreal-sqrt-noise"),
     ],
 )
 def test_fixed_arity_calls(expr: str, expected: int) -> None:
@@ -265,6 +277,14 @@ def test_fixed_arity_calls(expr: str, expected: int) -> None:
         param("mod 5", "mod must be written as mod(...)", id="bare-no-parens"),
         param("4 mod 3", "mod must be written as mod(...)", id="bare-infix"),
         param("4 nCr 3", "nCr must be written as nCr(...)", id="bare-infix-ncr"),
+        param(
+            "nCr(3^{40}/(3^{39}-12),2)",
+            "choose is only defined for integers",
+            id="ncr-bigreal-near-integer",
+        ),
+        param(
+            "nCr(-10^{19},2)", "choose is only defined for integers", id="ncr-bigreal-under-int64"
+        ),
     ],
 )
 def test_fixed_arity_errors(expr: str, expected_msg_substr: str) -> None:
