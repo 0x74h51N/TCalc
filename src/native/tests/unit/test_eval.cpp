@@ -342,25 +342,16 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, arm_of(out[1]), Arm::Big);
     });
 
-    // An op with no Big arm: a BigReal a double holds runs its double arm; one past double's
-    // range is rejected, never demoted.
-    TEST_CASE(ctx, "coerce :: BigReal a double holds into an op with no Big arm is a double", {
-        const auto out = coerce(OpId::Cbrt, {Value{BigReal("8")}});
-        EXPECT_EQ(ctx, out[0], Value{8.0});
+    // An integer-only op is the one kind left with no Big arm: a BigReal past double's range
+    // is rejected there before its integer rule can read it.
+    TEST_CASE(ctx, "coerce :: BigReal past double into an integer-only op is an error", {
+        EXPECT_THROWS(ctx, coerce(OpId::Choose, {Value{BigReal("1e400")}}));
     });
-    TEST_CASE(ctx, "coerce :: a BigReal zero into an op with no Big arm is a double zero", {
-        const auto out = coerce(OpId::Atan, {Value{BigReal("0")}});
-        EXPECT_EQ(ctx, out[0], Value{0.0});
+    TEST_CASE(ctx, "coerce :: BigReal in the subnormal band into an integer-only op is an error", {
+        EXPECT_THROWS(ctx, coerce(OpId::Choose, {Value{BigReal("1e-310")}}));
     });
-    TEST_CASE(ctx, "coerce :: BigReal past double into an op with no Big arm is an error", {
-        EXPECT_THROWS(ctx, coerce(OpId::Cbrt, {Value{BigReal("1e400")}}));
-    });
-    TEST_CASE(
-        ctx, "coerce :: BigReal in the subnormal band into an op with no Big arm is an error", {
-            EXPECT_THROWS(ctx, coerce(OpId::Cbrt, {Value{BigReal("1e-310")}}));
-        });
-    TEST_CASE(ctx, "coerce :: BigReal below double into an op with no Big arm is an error", {
-        EXPECT_THROWS(ctx, coerce(OpId::Cbrt, {Value{BigReal("1e-400")}}));
+    TEST_CASE(ctx, "coerce :: BigReal below double into an integer-only op is an error", {
+        EXPECT_THROWS(ctx, coerce(OpId::Choose, {Value{BigReal("1e-400")}}));
     });
     // A held BigReal goes on as a double, so an integer-only op names its integer rule.
     test_detail::with_case(ctx, "coerce :: BigReal into an integer-only op names its rule", [&] {
@@ -660,16 +651,19 @@ void unit_eval(TestContext &ctx) {
         {.id = "sinh(1000+i) keeps its Complex",
          .input = {OpId::Sinh, {Value{Complex(1000.0, 1.0)}}},
          .expected = Arm::Cx},
-        // An op with no BigReal arm runs its double arm on a BigReal a double holds.
-        {.id = "atan(3^40 in BigReal) runs the double arm",
+        // An op with a BigReal arm runs it on a BigReal, whether a double holds it or not.
+        {.id = "atan(3^40 in BigReal) runs the BigReal arm",
          .input = {OpId::Atan, {Value{BigReal("12157665459056928801")}}},
-         .expected = Arm::Double},
-        {.id = "asin(3^-40 in BigReal) runs the double arm",
+         .expected = Arm::Big},
+        {.id = "asin(3^-40 in BigReal) runs the BigReal arm",
          .input = {OpId::Asin, {Value{BigReal(1) / BigReal("12157665459056928801")}}},
-         .expected = Arm::Double},
-        {.id = "cbrt(3^42 in BigReal) runs the double arm",
+         .expected = Arm::Big},
+        {.id = "cbrt(3^42 in BigReal) runs the BigReal arm",
          .input = {OpId::Cbrt, {Value{BigReal("109418989131512359209")}}},
-         .expected = Arm::Double},
+         .expected = Arm::Big},
+        {.id = "atan(1e400 in BigReal) runs the BigReal arm",
+         .input = {OpId::Atan, {Value{BigReal("1e400")}}},
+         .expected = Arm::Big},
     };
 
     for (const auto &tc : range_promotion_arm_cases) {
@@ -679,14 +673,6 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, arm_of(r), tc.expected);
         });
     }
-
-    // A BigReal past double's range has no double to run on, so an op with no BigReal arm
-    // rejects it. An EXPECT_THROWS row, so it stays a single case.
-    test_detail::with_case(ctx, "apply :: atan(1e400 in BigReal) has no arm to run on", [&] {
-        const Calculator c;
-        EXPECT_THROWS(
-            ctx, apply(c, OpId::Atan, {Value{BigReal("1e400")}}, Calculator::AngleUnit::RAD));
-    });
 
     // The other side of the rule: a zero it cannot mistake for an underflow keeps its double.
     const std::vector<ApplyValueCase> range_promotion_value_cases = {

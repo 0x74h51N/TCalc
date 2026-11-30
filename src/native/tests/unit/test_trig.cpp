@@ -62,6 +62,23 @@ struct ComplexArg {
 /// Case row for complex trig, compared within a shared per-table tolerance.
 using ComplexCase = Case<ComplexArg, double>;
 
+/// A BigReal call with an angle unit: which overload, the argument as text, and the unit.
+struct BigUnitArg {
+    BigReal (Calculator::*fn)(const BigReal &, U) const;
+    const char *x;
+    U unit;
+};
+/// Case row for a BigReal call with a unit, compared against python-flint text.
+using BigUnitCase = Case<BigUnitArg, const char *>;
+
+/// A BigReal call with no unit: which overload and the argument as text.
+struct BigArg {
+    BigReal (Calculator::*fn)(const BigReal &) const;
+    const char *x;
+};
+/// Case row for a BigReal call with no unit, compared against python-flint text.
+using BigCase = Case<BigArg, const char *>;
+
 /// half_turns's own argument shape: a turns value and the unit it is read in.
 struct TurnArg {
     Rational t;
@@ -215,6 +232,76 @@ void unit_trig(TestContext &ctx) {
         const BigComplex bc_z("0", "1");
         EXPECT_TRUE(
             ctx, approx_big(c.tan(bc_z, U::RAD), c.sin(bc_z, U::RAD) / c.cos(bc_z, U::RAD)));
+    });
+
+    // BigReal kernels against python-flint at 50 digits. Boost measured right to 49 digits or
+    // more on these (findings/bigreal-domain.md), so the tolerance is relative to the value.
+    const BigReal big_rel_tol("1e-48");
+    const auto big_close = [&](const BigReal &got, const char *expected) {
+        const BigReal e(expected);
+        return approx_big(got, e, big_rel_tol * boost::multiprecision::abs(e));
+    };
+    const std::vector<BigUnitCase> big_unit_cases = {
+        {.id = "atan :: 3^40",
+         .input = {&Calculator::atan, "12157665459056928801", U::RAD},
+         .expected = "1.5707963267948966191490690582400518512857641156815"},
+        {.id = "asin :: one half",
+         .input = {&Calculator::asin, "0.5", U::RAD},
+         .expected = "0.52359877559829887307710723054658381403286156656252"},
+        {.id = "asin :: one half in degrees",
+         .input = {&Calculator::asin, "0.5", U::DEG},
+         .expected = "30"},
+        {.id = "acos :: one half",
+         .input = {&Calculator::acos, "0.5", U::RAD},
+         .expected = "1.0471975511965977461542144610931676280657231331250"},
+    };
+    for (const auto &tc : big_unit_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
+            EXPECT_TRUE(
+                ctx, big_close((c.*tc.input.fn)(BigReal(tc.input.x), tc.input.unit), tc.expected));
+        });
+    }
+    const std::vector<BigCase> big_cases = {
+        {.id = "sinh :: 40",
+         .input = {&Calculator::sinh, "40"},
+         .expected = "117692633418509992.70394995537451740013025868098148"},
+        {.id = "cosh :: 40",
+         .input = {&Calculator::cosh, "40"},
+         .expected = "117692633418509992.70394995537451740437861293627307"},
+        {.id = "tanh :: one half",
+         .input = {&Calculator::tanh, "0.5"},
+         .expected = "0.46211715726000975850231848364367254873028928033011"},
+        {.id = "asinh :: 3^40",
+         .input = {&Calculator::asinh, "12157665459056928801"},
+         .expected = "44.637638727284332965227041598359204753976813821196"},
+        {.id = "acosh :: 3^40",
+         .input = {&Calculator::acosh, "12157665459056928801"},
+         .expected = "44.637638727284332965227041598359204753973431073345"},
+        {.id = "atanh :: one half",
+         .input = {&Calculator::atanh, "0.5"},
+         .expected = "0.54930614433405484569762261846126285232374527891137"},
+        {.id = "cbrt :: 1e400",
+         .input = {&Calculator::cbrt, "1e400"},
+         .expected = "2.1544346900318837217592935665193504952593449421921e+133"},
+        {.id = "cbrt :: a negative keeps its sign",
+         .input = {&Calculator::cbrt, "-1e60"},
+         .expected = "-1e20"},
+    };
+    for (const auto &tc : big_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
+            EXPECT_TRUE(ctx, big_close((c.*tc.input.fn)(BigReal(tc.input.x)), tc.expected));
+        });
+    }
+    test_detail::with_case(ctx, "bigreal :: polar of 3^40", [&] {
+        const BigComplex expected(
+            "-0.79395154561310137945025714164232995555222171688787",
+            "-0.60798103853538672650605094618831138931943084400439");
+        EXPECT_TRUE(
+            ctx,
+            approx_big(
+                c.polar(BigReal("12157665459056928801"), U::RAD),
+                expected,
+                boost::multiprecision::cpp_bin_float_50("1e-45")));
     });
 
     // half_turns: a degrees/grads argument in half turns, so the angle is pi*t. Radians go
