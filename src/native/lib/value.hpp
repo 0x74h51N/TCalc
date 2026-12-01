@@ -162,8 +162,7 @@ inline Complex to_complex(const Rational &r) {
 /// An integer past 2^53, which a Complex's double parts may not hold exactly.
 inline bool past_exact_int(const Value &v) {
     const auto r = to_rational(v);
-    return r && r->denominator() == 1 &&
-           (r->numerator() > kExactIntLimit || r->numerator() < -kExactIntLimit);
+    return r && r->denominator() == 1 && !double_holds(r->numerator());
 }
 
 namespace detail {
