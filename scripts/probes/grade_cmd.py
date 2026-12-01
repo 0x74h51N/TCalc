@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from probes.grade import compare, grade
+from probes.grade import compare, grade, ref_digits
 from probes.options import STDIN, Options, read_file
 from probes.rows import ProbeError, format_rows, parse_rows
 
@@ -26,8 +26,9 @@ def run(options: Options) -> int:
             f"grade takes one table to grade or two to compare, got {len(options.inputs)}"
         )
     tables = [parse_rows(_table(source)) for source in options.inputs]
-    if len(tables) == 1:
-        print(format_rows([grade(row) for row in tables[0]]), end="")
-    else:
-        print(compare(tables[0], tables[1]))
+    with ref_digits(options.ref_digits):
+        if len(tables) == 1:
+            print(format_rows([grade(row) for row in tables[0]]), end="")
+        else:
+            print(compare(tables[0], tables[1]))
     return 0

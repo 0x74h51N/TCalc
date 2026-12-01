@@ -65,7 +65,7 @@ Digits right against python-flint (arb at 600 bits), from a throwaway build of e
 | atanh | 80 | 49 | | | 50 at 1-1e-30 |
 | cbrt | 61 | 61 at 2 | 80 at 1e60 | 60 | |
 
-`cpp_complex_50` at `9007199254740993+i`, against mpmath at 50 digits: `sinh`, `cosh`, `tanh`, `atan`, `asinh` right to 49 to 50 digits; `asin`, `acos`, `acosh`, `atanh` to 32 to 36 in their smallest part (the `1.11e-16` parts).
+`cpp_complex_50` at `9007199254740993+i`, against mpmath at 50 digits: `atan`, `asinh` right to 49 to 50 digits; `asin`, `acos`, `acosh`, `atanh` to 32 to 36 in their smallest part (the `1.11e-16` parts). `sinh` and `cosh` give `inf+infi`, their value (about `10^(3.9e15)`) past `cpp_bin_float_50`'s range, and `tanh` gives `nan`, Boost's `tanh_imp` below (corrected 2026-12-01, a Boost row of `native_probe boost` on `cx50` built for the check and not kept).
 
 On the branch cut python-flint takes the lower side for `asin`, `acos` and `atanh` of a real past 1; TCalc's double arm takes the upper (`asin(2)` is `1.5707963267948966+1.3169578969248166i`), so an expected value there is flint's conjugate.
 
@@ -101,7 +101,7 @@ Measured on a grid against python-flint: real part in `0, ±0.5, ±2, ±1e5, ±1
 
 Function | Boost | Kahan
 --- | --- | ---
-asin | none (`0+1e400i`, `1e30+i` gives `nan+infi`) | 49
+asin | none (`0+1e400i`, `1e30+i` gives `0+infi`) | 49
 acos | none (`1e400+1e-400i`) | 49
 asinh | none (`-0.5+1e400i`; `-1e400+i` gives `-inf`) | 49
 acosh | none (`0+1e-400i`) | 49

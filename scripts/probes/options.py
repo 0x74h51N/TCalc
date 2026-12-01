@@ -20,6 +20,7 @@ from pathlib import Path
 import calc_native
 
 from probes.defs import parse_defs, substitute
+from probes.grade import REF_DIGITS
 from probes.rows import ProbeError, angle_unit
 from probes.testcase import beside, collect
 from probes.testcase import field as row_field
@@ -43,6 +44,7 @@ class FlagKind(Enum):
     SWITCH = auto()
     TEXT = auto()
     ANGLE_UNIT = auto()
+    DIGITS = auto()
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,12 @@ def _angle_unit(text: str) -> calc_native.AngleUnit:
     except ProbeError as error:
         # argparse prints an ArgumentTypeError as a usage error naming the flag
         raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def _digits(text: str) -> int:
+    if not text.isdigit() or int(text) == 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a positive number of digits")
+    return int(text)
 
 
 def _declare(arg: Positional | Flag) -> dict[str, Positional | Flag]:
@@ -153,6 +161,19 @@ class Options:
         )
     )
 
+    ref_digits: int = declared(
+        default=REF_DIGITS,
+        metadata=_declare(
+            Flag(
+                "--ref-digits",
+                FlagKind.DIGITS,
+                "the digits python-flint computes the expected value to; raise it where a part "
+                "cancels (a branch cut, a huge argument)",
+                "N",
+            )
+        ),
+    )
+
     unit: calc_native.AngleUnit = declared(
         default=APP_ANGLE_UNIT,
         metadata=_declare(
@@ -173,6 +194,8 @@ def _default(kind: FlagKind) -> object:
             return False
         case FlagKind.ANGLE_UNIT:
             return APP_ANGLE_UNIT
+        case FlagKind.DIGITS:
+            return REF_DIGITS
         case FlagKind.PATH | FlagKind.TEXT:
             return None
 
@@ -196,6 +219,15 @@ def _add_flag(parser: argparse.ArgumentParser, dest: str, flag: Flag) -> None:
             parser.add_argument(flag.flag, dest=dest, action="store_true", help=flag.help)
         case FlagKind.TEXT:
             parser.add_argument(flag.flag, dest=dest, help=flag.help, metavar=flag.metavar)
+        case FlagKind.DIGITS:
+            parser.add_argument(
+                flag.flag,
+                dest=dest,
+                type=_digits,
+                default=_default(flag.kind),
+                help=f"{flag.help} (default {REF_DIGITS})",
+                metavar=flag.metavar,
+            )
         case FlagKind.ANGLE_UNIT:
             parser.add_argument(
                 flag.flag,
