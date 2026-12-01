@@ -159,6 +159,13 @@ inline Complex to_complex(const Rational &r) {
     return Complex(r.to_double(), 0.0);
 }
 
+/// An integer past 2^53, which a Complex's double parts may not hold exactly.
+inline bool past_exact_int(const Value &v) {
+    const auto r = to_rational(v);
+    return r && r->denominator() == 1 &&
+           (r->numerator() > kExactIntLimit || r->numerator() < -kExactIntLimit);
+}
+
 namespace detail {
 using BigComplexComponent = boost::multiprecision::cpp_bin_float_50;
 

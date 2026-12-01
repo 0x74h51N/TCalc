@@ -314,9 +314,11 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     const bool has_big = has_arm(present, Arm::Big);
     const bool has_complex = has_arm(present, Arm::Cx);
 
-    // BigComplex > Complex > BigReal > Rational. A BigReal paired with a Complex joins
-    // upward to BigComplex rather than narrowing into a double-precision complex.
-    if (has_arm(present, Arm::BigCx) || (has_big && has_complex)) {
+    // BigComplex > Complex > BigReal > Rational. A BigReal, or an integer past 2^53, paired
+    // with a Complex joins upward to BigComplex rather than narrowing into a double-precision
+    // complex.
+    if (has_arm(present, Arm::BigCx) ||
+        (has_complex && (has_big || std::ranges::any_of(args, past_exact_int)))) {
         if (!has_arm(arms, Arm::BigCx))
             throw_math(errmsg::unsupported_operand(op_name(id)));
         for (auto &a : args)
