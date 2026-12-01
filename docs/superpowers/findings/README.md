@@ -18,7 +18,7 @@ One line per findings file: the file, then the subject in a few words. Read this
 - [generated-stubs.md](generated-stubs.md): how `patch_stub` was removed, why `CalcValue` drift needs no extra check, and why `ops.pyi` sits beside `ops.py` (#108).
 - [native-warnings.md](native-warnings.md): what the native warning flags found, and the Int64 retry path behind `dispatch` (#108).
 - [combinatorics.md](combinatorics.md): the nPr and nCr loops against a Gamma closed form, accuracy and time by size (#248); factorial of a whole number, tgamma against Boost's table (#261); an integer just under itself in BigReal's guard digits through factorial, gamma, mod, intdiv, nCr, nPr and gcd, and Boost's division measured (#288); mod of exact operands, the int64 path and the BigReal retry (#262).
-- [imaginary-range.md](imaginary-range.md): an imaginary literal past double's range, and the Cx arm results no range promotion widens (#239).
+- [imaginary-range.md](imaginary-range.md): an imaginary literal past double's range, and the Cx arm results no range promotion widens (#239); an Int64 past 2^53 next to a complex lifted to BigComplex (#240).
 - [native-abort.md](native-abort.md): what can end the process (a libstdc++ assertion), and the unchecked int64 conversions next to it, and the native and Python smoke runs (#246, #247, #248, #249).
 - [rational-overflow.md](rational-overflow.md): an exact Rational result past int64 retried in double, in Add, Sub, Mul, Div and Pow (#245), and `intdiv` past int64 (#252).
 - [int64-min-reciprocal.md](int64-min-reciprocal.md): the three places a reciprocal of INT64_MIN throws `bad_rational`, and a root near 1 that loses its small part in double (#249, #231).

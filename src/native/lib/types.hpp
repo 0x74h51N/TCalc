@@ -20,6 +20,10 @@ inline constexpr int kParityModulus = 2;
 /// 2^53: past it a double no longer holds every integer.
 inline constexpr std::int64_t kExactIntLimit = std::int64_t{1}
                                                << std::numeric_limits<double>::digits;
+/// An integer a double holds exactly, within 2^53 either way.
+inline constexpr bool double_holds(std::int64_t n) {
+    return n >= -kExactIntLimit && n <= kExactIntLimit;
+}
 
 // Wider exponent range so expressions like 1e-100000000 remain representable
 // (cpp_dec_float_50 underflows at |exponent10| > 67108864).

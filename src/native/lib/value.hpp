@@ -159,6 +159,12 @@ inline Complex to_complex(const Rational &r) {
     return Complex(r.to_double(), 0.0);
 }
 
+/// An integer past 2^53, which a Complex's double parts may not hold exactly.
+inline bool past_exact_int(const Value &v) {
+    const auto r = to_rational(v);
+    return r && r->denominator() == 1 && !double_holds(r->numerator());
+}
+
 namespace detail {
 using BigComplexComponent = boost::multiprecision::cpp_bin_float_50;
 
@@ -222,14 +228,19 @@ inline std::string decimal_text(std::int64_t i, int digits) {
 inline std::string decimal_text(const Rational &r, int digits) {
     return decimal_text(to_big(r), digits);
 }
-/// A part that is zero is not written; both zero is "0".
+/// A part that is zero is not written; both zero is "0". An imaginary part written as 1 is
+/// written i, as a Complex writes it; the rounded text decides, as for a BigReal.
 inline std::string decimal_text(const BigComplex &c, int digits) {
     const BigReal re(c.real());
     const BigReal im(c.imag());
     if (im == 0) {
         return decimal_text(re, digits);
     }
-    std::string imag = decimal_text(im, digits) + "i";
+    std::string imag = decimal_text(im, digits);
+    if (imag == "1" || imag == "-1") {
+        imag.pop_back();
+    }
+    imag += "i";
     if (re == 0) {
         return imag;
     }

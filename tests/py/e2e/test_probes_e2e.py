@@ -341,6 +341,26 @@ GRADE_CASES = [
     GradeCase(
         Row("log(2)·0+2", Layer.EVAL, "Rational", "2", IN_RAD), "exact", "exact against a ball"
     ),
+    GradeCase(
+        Row("10^{20}+i", Layer.EVAL, "BigComplex", "1e+20+i", IN_RAD),
+        "residual 0 rel 0, 0",
+        "BigComplex with a unit imaginary part",
+    ),
+    GradeCase(
+        Row("10^{20}-i", Layer.EVAL, "BigComplex", "1e+20-i", IN_RAD),
+        "residual 0 rel 0, 0",
+        "BigComplex with a minus unit imaginary part",
+    ),
+    GradeCase(
+        Row("i*10^{20}-10^{20}*i+i", Layer.EVAL, "BigComplex", "i", IN_RAD),
+        "residual 0 rel 0",
+        "BigComplex that is i alone",
+    ),
+    GradeCase(
+        Row("i*10^{20}-10^{20}*i-i", Layer.EVAL, "BigComplex", "-i", IN_RAD),
+        "residual 0 rel 0",
+        "BigComplex that is minus i alone",
+    ),
 ]
 
 

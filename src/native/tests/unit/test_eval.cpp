@@ -82,6 +82,8 @@ struct ApplyCall {
 using ApplyArmCase = Case<ApplyCall, Arm>;
 /// Case row for apply where the exact result is the claim; Value equality carries the arm.
 using ApplyValueCase = Case<ApplyCall, Value>;
+/// Case row for coerce where the arm every operand lands on is the claim.
+using CoerceArmCase = Case<std::vector<Value>, Arm>;
 /// Operand pair and operation for the symbolic scalar table: `op` is one of * / + -.
 struct ScalarOps {
     tcalc::eval::Scalar lhs;
@@ -311,6 +313,20 @@ void unit_eval(TestContext &ctx) {
         {.id = "both parts, negative imaginary",
          .input = BigComplex(Part(1234), Part(-5)),
          .expected = "1234-5i"},
+        // A unit imaginary part writes as a Complex writes it (#240).
+        {.id = "imaginary one alone", .input = BigComplex(Part(0), Part(1)), .expected = "i"},
+        {.id = "imaginary minus one alone",
+         .input = BigComplex(Part(0), Part(-1)),
+         .expected = "-i"},
+        {.id = "both parts, imaginary one",
+         .input = BigComplex(Part(1234), Part(1)),
+         .expected = "1234+i"},
+        {.id = "both parts, imaginary minus one",
+         .input = BigComplex(Part(1234), Part(-1)),
+         .expected = "1234-i"},
+        {.id = "an imaginary part that writes as one",
+         .input = BigComplex(Part(0), Part("1.000000000000000000000000000001")),
+         .expected = "i"},
     };
     for (const auto &tc : bigcomplex_text_cases) {
         test_detail::with_case(ctx, std::string("decimal_text :: BigComplex ") + tc.id, [&] {
@@ -398,6 +414,42 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, arm_of(out[0]), Arm::Int64);
         EXPECT_THROWS(ctx, coerce(OpId::Permute, {Value{1.2}, Value{4.4}}));
     });
+
+    // An integer past 2^53 next to a Complex keeps its digits in a BigComplex (#240).
+    const Value unit_i{Complex(0.0, 1.0)};
+    const std::vector<CoerceArmCase> coerce_arm_cases = {
+        {.id = "an Int64 past 2^53",
+         .input = {Value{std::int64_t{9007199254740993}}, unit_i},
+         .expected = Arm::BigCx},
+        {.id = "a negative Int64 past 2^53",
+         .input = {Value{std::int64_t{-9007199254740993}}, unit_i},
+         .expected = Arm::BigCx},
+        {.id = "a Rational integer past 2^53",
+         .input = {Value{Rational(9007199254740993)}, unit_i},
+         .expected = Arm::BigCx},
+        {.id = "int64 min as a Rational",
+         .input = {Value{Rational(std::numeric_limits<std::int64_t>::min())}, unit_i},
+         .expected = Arm::BigCx},
+        {.id = "2^53 itself",
+         .input = {Value{std::int64_t{9007199254740992}}, unit_i},
+         .expected = Arm::Cx},
+        {.id = "minus 2^53",
+         .input = {Value{std::int64_t{-9007199254740992}}, unit_i},
+         .expected = Arm::Cx},
+        {.id = "a fraction",
+         .input = {Value{Rational(9007199254740993, 2)}, unit_i},
+         .expected = Arm::Cx},
+        {.id = "next to a double",
+         .input = {Value{std::int64_t{9007199254740993}}, Value{1.0}},
+         .expected = Arm::Double},
+    };
+    for (const auto &tc : coerce_arm_cases) {
+        test_detail::with_case(ctx, std::string("coerce :: ") + tc.id, [&] {
+            for (const auto &operand : coerce(OpId::Add, tc.input)) {
+                EXPECT_EQ(ctx, arm_of(operand), tc.expected);
+            }
+        });
+    }
 
     TEST_CASE(ctx, "domain :: sqrt(-1) promotes, sqrt(1) does not", {
         std::vector<Value> neg{Value{std::int64_t{-1}}};
@@ -899,6 +951,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "imaginary suffix", .input = "3i", .expected = Value{Complex(0.0, 3.0)}},
         {.id = "imaginary prefix", .input = "i3", .expected = Value{Complex(0.0, 3.0)}},
         {.id = "negative imaginary", .input = "-2i", .expected = Value{Complex(0.0, -2.0)}},
+        {.id = "imaginary 2^53",
+         .input = "9007199254740992i",
+         .expected = Value{Complex(0.0, 9007199254740992.0)}},
     };
 
     for (const auto &tc : literal_cases) {
@@ -919,6 +974,11 @@ void unit_eval(TestContext &ctx) {
          .input = "99999999999999999999i",
          .expected = Arm::BigCx},
         {.id = "an imaginary exponent a double holds", .input = "1e300i", .expected = Arm::Cx},
+        {.id = "an imaginary integer past 2^53",
+         .input = "9007199254740993i",
+         .expected = Arm::BigCx},
+        {.id = "an imaginary int64 max", .input = "9223372036854775807i", .expected = Arm::BigCx},
+        {.id = "an imaginary int64 min", .input = "-9223372036854775808i", .expected = Arm::BigCx},
     };
 
     for (const auto &tc : literal_arm_cases) {

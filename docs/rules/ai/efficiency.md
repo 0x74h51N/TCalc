@@ -27,6 +27,7 @@ Two kinds of docs, read at different times. Neither is read again in the same se
 
 - Before analyzing, measuring or debugging a subject, read the findings index, `docs/superpowers/findings/README.md`, then the matching file. Do not repeat an analysis that is already recorded; start from where it ended.
 - Do not retry an approach recorded as failed, unless something it depended on has changed. Say what changed.
+- An issue is read with its comments (`gh issue view N --comments`): a comment can replace the body's cause, fix or cases. Whether a case is already reported is searched over the bodies and comments of every issue of the Bug type (`gh issue list --state all --search "type:Bug"`), not over titles.
 - Established facts and closed items: [psychosis](psychosis.md#one-thing-at-a-time).
 
 ## While working

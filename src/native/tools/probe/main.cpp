@@ -79,8 +79,8 @@ constexpr std::array kUnits{
 constexpr char kComment = '#';
 constexpr char kDefEquals = '=';
 constexpr std::string_view kBlank = " \t\r";
-constexpr std::string_view kOperandForms =
-    "int:-5  dbl:0.1 or dbl:0x1.999999999999ap-4  rat:1/3  big:0.1  cx:RE,IM  bigcx:RE+IMi";
+constexpr std::string_view kOperandForms = "int:-5  dbl:0.1 or dbl:0x1.999999999999ap-4  rat:1/3  "
+                                           "big:0.1  cx:RE,IM  bigcx:RE+IMi or bigcx:1e+20+i";
 constexpr std::string_view kStdin = "-";
 constexpr std::string_view kHelp = "--help";
 constexpr std::string_view kUnitColumn = "unit";
