@@ -761,6 +761,171 @@ def _eval(expr: str) -> object:
         param("gcd(-5)", "int", "5", id="gcd-single-negative"),
         param("lcm(-5)", "int", "5", id="lcm-single-negative"),
         param("lcm(-9223372036854775807-1,0)", "int", "0", id="lcm-int64-min-with-zero"),
+        # An integer past 2^53 next to a complex (#240)
+        param(
+            "9007199254740993i",
+            "BigComplex",
+            "9007199254740993i",
+            id="int-past-2-53-imaginary-literal",
+        ),
+        param(
+            "-9007199254740993i",
+            "BigComplex",
+            "0-9007199254740993i",
+            id="int-past-2-53-negative-imaginary-literal",
+        ),
+        param(
+            "9223372036854775807i",
+            "BigComplex",
+            "0+9.223372036854776e+18i",
+            id="int64-max-imaginary-literal",
+        ),
+        param(
+            "10^{20}+9007199254740993i",
+            "BigComplex",
+            "+9007199254740993i",
+            id="bigreal-plus-int-past-2-53-imaginary",
+        ),
+        param("9007199254740993*i", "BigComplex", "9007199254740993i", id="int-past-2-53-times-i"),
+        param("i*9007199254740993", "BigComplex", "9007199254740993i", id="i-times-int-past-2-53"),
+        param("i9007199254740993", "BigComplex", "9007199254740993i", id="i-prefix-int-past-2-53"),
+        param("9007199254740993+i", "BigComplex", "9007199254740993+1i", id="int-past-2-53-plus-i"),
+        param(
+            "-9007199254740993+i",
+            "BigComplex",
+            "-9007199254740993+1i",
+            id="negative-int-past-2-53-plus-i",
+        ),
+        param("2^{53}+1+i", "BigComplex", "9007199254740993+1i", id="power-past-2-53-plus-i"),
+        param(
+            "(9007199254740993/1)+i",
+            "BigComplex",
+            "9007199254740993+1i",
+            id="rational-integer-past-2-53-plus-i",
+        ),
+        param(
+            "9223372036854775807+i",
+            "BigComplex",
+            "9.223372036854776e+18+1i",
+            id="int64-max-plus-i",
+        ),
+        param(
+            "9007199254740993+0.5i",
+            "BigComplex",
+            "9007199254740993+0.5i",
+            id="int-past-2-53-plus-half-i",
+        ),
+        param("9007199254740993/i", "BigComplex", "0-9007199254740993i", id="int-past-2-53-over-i"),
+        param(
+            "(9007199254740993+i)/i",
+            "BigComplex",
+            "1-9007199254740993i",
+            id="int-past-2-53-plus-i-over-i",
+        ),
+        param(
+            "9007199254740993*i*i",
+            "BigComplex",
+            "-9007199254740993+0i",
+            id="int-past-2-53-times-i-squared",
+        ),
+        param(
+            "(9007199254740993+i)-9007199254740993",
+            "BigComplex",
+            "0+1i",
+            id="int-past-2-53-cancels",
+        ),
+        param(
+            "9007199254740993i-9007199254740992i",
+            "BigComplex",
+            "0+1i",
+            id="int-past-2-53-imaginary-difference",
+        ),
+        param(
+            "(9007199254740993+i)^{2}",
+            "BigComplex",
+            "8.11296384146067e+31+1.801439850948199e+16i",
+            id="int-past-2-53-plus-i-squared",
+        ),
+        param(
+            "(9007199254740993+i)*(9007199254740993-i)",
+            "BigComplex",
+            "8.11296384146067e+31+0i",
+            id="int-past-2-53-conjugate-product",
+        ),
+        param(
+            "-9223372036854775807-1+i",
+            "BigComplex",
+            "-9.223372036854776e+18+1i",
+            id="int64-min-plus-i",
+        ),
+        param(
+            "(-9223372036854775807-1)*i",
+            "BigComplex",
+            "-0-9.223372036854776e+18i",
+            id="int64-min-times-i",
+        ),
+        param(
+            "sin(9007199254740993+i)",
+            "BigComplex",
+            "-1.39402519931826",
+            id="sin-int-past-2-53-plus-i",
+        ),
+        param(
+            "asin(9007199254740993+i)",
+            "BigComplex",
+            "1.57079632679489",
+            id="asin-int-past-2-53-plus-i",
+        ),
+        param(
+            "9007199254740992+i",
+            "complex",
+            (9007199254740992.0, 1.0),
+            id="two-53-plus-i-stays-complex",
+        ),
+        param(
+            "9007199254740992i",
+            "complex",
+            (0.0, 9007199254740992.0),
+            id="two-53-imaginary-stays-complex",
+        ),
+        param(
+            "9007199254740993*1e0",
+            "float",
+            9007199254740992.0,
+            id="int-past-2-53-times-double-stays-double",
+        ),
+        param(
+            "9007199254740993+1e0",
+            "float",
+            9007199254740992.0,
+            id="int-past-2-53-plus-double-stays-double",
+        ),
+        param(
+            "9007199254740993+1/2",
+            "Rational",
+            "18014398509481987/2",
+            id="int-past-2-53-plus-half-stays-rational",
+        ),
+        param(
+            "9007199254740993/2+i",
+            "complex",
+            (4503599627370496.0, 1.0),
+            id="fraction-past-2-53-plus-i-stays-complex",
+        ),
+        param(
+            "sqrt(-9007199254740993)",
+            "complex",
+            (0.0, 94906265.62425156),
+            id="sqrt-negative-int-past-2-53-stays-complex",
+        ),
+        # Pinned 2026-12-01: the lift brings it from (0.85-0.52j) to near i; an exact power of i
+        # is its own change.
+        param(
+            "i^{9007199254740993}",
+            "BigComplex",
+            "1.47331573988278e-35+1i",
+            id="i-power-past-2-53",
+        ),
     ],
 )
 def test_native_eval_golden(expr: str, expected_type: str, expected_value: object) -> None:
@@ -1142,6 +1307,64 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
     out = _eval(expr)
     assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
     assert Decimal(calc_native.decimal_text(out, 75)) == Decimal(expected)
+
+
+# `str` writes 16 digits, so the golden table cannot see the last digit of these (#240).
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        param("9007199254740993i", "9007199254740993i", id="int-past-2-53-imaginary-literal"),
+        param(
+            "-9007199254740993i",
+            "-9007199254740993i",
+            id="int-past-2-53-negative-imaginary-literal",
+        ),
+        param("9223372036854775807i", "9223372036854775807i", id="int64-max-imaginary-literal"),
+        param(
+            "10^{20}+9007199254740993i",
+            "1e+20+9007199254740993i",
+            id="bigreal-plus-int-past-2-53-imaginary",
+        ),
+        param("9007199254740993*i", "9007199254740993i", id="int-past-2-53-times-i"),
+        param("i*9007199254740993", "9007199254740993i", id="i-times-int-past-2-53"),
+        param("i9007199254740993", "9007199254740993i", id="i-prefix-int-past-2-53"),
+        param("9007199254740993+i", "9007199254740993+i", id="int-past-2-53-plus-i"),
+        param("-9007199254740993+i", "-9007199254740993+i", id="negative-int-past-2-53-plus-i"),
+        param("2^{53}+1+i", "9007199254740993+i", id="power-past-2-53-plus-i"),
+        param(
+            "(9007199254740993/1)+i", "9007199254740993+i", id="rational-integer-past-2-53-plus-i"
+        ),
+        param("9223372036854775807+i", "9223372036854775807+i", id="int64-max-plus-i"),
+        param("9007199254740993+0.5i", "9007199254740993+0.5i", id="int-past-2-53-plus-half-i"),
+        param("9007199254740993/i", "-9007199254740993i", id="int-past-2-53-over-i"),
+        param("(9007199254740993+i)/i", "1-9007199254740993i", id="int-past-2-53-plus-i-over-i"),
+        param("9007199254740993*i*i", "-9007199254740993", id="int-past-2-53-times-i-squared"),
+        param("(9007199254740993+i)-9007199254740993", "i", id="int-past-2-53-cancels"),
+        param("9007199254740993i-9007199254740992i", "i", id="int-past-2-53-imaginary-difference"),
+        param(
+            "(9007199254740993+i)^{2}",
+            "81129638414606699710187514626048+18014398509481986i",
+            id="int-past-2-53-plus-i-squared",
+        ),
+        param(
+            "(9007199254740993+i)*(9007199254740993-i)",
+            "8.112963841460669971018751462605e+31",
+            id="int-past-2-53-conjugate-product",
+        ),
+        param("-9223372036854775807-1+i", "-9223372036854775808+i", id="int64-min-plus-i"),
+        param("(-9223372036854775807-1)*i", "-9223372036854775808i", id="int64-min-times-i"),
+        param("-9223372036854775808+i", "-9223372036854775808+i", id="bigreal-int64-min-plus-i"),
+        param(
+            "(9007199254740993*10^{20})/10^{20}+i",
+            "9007199254740993+i",
+            id="bigreal-past-2-53-plus-i",
+        ),
+    ],
+)
+def test_bigcomplex_exact_held_digits(expr: str, expected: str) -> None:
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigComplex), f"expected BigComplex, got {type(out).__name__}"
+    assert calc_native.decimal_text(out, 75) == expected
 
 
 # gcd and lcm of a power or a factorial read from its tokens (#247): the exact result has

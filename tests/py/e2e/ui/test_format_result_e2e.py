@@ -155,6 +155,18 @@ FORMAT_CASES = [
         FormatCase(_eval("10^{20}+i*(1-10^{-30})"), True, "1e+20+i"),
         id="bigcomplex-unit-below-rounds",
     ),
+    pytest.param(
+        FormatCase(_eval("9007199254740993+i"), True, "9,007,199,254,740,993+i"),
+        id="int-past-2-53-plus-i",
+    ),
+    pytest.param(
+        FormatCase(_eval("9007199254740993i-9007199254740992i"), True, "i"),
+        id="int-past-2-53-imaginary-difference",
+    ),
+    pytest.param(
+        FormatCase(_eval("-9007199254740993i"), True, "-9,007,199,254,740,993i"),
+        id="int-past-2-53-negative-imaginary",
+    ),
     pytest.param(FormatCase(_eval("10^{10}-1/10^{12}"), True, "1e+10"), id="rounds-up-to-1e10"),
     pytest.param(
         FormatCase(_eval("cosh(1000)"), True, "9.8503555700852349694e+433"),
@@ -214,6 +226,7 @@ def test_default_output_round_trips(value, expected_kind):
         pytest.param("1e400i", id="bigcomplex"),
         pytest.param("10^{20}+i", id="bigcomplex-unit-imaginary"),
         pytest.param("i*10^{20}-10^{20}*i-i", id="bigcomplex-minus-unit-imaginary"),
+        pytest.param("9007199254740993+i", id="int-past-2-53-plus-i"),
     ],
 )
 def test_default_output_reads_back(expr):
