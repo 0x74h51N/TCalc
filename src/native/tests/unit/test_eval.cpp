@@ -311,6 +311,20 @@ void unit_eval(TestContext &ctx) {
         {.id = "both parts, negative imaginary",
          .input = BigComplex(Part(1234), Part(-5)),
          .expected = "1234-5i"},
+        // A unit imaginary part writes as a Complex writes it (#240).
+        {.id = "imaginary one alone", .input = BigComplex(Part(0), Part(1)), .expected = "i"},
+        {.id = "imaginary minus one alone",
+         .input = BigComplex(Part(0), Part(-1)),
+         .expected = "-i"},
+        {.id = "both parts, imaginary one",
+         .input = BigComplex(Part(1234), Part(1)),
+         .expected = "1234+i"},
+        {.id = "both parts, imaginary minus one",
+         .input = BigComplex(Part(1234), Part(-1)),
+         .expected = "1234-i"},
+        {.id = "an imaginary part that writes as one",
+         .input = BigComplex(Part(0), Part("1.000000000000000000000000000001")),
+         .expected = "i"},
     };
     for (const auto &tc : bigcomplex_text_cases) {
         test_detail::with_case(ctx, std::string("decimal_text :: BigComplex ") + tc.id, [&] {

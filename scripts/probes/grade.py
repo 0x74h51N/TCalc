@@ -102,6 +102,15 @@ def _imaginary_start(body: str) -> int:
     return signs[-1] if signs else 0
 
 
+def _imaginary_part(text: str) -> fmpq | None:
+    """decimal_text writes an imaginary part of 1 as its sign alone, or nothing."""
+    if text in ("", "+"):
+        return fmpq(1)
+    if text == "-":
+        return fmpq(-1)
+    return _finite_decimal(text)
+
+
 def _finite_big_complex(text: str) -> Ref | None:
     """A BigComplex's text (RE+IMi, IMi or RE); None when a part is inf or nan."""
     if text[-1] not in I_UNIT_CHARS:
@@ -109,7 +118,7 @@ def _finite_big_complex(text: str) -> Ref | None:
     body = text[:-1]
     split = _imaginary_start(body)
     real = _finite_decimal(body[:split]) if split else fmpq(0)
-    imag = _finite_decimal(body[split:])
+    imag = _imaginary_part(body[split:])
     return acb(real, imag) if real is not None and imag is not None else None
 
 

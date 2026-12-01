@@ -138,6 +138,23 @@ FORMAT_CASES = [
         FormatCase(_eval("sqrt(-1e400)/3+1234"), True, "1,234+3.3333333333333333333e+199i"),
         id="bigcomplex-both",
     ),
+    # A unit imaginary part writes i, as a Complex does; the part's rounded text decides (#240).
+    pytest.param(
+        FormatCase(_eval("i*10^{20}-10^{20}*i+i"), True, "i"), id="bigcomplex-unit-imaginary"
+    ),
+    pytest.param(
+        FormatCase(_eval("i*10^{20}-10^{20}*i-i"), True, "-i"), id="bigcomplex-minus-unit-imaginary"
+    ),
+    pytest.param(FormatCase(_eval("10^{20}+i"), True, "1e+20+i"), id="bigcomplex-real-and-unit"),
+    pytest.param(FormatCase(_eval("10^{20}-i"), True, "1e+20-i"), id="bigcomplex-real-minus-unit"),
+    pytest.param(
+        FormatCase(_eval("10^{20}+i*(1+10^{-30})"), True, "1e+20+i"),
+        id="bigcomplex-unit-above-rounds",
+    ),
+    pytest.param(
+        FormatCase(_eval("10^{20}+i*(1-10^{-30})"), True, "1e+20+i"),
+        id="bigcomplex-unit-below-rounds",
+    ),
     pytest.param(FormatCase(_eval("10^{10}-1/10^{12}"), True, "1e+10"), id="rounds-up-to-1e10"),
     pytest.param(
         FormatCase(_eval("cosh(1000)"), True, "9.8503555700852349694e+433"),
@@ -195,6 +212,8 @@ def test_default_output_round_trips(value, expected_kind):
         pytest.param("10^{16}+1", id="int-past-double"),
         pytest.param("100000000001234567890", id="bigreal-twenty-digits"),
         pytest.param("1e400i", id="bigcomplex"),
+        pytest.param("10^{20}+i", id="bigcomplex-unit-imaginary"),
+        pytest.param("i*10^{20}-10^{20}*i-i", id="bigcomplex-minus-unit-imaginary"),
     ],
 )
 def test_default_output_reads_back(expr):

@@ -113,7 +113,7 @@ It builds itself on first use (`make native-probe`, after `make native-build` ha
 
 ### Typed operands
 
-An operand is `KIND:VALUE`, in the form `probe layers` prints, so an input row pastes back as arguments: `int:-5`, `dbl:0.1` or `dbl:0x1.999999999999ap-4` (hexadecimal is the double exactly), `rat:1/3`, `big:0.1`, `cx:RE,IM`, `bigcx:RE+IMi`. A collection is printed as `list:[...]` but not read back. `--def NAME=KIND:VALUE` names one, used as `@NAME`.
+An operand is `KIND:VALUE`, in the form `probe layers` prints, so an input row pastes back as arguments: `int:-5`, `dbl:0.1` or `dbl:0x1.999999999999ap-4` (hexadecimal is the double exactly), `rat:1/3`, `big:0.1`, `cx:RE,IM`, `bigcx:RE+IMi` (an imaginary part of one is written `i`, as `decimal_text` writes it: `bigcx:1e+20+i`, `bigcx:-i`). A collection is printed as `list:[...]` but not read back. `--def NAME=KIND:VALUE` names one, used as `@NAME`.
 
 ```
 $ scripts/native_probe apply root dbl:1e300 int:3 | scripts/probe grade -

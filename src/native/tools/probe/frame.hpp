@@ -173,6 +173,17 @@ inline std::size_t imaginary_start(std::string_view body) {
     return 0;
 }
 
+/// decimal_text's imaginary part: a part of 1 is written as its sign alone, or nothing.
+inline std::optional<BigReal> imaginary_part(std::string_view text) {
+    if (text.empty() || text == "+") {
+        return BigReal(1);
+    }
+    if (text == "-") {
+        return BigReal(-1);
+    }
+    return read_big(text);
+}
+
 /// decimal_text's BigComplex form (value.hpp): RE+IMi, IMi, or RE.
 inline std::optional<Value> big_complex_operand(std::string_view text) {
     if (!text.ends_with(kImaginaryUnit)) {
@@ -182,7 +193,7 @@ inline std::optional<Value> big_complex_operand(std::string_view text) {
     const std::string_view body = text.substr(0, text.size() - 1);
     const std::size_t split = imaginary_start(body);
     const auto re = split == 0 ? std::optional<BigReal>{0} : read_big(body.substr(0, split));
-    const auto im = read_big(body.substr(split));
+    const auto im = imaginary_part(body.substr(split));
     if (!re || !im) {
         return std::nullopt;
     }

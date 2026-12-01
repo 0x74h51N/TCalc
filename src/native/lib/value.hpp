@@ -222,14 +222,19 @@ inline std::string decimal_text(std::int64_t i, int digits) {
 inline std::string decimal_text(const Rational &r, int digits) {
     return decimal_text(to_big(r), digits);
 }
-/// A part that is zero is not written; both zero is "0".
+/// A part that is zero is not written; both zero is "0". An imaginary part written as 1 is
+/// written i, as a Complex writes it; the rounded text decides, as for a BigReal.
 inline std::string decimal_text(const BigComplex &c, int digits) {
     const BigReal re(c.real());
     const BigReal im(c.imag());
     if (im == 0) {
         return decimal_text(re, digits);
     }
-    std::string imag = decimal_text(im, digits) + "i";
+    std::string imag = decimal_text(im, digits);
+    if (imag == "1" || imag == "-1") {
+        imag.pop_back();
+    }
+    imag += "i";
     if (re == 0) {
         return imag;
     }
