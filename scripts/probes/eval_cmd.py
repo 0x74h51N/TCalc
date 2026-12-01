@@ -77,7 +77,9 @@ def eval_rows(editor: Expression, text: str, unit: calc_native.AngleUnit) -> lis
 
 def _input_rows(editor: Expression, one: Input, options: Options) -> list[Row]:
     try:
-        return finish(eval_rows(editor, one.text, options.unit), one.beside, options.ref)
+        return finish(
+            eval_rows(editor, one.text, options.unit), one.beside, options.ref, options.ref_digits
+        )
     except ProbeError as error:
         return [probe_error_row(one.text, error)]
 

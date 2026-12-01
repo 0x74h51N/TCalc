@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import struct
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
@@ -26,6 +29,7 @@ RESIDUAL_DIGITS = 3
 NOT_GRADED = "not graded"
 NO_SINGLE_DOUBLE = "no single double"
 NOT_FINITE = "not finite"
+REFERENCE_TOO_WIDE = "reference too wide, raise --ref-digits"
 EXACT = "exact"
 DECIMAL_BASE = 10
 PERCENT = 100
@@ -35,8 +39,34 @@ HISTOGRAM_TOP = 9  # the last bucket holds every count from here up
 OpId = calc_native.OpId
 TokenKind = calc_native.TokenKind
 
-# acb(), lower() and upper() round to the working precision, so every public step runs at REF_DIGITS
-at_ref_digits = ctx.workdps(REF_DIGITS)
+# the digits the references are computed to; --ref-digits sets them for one run
+_ref_digits: ContextVar[int] = ContextVar("ref_digits", default=REF_DIGITS)
+
+
+@contextmanager
+def ref_digits(digits: int) -> Iterator[None]:
+    """Every reference and grade in the block computed to digits."""
+    token = _ref_digits.set(digits)
+    try:
+        yield
+    finally:
+        _ref_digits.reset(token)
+
+
+def _shown_digits() -> int:
+    """The digits an expected value is written with: REF_DIGITS, or fewer when fewer are computed."""
+    return min(REF_DIGITS, _ref_digits.get())
+
+
+def at_ref_digits[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    """acb(), lower() and upper() round to the working precision, so every public step runs at it."""
+
+    @functools.wraps(function)
+    def at_digits(*args: P.args, **kwargs: P.kwargs) -> R:
+        with ctx.workdps(_ref_digits.get()):
+            return function(*args, **kwargs)
+
+    return at_digits
 
 
 # Exact while the ops keep it exact, as TCalc's Rational arm does; a ball once they do not.
@@ -64,6 +94,23 @@ def _finite_decimal(text: str) -> fmpq | None:
     """A BigReal's text, which can be inf or nan; those have no exact value to grade against."""
     value = Decimal(text)
     return _fmpq(Fraction(value)) if value.is_finite() else None
+
+
+def _imaginary_start(body: str) -> int:
+    """Where RE+IM starts its imaginary part: the last sign that is not an exponent's, or 0."""
+    signs = [i for i in range(1, len(body)) if body[i] in "+-" and body[i - 1] not in "eE"]
+    return signs[-1] if signs else 0
+
+
+def _finite_big_complex(text: str) -> Ref | None:
+    """A BigComplex's text (RE+IMi, IMi or RE); None when a part is inf or nan."""
+    if text[-1] not in I_UNIT_CHARS:
+        return _finite_decimal(text)
+    body = text[:-1]
+    split = _imaginary_start(body)
+    real = _finite_decimal(body[:split]) if split else fmpq(0)
+    imag = _finite_decimal(body[split:])
+    return acb(real, imag) if real is not None and imag is not None else None
 
 
 def _finite_double(text: str) -> fmpq | None:
@@ -338,23 +385,22 @@ def _angle_in(function: Callable[[acb], acb], half_turn: int) -> Meaning:
     return lambda args: function(_ball(args[0] / half_turn))
 
 
-def _angle_out(meaning: Meaning, radians_per_unit: acb) -> Meaning:
+def _angle_out(meaning: Meaning, half_turn: int) -> Meaning:
     """asin, acos and atan give an angle: the radians are turned into the unit."""
 
     def converted(args: Sequence[Ref]) -> Ref | None:
         result = meaning(args)
-        return _ball(result) / radians_per_unit if result is not None else None
+        # pi at the call's precision, which --ref-digits sets
+        return _ball(result) * half_turn / arb.pi() if result is not None else None
 
     return converted
 
 
-@at_ref_digits
 def _meanings_in(half_turn: int) -> dict[calc_native.OpId, Meaning]:
-    radians_per_unit = acb(arb.pi()) / half_turn
     return {
         **OP_MEANINGS,
         **{op: _angle_in(function, half_turn) for op, function in _HALF_TURN_MEANINGS.items()},
-        **{op: _angle_out(OP_MEANINGS[op], radians_per_unit) for op in _ANGLE_OUT},
+        **{op: _angle_out(OP_MEANINGS[op], half_turn) for op in _ANGLE_OUT},
     }
 
 
@@ -480,6 +526,7 @@ _OPERAND_READERS: dict[OperandKind, Callable[[str], Ref | None]] = {
     OperandKind.RAT: _fraction,
     OperandKind.BIG: _finite_decimal,
     OperandKind.CX: _complex_hex,
+    OperandKind.BIGCX: _finite_big_complex,
 }
 
 
@@ -540,7 +587,7 @@ def ulps(got: float, want: float) -> int | None:
 
 
 def _reference_text(reference: Ref) -> str:
-    return _ball(reference).real.str(REF_DIGITS, radius=False)
+    return _ball(reference).real.str(_shown_digits(), radius=False)
 
 
 @at_ref_digits
@@ -601,6 +648,30 @@ def _exact_grade(got: fmpq, reference: Ref) -> Grade:
     )
 
 
+def _bigcomplex_grade(text: str, reference: Ref) -> Grade:
+    got = _finite_big_complex(text)
+    exact = _ball(reference)
+    expected = exact.str(_shown_digits(), radius=False)
+    if got is None:
+        return Grade(expected, NOT_FINITE, None)
+    # a part that cancelled below the digits is a ball around 0: no size to grade against
+    if any(not part.is_exact() and part.contains(0) for part in (exact.real, exact.imag)):
+        return Grade(expected, REFERENCE_TOO_WIDE, None)
+    residual = _ball(got) - exact
+    # each part against its own size, so a tiny part beside a large one still shows its error
+    relative = [
+        abs(off) / abs(want) if not want.is_zero() else abs(off)
+        for off, want in ((residual.real, exact.real), (residual.imag, exact.imag))
+        if not (want.is_zero() and off.is_zero())
+    ]
+    return Grade(
+        expected,
+        f"residual {residual.str(RESIDUAL_DIGITS, radius=False)} rel "
+        + ", ".join(part.str(RESIDUAL_DIGITS, radius=False) for part in relative),
+        None,
+    )
+
+
 def _bigreal_grade(text: str, reference: Ref) -> Grade:
     residual, relative = bigreal_residual(calc_native.BigReal(text), reference)
     return Grade(_reference_text(reference), f"residual {residual} rel {relative}", None)
@@ -615,6 +686,7 @@ _GRADERS: dict[str, Callable[[str, Ref], Grade]] = {
         (int, lambda text, reference: _exact_grade(_fraction(text), reference)),
         (calc_native.Rational, lambda text, reference: _exact_grade(_fraction(text), reference)),
         (calc_native.BigReal, _bigreal_grade),
+        (calc_native.BigComplex, _bigcomplex_grade),
     )
 }
 
@@ -648,9 +720,12 @@ def grade_of(row: Row) -> Grade:
 VALUE_LAYERS = (Layer.LITERAL, Layer.EVAL, Layer.BINDING, Layer.APPLY, Layer.KERNEL)
 
 
-def finish(rows: Sequence[Row], beside: tuple[tuple[str, str], ...], ref: bool) -> list[Row]:
-    """A test row's claims beside each value row, and the grade when --ref asks for it."""
-    return [_finish_row(row, beside, ref) if row.layer in VALUE_LAYERS else row for row in rows]
+def finish(
+    rows: Sequence[Row], beside: tuple[tuple[str, str], ...], ref: bool, digits: int
+) -> list[Row]:
+    """A test row's claims beside each value row, and the grade to digits when --ref asks for it."""
+    with ref_digits(digits):
+        return [_finish_row(row, beside, ref) if row.layer in VALUE_LAYERS else row for row in rows]
 
 
 def _finish_row(row: Row, beside: tuple[tuple[str, str], ...], ref: bool) -> Row:

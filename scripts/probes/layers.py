@@ -123,7 +123,9 @@ def layer_rows(text: str, unit: calc_native.AngleUnit) -> list[Row]:
 
 def _input_rows(one: Input, options: Options) -> list[Row]:
     try:
-        return finish(layer_rows(one.text, options.unit), one.beside, options.ref)
+        return finish(
+            layer_rows(one.text, options.unit), one.beside, options.ref, options.ref_digits
+        )
     except ProbeError as error:
         return [probe_error_row(one.text, error)]
 

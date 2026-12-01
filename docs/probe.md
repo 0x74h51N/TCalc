@@ -20,7 +20,7 @@ Two commands look at one TCalc case on one layer at a time, so the first layer t
 
 Every table has the columns `input`, `layer`, `type` and `value`, then the extra columns its rows carry. `input` is what the layer read: the expression after the definitions are substituted, or the op and its operands as they are held. `type` is the Python type name (`int`, `float`, `complex`, `Rational`, `BigReal`, `BigComplex`, `Collection`), `str` for a text, or the error's class. A value row has a `unit` column, the angle unit it was computed in (`--unit`, default `DEG`, the app's start unit).
 
-With `--ref` (or through `probe grade`) a value row gets `expected` and `error`: the value python-flint computes for the same input, and the error as ulps for a double, `exact` for an exact value, the residual for a BigReal. A BigComplex is not graded (`not graded`). The grader computes the value of the parse TCalc made, so a wrong parse grades as `exact`: `\sqrt{-4}^{2}` gives `4`, graded `exact`, while the `rpn` row of `layers` shows `{-4}^{2} √`, the power inside the root. A parse is checked on the `rpn` row, not by `--ref`.
+With `--ref` (or through `probe grade`) a value row gets `expected` and `error`: the value python-flint computes for the same input, and the error as ulps for a double, `exact` for an exact value, the residual for a BigReal, the residual and each part's relative error for a BigComplex. python-flint computes to 80 digits; `--ref-digits N` raises it where a part cancels below them (a branch cut, a huge argument), which the row names as `reference too wide, raise --ref-digits`. The expected value is written with at most 80 digits whatever N is. The grader computes the value of the parse TCalc made, so a wrong parse grades as `exact`: `\sqrt{-4}^{2}` gives `4`, graded `exact`, while the `rpn` row of `layers` shows `{-4}^{2} √`, the power inside the root. A parse is checked on the `rpn` row, not by `--ref`.
 
 ```
 $ scripts/probe eval "1/3" "sin(30)" --ref
@@ -45,11 +45,15 @@ sin(30)                 written     str       0.5
 - `render TEXT...`: the text rendered read-only as the result line renders it: the widget tree, and the renderer's swallowed exceptions as `log` rows.
 - `paint TEXT...`: the painter's boxes for a history item in math mode, depth first: `x y w h above below`.
 - `shot TEXT... --png FILE`: the whole window with the text typed in, at `--size WxH` and `--theme NAME`.
-- `grade FILE [FILE]`: grades a table against python-flint; with two tables, the ulp histogram of each and how many rows got better or worse.
+- `grade FILE [FILE]`: grades a table against python-flint, to `--ref-digits`; with two tables, the ulp histogram of each and how many rows got better or worse.
 
 The window commands run offscreen on settings and history of a temporary folder; the app's own settings and history are not read or written.
 
 ```
+$ scripts/probe eval "atanh(10^{400}+i)" --unit rad --ref --ref-digits 1000 | grep -E '^input|  eval  '
+input                          layer       type        value                                                                                                                                                                  unit  expected                                                                                                                                                                     error
+atanh(10^{400} + i)            eval        BigComplex  9.99999999999999999999999999999999999999999999999996897359254512912413561e-401+1.570796326794896619231321691639751442098584699687550743070630971799917647i             RAD   1.0000000000000000000000000000000000000000000000000000000000000000000000000000000e-400 + 1.5707963267948966192313216916397514420985846996875529104874722961539082031431045j  residual -3.10e-451 - 2.17e-51j rel 3.10e-51, 1.38e-51
+
 $ scripts/probe layers "\root{8}{3}" --ref
 input          layer    type      value                                               unit  expected  error
 \root{8}{3}    tokens   str       Latex:\root{8}{3}:Root
@@ -156,7 +160,7 @@ Python, by command:
 - `render`: `render.py`. An `ExpressionSlot` and `MathRender(read_only=True).render_node`, as the result line renders; the swallowed exceptions read from the `tcalc.ui` logger.
 - `paint`: `paint.py`. `MathPainter.paint_tree` with a history item's font, placed by `PaintCanvas.set_tree`.
 - `shot`: `shot.py`. `MainWindow`, `set_plain_text`, the result label's text, `QWidget.grab`.
-- `grade`: `grade.py` and `grade_cmd.py`. python-flint (`acb`, `arb`) at 80 digits, one meaning per `OpId` in its table; a BigReal residual through `calc_native.apply(Sub)`.
+- `grade`: `grade.py` and `grade_cmd.py`. python-flint (`acb`, `arb`) at 80 digits or `--ref-digits`, one meaning per `OpId` in its table; a BigReal residual through `calc_native.apply(Sub)`; a BigComplex residual in `acb`.
 
 The shared frame: `rows.py` (the row, the value and operand texts, the table), `options.py` (the flags of every command), `defs.py` (`@NAME`), `testcase.py` (`--test`, `--field`, through pytest's own collection), `app.py` (the offscreen app isolated on a temporary folder, the styled app, the window, `--png`).
 
