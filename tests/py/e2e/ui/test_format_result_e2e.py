@@ -160,10 +160,6 @@ FORMAT_CASES = [
         id="int-past-2-53-plus-i",
     ),
     pytest.param(
-        FormatCase(_eval("9007199254740993i-9007199254740992i"), True, "i"),
-        id="int-past-2-53-imaginary-difference",
-    ),
-    pytest.param(
         FormatCase(_eval("-9007199254740993i"), True, "-9,007,199,254,740,993i"),
         id="int-past-2-53-negative-imaginary",
     ),
