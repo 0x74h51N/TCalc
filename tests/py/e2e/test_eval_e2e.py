@@ -1367,7 +1367,7 @@ class RootCase:
 
 I64_MIN = "(-9223372036854775807-1)"
 
-# Not in the golden table: its pytest.approx accepts a power several ulps off.
+# Not in the golden table: its pytest.approx accepts a result several ulps off.
 ROOT_CASES = [
     RootCase("(1e300)⌄3", 1e100, 0, "root-cube-1e300"),
     RootCase("(-1e300)⌄3", -1e100, 0, "root-cube-minus-1e300"),

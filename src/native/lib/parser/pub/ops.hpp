@@ -956,8 +956,7 @@ enum class Trait : std::uint8_t {
     /// A fraction beside a BigReal is read as its numerator and denominator by the op's
     /// exact_retry, not lifted: 1/3 cut to BigReal's digits leaves 3^{40}*3^{-39} under 3.
     ExactFraction,
-    /// The Rational kernel answers every operand but its errors, so its throw is the error and
-    /// not a call for the double path: ln(0) would meet its zero there a second time.
+    /// The Rational kernel's throw is the error: the double path would check ln(0)'s zero again.
     RationalFinal,
     Count,
 };
@@ -1094,23 +1093,26 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
     return Value{c.real_power(x, y)};
 }
 
-/// log_b(x) from the exact parts, for every log the exact kernel refused: base ten multiplies by
-/// log10(e), which on macOS keeps 20 rows within 2 ulp where dividing by ln 10 leaves 108.
+/// log_b(x) from the exact parts; base ten multiplies by log10(e), 2 ulp on 20 macOS rows, not 108.
 inline std::optional<Value> exact_log(const Calculator &, std::span<const Value> args) {
     const auto &x = std::get<Rational>(args[0]);
     const auto &b = std::get<Rational>(args[1]);
     if (b.numerator() <= 0)
         return std::nullopt;
     calc_detail::require(x.numerator() != 0 && b != Rational(1));
-    const bool base_ten = b == Rational(kDecimalBase);
-    const long double ln_b = base_ten ? 0.0L : calc_detail::log_fraction(b);
-    const auto in_base = [&](long double ln) {
-        return static_cast<double>(base_ten ? ln * std::numbers::log10e_v<long double> : ln / ln_b);
-    };
-    const double real = in_base(calc_detail::log_fraction(x));
-    if (x.numerator() < 0)
-        return Value{Calculator::Complex(real, in_base(std::numbers::pi_v<long double>))};
-    return Value{real};
+    constexpr long double pi = std::numbers::pi_v<long double>;
+    const long double ln_x = calc_detail::log_fraction(x);
+    const bool negative = x.numerator() < 0;
+    if (b == Rational(kDecimalBase)) {
+        constexpr long double log10e = std::numbers::log10e_v<long double>;
+        const auto real = static_cast<double>(ln_x * log10e);
+        return negative ? Value{Calculator::Complex(real, static_cast<double>(pi * log10e))}
+                        : Value{real};
+    }
+    const long double ln_b = calc_detail::log_fraction(b);
+    const auto real = static_cast<double>(ln_x / ln_b);
+    return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
+                    : Value{real};
 }
 
 /// x*y with one division at the end, the checked one.

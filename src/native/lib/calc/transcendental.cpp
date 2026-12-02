@@ -328,8 +328,7 @@ Rational Calculator::log(const Rational &a, const Rational &b) const {
 
 std::variant<double, Calculator::Complex> Calculator::ln(const Rational &a) const {
     calc_detail::require(a.numerator() != 0);
-    // Where the cast holds a exactly it loses nothing, and std::log is never the worse there:
-    // ln(4503599627370495/4503599627370496) is 1 ulp off through log_fraction.
+    // A cast that holds a loses nothing: ln(4503599627370495/4503599627370496) is 1 ulp better.
     const double real = double_holds(a) ? std::log(std::abs(a.to_double()))
                                         : static_cast<double>(calc_detail::log_fraction(a));
     if (a.numerator() < 0)

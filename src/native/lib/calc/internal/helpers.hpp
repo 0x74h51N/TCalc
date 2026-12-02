@@ -461,13 +461,13 @@ template <class R> std::optional<long long> exact_rational_log(const R &value, c
 inline long double log_fraction(const Rational &x) {
     const std::int64_t n = x.numerator();
     const std::int64_t d = x.denominator();
-    const std::int64_t diff = n > 0 ? n - d : -(n + d); // |n| - d; -n overflows at -2^63
+    // |n| - d and |n|; -n overflows at -2^63.
+    const auto [diff, magnitude] = n > 0 ? std::pair{n - d, static_cast<long double>(n)}
+                                         : std::pair{-(n + d), -static_cast<long double>(n)};
     const bool in_band = diff >= 0 ? diff <= d : -diff <= diff + d;
     const auto ld = static_cast<long double>(d);
     if (in_band)
         return std::log1p(static_cast<long double>(diff) / ld);
-    const long double magnitude =
-        n > 0 ? static_cast<long double>(n) : -static_cast<long double>(n);
     return std::log(magnitude / ld);
 }
 

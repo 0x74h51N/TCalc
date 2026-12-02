@@ -879,6 +879,7 @@ void unit_eval(TestContext &ctx) {
                Value{Complex(2.0, 0.0)}}},
          .expected = Value{Complex(
              std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity())}},
+        // A log the exact kernel refused, from the operands' exact parts.
         {.id = "log :: 1000000000000000001/1000000000000000000 at base 2",
          .input =
              {OpId::Log,

@@ -99,8 +99,7 @@ class Calculator {
     Rational cbrt(const Rational &a) const;
     Rational root(const Rational &a, const Rational &b) const;
     Rational log(const Rational &a, const Rational &b) const;
-    /// ln from the exact parts, so a fraction the cast would round keeps its digits; a negative
-    /// is the Complex ln|a| + i*pi.
+    /// ln from the exact parts, which the cast would round; a negative is ln|a| + i*pi.
     std::variant<double, Complex> ln(const Rational &a) const;
 
     /// x^y for a power the exact kernel refused, within 1 ulp: x > 0, or x < 0 at an odd
