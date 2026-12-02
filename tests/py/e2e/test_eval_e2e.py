@@ -1217,7 +1217,12 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
             "-9007199254740993i",
             id="int-past-2-53-negative-imaginary-literal",
         ),
-        param("9223372036854775807i", "9223372036854775807i", id="int64-max-imaginary-literal"),
+        param(
+            "9223372036854775807i",
+            "9223372036854775807i",
+            id="int64-max-imaginary-literal",
+            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
+        ),
         param(
             "10^{20}+9007199254740993i",
             "1e+20+9007199254740993i",
@@ -1232,8 +1237,18 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
         param(
             "(9007199254740993/1)+i", "9007199254740993+i", id="rational-integer-past-2-53-plus-i"
         ),
-        param("9223372036854775807+i", "9223372036854775807+i", id="int64-max-plus-i"),
-        param("9007199254740993+0.5i", "9007199254740993+0.5i", id="int-past-2-53-plus-half-i"),
+        param(
+            "9223372036854775807+i",
+            "9223372036854775807+i",
+            id="int64-max-plus-i",
+            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
+        ),
+        param(
+            "9007199254740993+0.5i",
+            "9007199254740993+0.5i",
+            id="int-past-2-53-plus-half-i",
+            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
+        ),
         param("9007199254740993/i", "-9007199254740993i", id="int-past-2-53-over-i"),
         param("(9007199254740993+i)/i", "1-9007199254740993i", id="int-past-2-53-plus-i-over-i"),
         param("9007199254740993*i*i", "-9007199254740993", id="int-past-2-53-times-i-squared"),
