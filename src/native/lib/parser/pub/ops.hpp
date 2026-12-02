@@ -955,6 +955,9 @@ enum class Trait : std::uint8_t {
     /// A fraction beside a BigReal is read as its numerator and denominator by the op's
     /// exact_retry, not lifted: 1/3 cut to BigReal's digits leaves 3^{40}*3^{-39} under 3.
     ExactFraction,
+    /// The Rational kernel answers every operand but its errors, so its throw is the error and
+    /// not a call for the double path: ln(0) would meet its zero there a second time.
+    RationalFinal,
     Count,
 };
 using TraitMask = std::uint8_t;
@@ -1210,7 +1213,8 @@ inline constexpr std::array kOpRows = {
             [](const auto &x, const auto &) { return x <= 0.0; }),
         kDecimalBase),
     with_domain(
-        unary(OpId::Ln, TCALC_CALL(ln)), [](const auto &x, const auto &) { return x <= 0.0; }),
+        with_trait(unary(OpId::Ln, TCALC_CALL(ln)), Trait::RationalFinal),
+        [](const auto &x, const auto &) { return x <= 0.0; }),
     with_retry_arm(
         unary(OpId::Fact, TCALC_CALL(fact)),
         [](std::span<const Value> args) {

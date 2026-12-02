@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <complex>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <utility>
 
@@ -323,4 +324,15 @@ Rational Calculator::log(const Rational &a, const Rational &b) const {
     if (const auto k = calc_detail::exact_rational_log(a, b))
         return Rational(*k);
     calc_detail::math_error();
+}
+
+std::variant<double, Calculator::Complex> Calculator::ln(const Rational &a) const {
+    calc_detail::require(a.numerator() != 0);
+    // Where the cast holds a exactly it loses nothing, and std::log is never the worse there:
+    // ln(4503599627370495/4503599627370496) is 1 ulp off through log_fraction.
+    const double real = double_holds(a) ? std::log(std::abs(a.to_double()))
+                                        : static_cast<double>(calc_detail::log_fraction(a));
+    if (a.numerator() < 0)
+        return Complex(real, std::numbers::pi);
+    return real;
 }

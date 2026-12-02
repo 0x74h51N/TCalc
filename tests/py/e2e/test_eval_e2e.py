@@ -1511,6 +1511,31 @@ ROOT_CASES = [
         "sum-negative-base-near-one",
         rel=1e-14,
     ),
+    RootCase("ln(999999999999999999/1000000000000000000)", -1e-18, 0, "ln-just-below-one"),
+    RootCase("ln(1000000000000000001/1000000000000000000)", 1e-18, 0, "ln-just-above-one"),
+    RootCase(
+        "ln(9007199254740993/9007199254740992)", 1.1102230246251565e-16, 0, "ln-past-2-53-near-one"
+    ),
+    RootCase(
+        "ln(9223372036854775807/9223372036854775806)",
+        1.0842021724855044e-19,
+        0,
+        "ln-int64-edge-near-one",
+    ),
+    RootCase(
+        "ln(-1000000000000000001/1000000000000000000)",
+        complex(1e-18, 3.141592653589793),
+        0,
+        "ln-just-below-minus-one",
+    ),
+    RootCase("ln(7/3)", 0.8472978603872036, 0, "ln-fraction-outside-the-band"),
+    RootCase(
+        "ln(4503599627370495/4503599627370496)",
+        -2.2204460492503136e-16,
+        0,
+        "ln-fraction-the-cast-holds",
+    ),
+    RootCase(f"ln({I64_MIN})", complex(43.66827237527655, 3.141592653589793), 0, "ln-int64-min"),
 ]
 
 

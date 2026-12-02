@@ -457,6 +457,20 @@ template <class R> std::optional<long long> exact_rational_log(const R &value, c
     return std::nullopt;
 }
 
+/// ln|x| (x != 0) from the exact parts, which the cast would round: log1p of (|n| - d)/d near 1.
+inline long double log_fraction(const Rational &x) {
+    const std::int64_t n = x.numerator();
+    const std::int64_t d = x.denominator();
+    const std::int64_t diff = n > 0 ? n - d : -(n + d); // |n| - d; -n overflows at -2^63
+    const bool in_band = diff >= 0 ? diff <= d : -diff <= diff + d;
+    const auto ld = static_cast<long double>(d);
+    if (in_band)
+        return std::log1p(static_cast<long double>(diff) / ld);
+    const long double magnitude =
+        n > 0 ? static_cast<long double>(n) : -static_cast<long double>(n);
+    return std::log(magnitude / ld);
+}
+
 /// Try to compute base^exp as an exact Rational.
 /// Returns nullopt if the result is not exactly representable:
 ///   - integer exp: int64 overflow

@@ -474,7 +474,8 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
         // reaches an answer anyway. The trigger is what the failing call actually ran with,
         // not what the caller passed: coerce lifts plain integers into Rational, so it is the
         // lifted arguments that need unwinding.
-        if (!has_arm(arms_present(dispatch_args), Arm::Rat))
+        if (!has_arm(arms_present(dispatch_args), Arm::Rat) ||
+            ops::has_trait(id, ops::Trait::RationalFinal))
             throw;
         // The op's row names the arm: BigReal holds a rational answer that overflowed int64.
         // coerce made every operand Rational, as the rule reads them.
