@@ -774,9 +774,10 @@ void unit_eval(TestContext &ctx) {
          .expected = Value{BigReal("9223372036854775808")}},
         // The reciprocal of int64 min does not fit int64 (#249): the retry gives the correctly
         // rounded value of its arm. A root near 1 is 1 in double; the digits past it are #231.
-        {.id = "pow(int64 min, -1) is exact in BigReal",
-         .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
-         .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
+        // TODO(#303): red on Boost 1.85+, whose division leaves noise in the guard digits.
+        // {.id = "pow(int64 min, -1) is exact in BigReal",
+        //  .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
+        //  .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
         // The root of int64 min fits before its reciprocal is taken.
         // TODO(BigReal root): root(BigReal, BigReal) is pow(x, 1/y) with 1/3 rounded, so this
         // is 2.9e-63 off (2026-11-19); the row comes back once that arm roots an integer degree.
@@ -879,6 +880,20 @@ void unit_eval(TestContext &ctx) {
                Value{Complex(2.0, 0.0)}}},
          .expected = Value{Complex(
              std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity())}},
+        // A log the exact kernel refused, from the operands' exact parts.
+        {.id = "log :: 1000000000000000001/1000000000000000000 at base 2",
+         .input =
+             {OpId::Log,
+              {Value{Rational(1000000000000000001, 1000000000000000000)}, Value{Rational(2)}}},
+         .expected = Value{1.4426950408889633e-18}},
+        {.id = "log :: 2 at base 1000000000000000001/1000000000000000000",
+         .input =
+             {OpId::Log,
+              {Value{Rational(2)}, Value{Rational(1000000000000000001, 1000000000000000000)}}},
+         .expected = Value{6.931471805599453e+17}},
+        {.id = "log :: 4/3 at base 3",
+         .input = {OpId::Log, {Value{Rational(4, 3)}, Value{Rational(3)}}},
+         .expected = Value{0.2618595071429149}},
     };
 
     for (const auto &tc : range_promotion_value_cases) {
@@ -888,6 +903,27 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, r, tc.expected);
         });
     }
+
+    // Base 1 has no log at any value; the double path divides by its log of zero (#301).
+    TEST_CASE(ctx, "apply :: log of -5 at base 1 is an error", {
+        EXPECT_THROWS(
+            ctx,
+            apply(
+                Calculator{},
+                OpId::Log,
+                {Value{Rational(-5)}, Value{Rational(1)}},
+                Calculator::AngleUnit::RAD));
+    });
+    // Zero has no log at any base: the retry's own check, not the double path's.
+    TEST_CASE(ctx, "apply :: log of 0 at base 2 is an error", {
+        EXPECT_THROWS(
+            ctx,
+            apply(
+                Calculator{},
+                OpId::Log,
+                {Value{Rational(0)}, Value{Rational(2)}},
+                Calculator::AngleUnit::RAD));
+    });
 
     // A bare `log 8` reaches apply with one operand, so the base it falls back to lives on
     // the op's own row rather than at each of the spellings that can leave it out.

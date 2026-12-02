@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <complex>
 #include <cstdint>
 #include <limits>
@@ -56,3 +57,9 @@ struct Rational {
 
     bool operator!=(const Rational &o) const noexcept { return !(*this == o); }
 };
+
+/// A fraction the cast to double holds exactly: a power of two denominator over an exact integer.
+inline bool double_holds(const Rational &x) {
+    return std::has_single_bit(static_cast<std::uint64_t>(x.denominator())) &&
+           double_holds(x.numerator());
+}

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -955,6 +956,8 @@ enum class Trait : std::uint8_t {
     /// A fraction beside a BigReal is read as its numerator and denominator by the op's
     /// exact_retry, not lifted: 1/3 cut to BigReal's digits leaves 3^{40}*3^{-39} under 3.
     ExactFraction,
+    /// The Rational kernel's throw is the error: the double path would check ln(0)'s zero again.
+    RationalFinal,
     Count,
 };
 using TraitMask = std::uint8_t;
@@ -1090,6 +1093,28 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
     return Value{c.real_power(x, y)};
 }
 
+/// log_b(x) from the exact parts; base ten multiplies by log10(e), 2 ulp on 20 macOS rows, not 108.
+inline std::optional<Value> exact_log(const Calculator &, std::span<const Value> args) {
+    const auto &x = std::get<Rational>(args[0]);
+    const auto &b = std::get<Rational>(args[1]);
+    if (b.numerator() <= 0)
+        return std::nullopt;
+    calc_detail::require(x.numerator() != 0 && b != Rational(1));
+    constexpr long double pi = std::numbers::pi_v<long double>;
+    const long double ln_x = calc_detail::log_fraction(x);
+    const bool negative = x.numerator() < 0;
+    if (b == Rational(kDecimalBase)) {
+        constexpr long double log10e = std::numbers::log10e_v<long double>;
+        const auto real = static_cast<double>(ln_x * log10e);
+        return negative ? Value{Calculator::Complex(real, static_cast<double>(pi * log10e))}
+                        : Value{real};
+    }
+    const long double ln_b = calc_detail::log_fraction(b);
+    const auto real = static_cast<double>(ln_x / ln_b);
+    return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
+                    : Value{real};
+}
+
 /// x*y with one division at the end, the checked one.
 inline std::optional<Value> exact_product(const Calculator &c, std::span<const Value> args) {
     const auto [xn, xd] = parser::num_den(args[0]);
@@ -1203,14 +1228,17 @@ inline constexpr std::array kOpRows = {
         unary(OpId::Sqrt, TCALC_CALL(sqrt)), [](const auto &x, const auto &) { return x < 0.0; }),
     unary(OpId::Cbrt, TCALC_CALL(cbrt)),
     with_default(
-        with_domain(
-            binary(OpId::Log, TCALC_CALL(log)),
-            // The value leaving the real domain promotes to complex. An invalid base is a
-            // math error the kernel raises, not a promotion: log base 1 has no complex answer.
-            [](const auto &x, const auto &) { return x <= 0.0; }),
+        with_exact_retry(
+            with_domain(
+                binary(OpId::Log, TCALC_CALL(log)),
+                // The value leaving the real domain promotes to complex. An invalid base is a
+                // math error the kernel raises, not a promotion: log base 1 has no complex answer.
+                [](const auto &x, const auto &) { return x <= 0.0; }),
+            detail::exact_log),
         kDecimalBase),
     with_domain(
-        unary(OpId::Ln, TCALC_CALL(ln)), [](const auto &x, const auto &) { return x <= 0.0; }),
+        with_trait(unary(OpId::Ln, TCALC_CALL(ln)), Trait::RationalFinal),
+        [](const auto &x, const auto &) { return x <= 0.0; }),
     with_retry_arm(
         unary(OpId::Fact, TCALC_CALL(fact)),
         [](std::span<const Value> args) {

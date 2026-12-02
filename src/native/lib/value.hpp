@@ -272,6 +272,9 @@ inline Value to_value(const BigComplex &v) {
 inline Value to_value(const Rational &v) {
     return Value{v};
 }
+inline Value to_value(const std::variant<double, Complex> &v) {
+    return std::visit([](const auto &x) { return Value{x}; }, v);
+}
 inline Value to_value(const Collection &v) {
     return Value{v};
 }
