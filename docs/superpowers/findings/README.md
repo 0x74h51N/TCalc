@@ -29,3 +29,4 @@ One line per findings file: the file, then the subject in a few words. Read this
 - [log-near-one.md](log-near-one.md): ln and log of a fraction near 1, the cast path against log1p from the exact parts, where each loses and the band where the candidate gains (#278).
 - [macos-regressions.md](macos-regressions.md): where a long double path is a double path on arm64 macOS, and what it costs there, in the code and in designs.
 - [exact-zero-rerun.md](exact-zero-rerun.md): an exact zero result reruns the op in BigReal, what it costs, and the IEEE underflow flag that tells it from an underflow (#300).
+- [boost-190-guard-limb.md](boost-190-guard-limb.md): Boost 1.90 keeps the last limb of a cpp_dec_float product, so exact BigReal values print noise in their guard digits; four tests red locally.
