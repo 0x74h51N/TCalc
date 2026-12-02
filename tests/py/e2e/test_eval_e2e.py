@@ -1536,6 +1536,22 @@ ROOT_CASES = [
         "ln-fraction-the-cast-holds",
     ),
     RootCase(f"ln({I64_MIN})", complex(43.66827237527655, 3.141592653589793), 0, "ln-int64-min"),
+    RootCase(
+        "log(1000000000000000001/1000000000000000000)",
+        4.342944819032518e-19,
+        0,
+        "log-just-above-one",
+    ),
+    RootCase(
+        "log(-1000000000000000001/1000000000000000000)",
+        complex(4.342944819032518e-19, 1.3643763538418414),
+        0,
+        "log-just-below-minus-one",
+    ),
+    RootCase("log(-1)", complex(0.0, 1.3643763538418414), 0, "log-minus-one"),
+    RootCase("log(-1000)", complex(3.0, 1.3643763538418414), 0, "log-minus-thousand"),
+    RootCase("log(11)", 1.0413926851582251, 0, "log-eleven"),
+    RootCase("log(11/19)", -0.23736091579460392, 0, "log-fraction-in-the-band"),
 ]
 
 

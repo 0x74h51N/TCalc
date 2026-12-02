@@ -879,6 +879,19 @@ void unit_eval(TestContext &ctx) {
                Value{Complex(2.0, 0.0)}}},
          .expected = Value{Complex(
              std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity())}},
+        {.id = "log :: 1000000000000000001/1000000000000000000 at base 2",
+         .input =
+             {OpId::Log,
+              {Value{Rational(1000000000000000001, 1000000000000000000)}, Value{Rational(2)}}},
+         .expected = Value{1.4426950408889633e-18}},
+        {.id = "log :: 2 at base 1000000000000000001/1000000000000000000",
+         .input =
+             {OpId::Log,
+              {Value{Rational(2)}, Value{Rational(1000000000000000001, 1000000000000000000)}}},
+         .expected = Value{6.931471805599453e+17}},
+        {.id = "log :: 4/3 at base 3",
+         .input = {OpId::Log, {Value{Rational(4, 3)}, Value{Rational(3)}}},
+         .expected = Value{0.2618595071429149}},
     };
 
     for (const auto &tc : range_promotion_value_cases) {
@@ -888,6 +901,27 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, r, tc.expected);
         });
     }
+
+    // Base 1 has no log at any value; the double path divides by its log of zero (#301).
+    TEST_CASE(ctx, "apply :: log of -5 at base 1 is an error", {
+        EXPECT_THROWS(
+            ctx,
+            apply(
+                Calculator{},
+                OpId::Log,
+                {Value{Rational(-5)}, Value{Rational(1)}},
+                Calculator::AngleUnit::RAD));
+    });
+    // Zero has no log at any base: the retry's own check, not the double path's.
+    TEST_CASE(ctx, "apply :: log of 0 at base 2 is an error", {
+        EXPECT_THROWS(
+            ctx,
+            apply(
+                Calculator{},
+                OpId::Log,
+                {Value{Rational(0)}, Value{Rational(2)}},
+                Calculator::AngleUnit::RAD));
+    });
 
     // A bare `log 8` reaches apply with one operand, so the base it falls back to lives on
     // the op's own row rather than at each of the spellings that can leave it out.

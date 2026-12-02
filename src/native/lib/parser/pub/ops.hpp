@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -1093,6 +1094,25 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
     return Value{c.real_power(x, y)};
 }
 
+/// log_b(x) from the exact parts, for every log the exact kernel refused: base ten multiplies by
+/// log10(e), which on macOS keeps 20 rows within 2 ulp where dividing by ln 10 leaves 108.
+inline std::optional<Value> exact_log(const Calculator &, std::span<const Value> args) {
+    const auto &x = std::get<Rational>(args[0]);
+    const auto &b = std::get<Rational>(args[1]);
+    if (b.numerator() <= 0)
+        return std::nullopt;
+    calc_detail::require(x.numerator() != 0 && b != Rational(1));
+    const bool base_ten = b == Rational(kDecimalBase);
+    const long double ln_b = base_ten ? 0.0L : calc_detail::log_fraction(b);
+    const auto in_base = [&](long double ln) {
+        return static_cast<double>(base_ten ? ln * std::numbers::log10e_v<long double> : ln / ln_b);
+    };
+    const double real = in_base(calc_detail::log_fraction(x));
+    if (x.numerator() < 0)
+        return Value{Calculator::Complex(real, in_base(std::numbers::pi_v<long double>))};
+    return Value{real};
+}
+
 /// x*y with one division at the end, the checked one.
 inline std::optional<Value> exact_product(const Calculator &c, std::span<const Value> args) {
     const auto [xn, xd] = parser::num_den(args[0]);
@@ -1206,11 +1226,13 @@ inline constexpr std::array kOpRows = {
         unary(OpId::Sqrt, TCALC_CALL(sqrt)), [](const auto &x, const auto &) { return x < 0.0; }),
     unary(OpId::Cbrt, TCALC_CALL(cbrt)),
     with_default(
-        with_domain(
-            binary(OpId::Log, TCALC_CALL(log)),
-            // The value leaving the real domain promotes to complex. An invalid base is a
-            // math error the kernel raises, not a promotion: log base 1 has no complex answer.
-            [](const auto &x, const auto &) { return x <= 0.0; }),
+        with_exact_retry(
+            with_domain(
+                binary(OpId::Log, TCALC_CALL(log)),
+                // The value leaving the real domain promotes to complex. An invalid base is a
+                // math error the kernel raises, not a promotion: log base 1 has no complex answer.
+                [](const auto &x, const auto &) { return x <= 0.0; }),
+            detail::exact_log),
         kDecimalBase),
     with_domain(
         with_trait(unary(OpId::Ln, TCALC_CALL(ln)), Trait::RationalFinal),
