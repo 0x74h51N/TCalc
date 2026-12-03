@@ -56,7 +56,7 @@ Native, new:
 - `src/native/tools/probe/boost_table.cpp`: the Boost rows, empty.
 - `scripts/native_probe`: shell wrapper; builds when stale, then runs.
 
-Modified: `pyproject.toml`, `makefile`, `src/native/CMakeLists.txt`, `src/native/Makefile`, `scripts/changed_jobs`, `tests/py/helpers.py`, `tests/py/e2e/ui/test_view_state_ui_sync.py`, `tests/py/e2e/ui/test_theme_switch.py`, `src/native/tests/main.cpp`, `src/native/tests/internal/test_helpers.hpp`, `src/native/tests/test_test_helpers.cpp`, `CLAUDE.md`, `docs/dev.md`, `docs/CONTRIBUTING.md`, `docs/rules/ai/tests.md`, `docs/rules/ai/efficiency.md`.
+Modified: `pyproject.toml`, `makefile`, `src/native/CMakeLists.txt`, `src/native/Makefile`, `scripts/changed_jobs`, `tests/py/helpers.py`, `tests/py/e2e/ui/test_view_state_ui_sync.py`, `tests/py/e2e/ui/test_theme_switch.py`, `src/native/tests/main.cpp`, `src/native/tests/internal/test_helpers.hpp`, `src/native/tests/test_test_helpers.cpp`, `AGENTS.md`, `docs/dev.md`, `docs/CONTRIBUTING.md`, `docs/rules/ai/tests.md`, `docs/rules/ai/efficiency.md`.
 
 New test files: `tests/py/e2e/test_probes_e2e.py`, `tests/py/e2e/ui/test_probes_ui.py`.
 
@@ -341,7 +341,7 @@ Replaces the scratch probes that included `eval.hpp` and `calculator.hpp` to cal
 
 **Files:**
 - Create: `docs/probe.md`
-- Modify: `CLAUDE.md` (Commands: `scripts/probe` and `scripts/native_probe`, one line each), `docs/dev.md` (the same two and a link to `docs/probe.md`), `docs/CONTRIBUTING.md` (one line linking `docs/probe.md`), `docs/rules/ai/tests.md` (under Operation results: the layers are first looked at with the probe tools), `docs/rules/ai/efficiency.md` (under While working: a probe the skeleton lacks is added to it and kept; a throwaway script only for what it cannot reach, and the finding says why)
+- Modify: `AGENTS.md` (Commands: `scripts/probe` and `scripts/native_probe`, one line each), `docs/dev.md` (the same two and a link to `docs/probe.md`), `docs/CONTRIBUTING.md` (one line linking `docs/probe.md`), `docs/rules/ai/tests.md` (under Operation results: the layers are first looked at with the probe tools), `docs/rules/ai/efficiency.md` (under While working: a probe the skeleton lacks is added to it and kept; a throwaway script only for what it cannot reach, and the finding says why)
 
 - [ ] **Step 1: Write `docs/probe.md`**: which question goes to which command (a wrong value: `eval`, then `layers`, then `native_probe apply`, `kernel`; a wrong type: `promote`; a lost digit: `--ref`; a wrong render: `render`, `widget`, `paint`; a misplaced cursor: `editor`; a look: `shot`), one pasteable example per command built from the outputs pasted in Tasks 4, 6, 8 and 9, the typed operand forms, `--def` and `@NAME`, `--test` and `--field`, `native_tests --case`, and how to read a value row and a graded row. No horizontal rules, no hard wrap.
 

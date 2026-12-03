@@ -16,7 +16,7 @@ Before TCalc can be packaged and downloaded (phases 2 and 3), a version has to m
 - A release is two steps for the maintainer: start the release workflow, merge the release pull request it opens. The version, the changelog section, the tag and the GitHub release follow from that.
 - GitHub milestones are concrete roadmap steps; past merged pull requests are put into them, so each milestone shows its real progress.
 - `type:`, `area:` and `status:` labels sort issues and pull requests.
-- AI rules, hookify rules and contributor docs make all of this the normal way of working, for assistants and people.
+- AI rules, hook rules and contributor docs make all of this the normal way of working, for assistants and people.
 
 ## Non-goals
 
@@ -197,10 +197,10 @@ Phase 3 adds a job that builds the Flatpak and attaches it to this release.
 
 ## AI rules and contributor docs
 
-- A new `docs/rules/ai/release.md`, imported in `CLAUDE.md` with the other rule files. It holds, briefly: the version scheme and the bump rule; that no file holds the version; the pull request title rules, since the title is the changelog line, with a pointer to the CI job that holds the pattern; that an assistant never edits a released section of `CHANGELOG.md` except to mark `[YANKED]` or fix a factual error, never tags, never runs `gh release` or the release workflows, and never creates, closes or deletes a milestone or label unless the human agent asked for it in that conversation; a pointer to `docs/release.md` for the procedure, which it does not repeat; and the milestone rules below.
+- A new `docs/rules/ai/release.md`, imported in `AGENTS.md` with the other rule files. It holds, briefly: the version scheme and the bump rule; that no file holds the version; the pull request title rules, since the title is the changelog line, with a pointer to the CI job that holds the pattern; that an assistant never edits a released section of `CHANGELOG.md` except to mark `[YANKED]` or fix a factual error, never tags, never runs `gh release` or the release workflows, and never creates, closes or deletes a milestone or label unless the human agent asked for it in that conversation; a pointer to `docs/release.md` for the procedure, which it does not repeat; and the milestone rules below.
 - Milestones in design: before writing a spec, an assistant lists the open milestones (`gh api repos/0x74h51N/TCalc/milestones`), and the spec says which milestone it serves and what part of it the work completes. If the work fits none, the spec proposes a new milestone (title and description), and the assistant creates it once the human agent approves the spec.
 - Pull requests: opened with a title that matches the pattern, with `--milestone` when the work serves one, and with its `type:` and `area:` labels. The PR description says what part of the milestone it closes.
-- Hookify rules in `.claude/`, matching the existing ones:
+- Hook rules in `.agents/hooks/rules/`, matching the existing ones:
   - `warn-release-action`: a bash command that runs `git tag`, pushes a tag, runs `gh release` or `gh workflow run release-pr`, or creates, edits or deletes a milestone or label through `gh api` or `gh label`. The message: only when the human agent asked for it in this conversation; see `release.md`.
   - `warn-pr-create`: `gh pr create` without `--milestone` or `--label`. The message: the title is the changelog line and CI checks its pattern; check the open milestones and set the labels; leave the milestone out only if the work serves none. The pattern itself lives only in the CI job, so the hook does not keep a second copy of it.
 - `docs/rules/ai/git.md`: `release` joins the commit types (`release: v0.14.0`), and `release/` the branch prefixes; pull requests are merged on GitHub with a merge commit.
@@ -235,7 +235,7 @@ All tried on 2026-10-31; the measurements are in `docs/superpowers/findings/vers
 
 ## Calls made without the human agent
 
-Settled by the assistant, open to change: the changelog at the repository root in the Keep a Changelog layout; the compare link in the heading instead of a link block; the title-to-section mapping and the skipped scopes; the `bump` input for breaking changes and `1.0.0`; the tag set by the release workflow instead of by hand; the release workflow's checks and permissions; releases not marked pre-release; the milestone closing step; retroactive tags dated to their version's date; annotated, unsigned tags guarded by a tag ruleset; the `**Breaking:**` marker; the `area:` label names; the two hookify rules; a separate `docs/release.md`; `.git_archival.txt` for source archives.
+Settled by the assistant, open to change: the changelog at the repository root in the Keep a Changelog layout; the compare link in the heading instead of a link block; the title-to-section mapping and the skipped scopes; the `bump` input for breaking changes and `1.0.0`; the tag set by the release workflow instead of by hand; the release workflow's checks and permissions; releases not marked pre-release; the milestone closing step; retroactive tags dated to their version's date; annotated, unsigned tags guarded by a tag ruleset; the `**Breaking:**` marker; the `area:` label names; the two hook rules; a separate `docs/release.md`; `.git_archival.txt` for source archives.
 
 ## Left to the builder
 

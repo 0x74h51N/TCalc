@@ -1,0 +1,16 @@
+{
+  "repo-rules": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/check.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -6,7 +6,7 @@
 
 **Architecture:** setuptools-scm reads the version from `v*` tags. A pull request's title is its changelog line; GitHub writes it into the merge commit, and git-cliff turns the merges since the last tag into a `CHANGELOG.md` section. `release-pr.yml` computes the version and opens a release pull request; `release.yml` tags its merge and publishes the GitHub release. GitHub state (tags, labels, milestones, ruleset) is changed with `gh` from approved tables.
 
-**Tech Stack:** setuptools-scm 10.3, git-cliff 2.14, GitHub Actions, `gh`, hookify rules.
+**Tech Stack:** setuptools-scm 10.3, git-cliff 2.14, GitHub Actions, `gh`, hook rules.
 
 **Spec:** `docs/superpowers/specs/2026-10-31-versioning-design.md`
 
@@ -44,8 +44,8 @@ Tasks 1, 2, 3, 5 and Task 4 Step 1 are repository work and can go to implementer
 - Create `.github/workflows/pr-title.yml`: the pull request title check.
 - Create `.github/workflows/release-pr.yml`, `.github/workflows/release.yml`.
 - Create `CHANGELOG.md`.
-- Create `docs/release.md`, `docs/rules/ai/release.md`, `.claude/hookify.warn-release-action.local.md`, `.claude/hookify.warn-pr-create.local.md`, `docs/superpowers/findings/versioning.md`.
-- Modify `CLAUDE.md`, `docs/rules/ai/git.md`, `docs/CONTRIBUTING.md`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, `docs/dev.md`, `docs/superpowers/findings/README.md`.
+- Create `docs/release.md`, `docs/rules/ai/release.md`, `.agents/hooks/rules/warn-release-action.md`, `.agents/hooks/rules/warn-pr-create.md`, `docs/superpowers/findings/versioning.md`.
+- Modify `AGENTS.md`, `docs/rules/ai/git.md`, `docs/CONTRIBUTING.md`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, `docs/dev.md`, `docs/superpowers/findings/README.md`.
 
 ### Task 1: setuptools-scm
 
@@ -124,12 +124,12 @@ Already implemented and measured in the working tree on 2026-10-31 (the commit w
 ### Task 5: Rules and docs
 
 **Files:**
-- Create: `docs/release.md`, `docs/rules/ai/release.md`, `.claude/hookify.warn-release-action.local.md`, `.claude/hookify.warn-pr-create.local.md`
-- Modify: `CLAUDE.md`, `docs/rules/ai/git.md`, `docs/CONTRIBUTING.md`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`
+- Create: `docs/release.md`, `docs/rules/ai/release.md`, `.agents/hooks/rules/warn-release-action.md`, `.agents/hooks/rules/warn-pr-create.md`
+- Modify: `AGENTS.md`, `docs/rules/ai/git.md`, `docs/CONTRIBUTING.md`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`
 
 - [ ] **Step 1: `docs/release.md`**: the trunk-based model in two sentences, the version scheme and the bump rule with the `bump` input, the release procedure (start `release-pr.yml`, approve the `ci.yml` run on the release pull request, review and polish the section, merge) and what each workflow checks. The only place the procedure is written.
-- [ ] **Step 2: `docs/rules/ai/release.md`**, short, as the other rule files: no file holds the version; the title is the changelog line, written for users when the change is user-visible, and its pattern is in `.github/workflows/pr-title.yml`; released sections of `CHANGELOG.md` are not edited except `[YANKED]` or a factual fix; never tag, run `gh release` or `gh workflow run release-pr`, or create, close or delete a milestone, label or ruleset unless the human agent asked in this conversation; before writing a spec, list open milestones (`gh api repos/0x74h51N/TCalc/milestones`) and name the one the spec serves or propose one; open PRs with `--milestone`, a `type:` label and an `area:` label; an issue opened by an assistant gets its `type:`, `area:` and `status:` labels, and the spec step of a work moves its issue from `status: needs spec` to `status: ready`; the procedure is in `docs/release.md`. Add `@docs/rules/ai/release.md` to `CLAUDE.md` after `git.md`.
-- [ ] **Step 3: Hookify rules**, in the existing format (`name`, `enabled: true`, `event: bash`, `pattern`, message pointing to `release.md`):
+- [ ] **Step 2: `docs/rules/ai/release.md`**, short, as the other rule files: no file holds the version; the title is the changelog line, written for users when the change is user-visible, and its pattern is in `.github/workflows/pr-title.yml`; released sections of `CHANGELOG.md` are not edited except `[YANKED]` or a factual fix; never tag, run `gh release` or `gh workflow run release-pr`, or create, close or delete a milestone, label or ruleset unless the human agent asked in this conversation; before writing a spec, list open milestones (`gh api repos/0x74h51N/TCalc/milestones`) and name the one the spec serves or propose one; open PRs with `--milestone`, a `type:` label and an `area:` label; an issue opened by an assistant gets its `type:`, `area:` and `status:` labels, and the spec step of a work moves its issue from `status: needs spec` to `status: ready`; the procedure is in `docs/release.md`. Add `@docs/rules/ai/release.md` to `AGENTS.md` after `git.md`.
+- [ ] **Step 3: Hook rules**, in the existing format (`name`, `enabled: true`, `event: bash`, `pattern`, message pointing to `release.md`):
   - `warn-release-action`: `\bgit\s+(-C\s+\S+\s+)?tag\s+(-a|-s|-d|-f|v\d)|\bgit\s+push\b[^|;&\n]*(refs/tags/|\sv\d+\.\d+\.\d+|--tags)|\bgh\s+(release|label)\s+(create|edit|delete)|\bgh\s+workflow\s+run\s+release|\bgh\s+api\b[^|;&\n]*(milestones|labels|rulesets)[^|;&\n]*(-X\s*(POST|PATCH|DELETE)|-f\s|--field)`
   - `warn-pr-create`: `\bgh\s+pr\s+create\b(?!(?=[^|;&\n]*--milestone)(?=[^|;&\n]*--label))`
 - [ ] **Step 4: Verify the patterns** with `python -c` and `re.search` against: `git tag -a v0.14.0 -m x` (match), `git tag --list` (no match), `git push origin v0.14.0` (match), `gh workflow run release-pr.yml` (match), `gh api repos/x/milestones` (no match), `gh api repos/x/milestones -X POST -f title=a` (match), `gh pr create --title a --milestone M --label "area: ui"` (no match), `gh pr create --title a` (match). Expected: as listed.

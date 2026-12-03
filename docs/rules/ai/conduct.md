@@ -6,7 +6,7 @@
 - Name it: which rule, in which file, and what exactly was done.
 - Undo your own part if it is not committed yet. If undoing it needs git history work, say so and wait.
 - After a false claim, no claim counts on its own word for the rest of the session: every "passes", "works" or "measured" comes with the command and its output in the same reply.
-- If the same rule is broken twice, propose a hookify rule that would have caught it.
+- If the same rule is broken twice, propose a hook rule under `.agents/hooks/rules/` that would have caught it.
 
 ## Supervision
 
