@@ -1,6 +1,6 @@
 # Subagents
 
-- Never start many subagents at the same time. Run one agent at a time; if two must run at once, each brief names the files, ids and directories that belong to it and to nothing else.
+- Only start a subagent when the human agent asks for one ([efficiency](efficiency.md#while-working)). When running them, never start many subagents at the same time: run one agent at a time; if two must run at once, each brief names the files, ids and directories that belong to it and to nothing else.
 - A commit step planned for a task is followed, but no commit is made without the human agent's approval: the subagent stops at the commit step, and the commit is made after the human agent has seen its diff and approved it.
 - `kill -9` does not stop a subagent; it only kills its shell, and the agent keeps editing files. Stop agents with the harness's subagent stop tool. To see whether one is still alive, check the time of the last event in its transcript, not the process list.
 - The red phase of TDD can hang the suite. A test that expects a closed form over a huge range runs the brute force loop forever while the closed form does not exist yet. Take the red proof from a small range and keep the large range case for green.
