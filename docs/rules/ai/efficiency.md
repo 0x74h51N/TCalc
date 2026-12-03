@@ -18,9 +18,9 @@ Analysis costs time and tokens. What has been found once is written down once, s
 
 Two kinds of docs, read at different times. Neither is read again in the same session unless it changed.
 
-- General docs are known from the start of every session, whatever the task is: `docs/rules/ai/`, `docs/dev.md` (setup, requirements, commands) and `docs/architecture.md` (the data flow from keystroke to result). `CLAUDE.md` imports them; a tool that does not follow its imports reads them once, before the first task.
+- General docs are known from the start of every session, whatever the task is: `docs/rules/ai/`, `docs/dev.md` (setup, requirements, commands) and `docs/architecture.md` (the data flow from keystroke to result). `AGENTS.md` lists them; a tool that does not follow `@path` imports reads them once, before the first task.
 - Subject docs are read only when the work touches their subject: before analyzing it, changing its flow or adding a feature to it. Find them with a search (`grep -rln <subject> docs/`), then read the matching ones once. They are `docs/parser.md` for the tokenizer, parser and evaluation order, `docs/data-flow.md` for the worked examples of the data flow, `docs/roadmap.md` for planned features, the subject's specs and plans in `docs/superpowers/`, and its file in `docs/superpowers/findings/`.
-- A code directory with a subject doc has a short `CLAUDE.md` that names its docs and findings (`src/native/lib/parser/CLAUDE.md`). Claude Code loads it when a file in that directory is touched. When a new subject doc is written, add one to its code directory; when a doc moves, update it.
+- A code directory with a subject doc has a short `AGENTS.md` that names its docs and findings (`src/native/lib/parser/AGENTS.md`). Assistants load it when working in that directory. When a new subject doc is written, add one to its code directory; when a doc moves, update it.
 - When a doc and the code disagree, the code is what runs: say so, and fix the doc in the same change if the human agent agrees.
 
 ## Before analyzing

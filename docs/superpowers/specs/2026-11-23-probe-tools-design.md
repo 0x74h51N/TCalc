@@ -175,8 +175,8 @@ The tools print and assert nothing, and they get no unit tests: a test script is
 
 ## Docs
 
-- `docs/probe.md` (new file): for people as much as for assistants. Which question goes to which command (a wrong value, a wrong type, a lost digit, a wrong render, a misplaced cursor), where each command lives and which API it calls, one pasteable example per command, the typed operand forms, the definitions, `--test` and `--case`, how to read a value row and a graded row, a section for AI agents, and the rule that a missing command is written into the tools and documented there. `docs/dev.md` and `docs/CONTRIBUTING.md` link it, and `scripts/probes/` and `src/native/tools/probe/` each get a short `CLAUDE.md` that names it.
-- `CLAUDE.md` (Commands) and `docs/dev.md`: `scripts/probe` and `scripts/native_probe`, one line each.
+- `docs/probe.md` (new file): for people as much as for assistants. Which question goes to which command (a wrong value, a wrong type, a lost digit, a wrong render, a misplaced cursor), where each command lives and which API it calls, one pasteable example per command, the typed operand forms, the definitions, `--test` and `--case`, how to read a value row and a graded row, a section for AI agents, and the rule that a missing command is written into the tools and documented there. `docs/dev.md` and `docs/CONTRIBUTING.md` link it, and `scripts/probes/` and `src/native/tools/probe/` each get a short `AGENTS.md` that names it.
+- `AGENTS.md` (Commands) and `docs/dev.md`: `scripts/probe` and `scripts/native_probe`, one line each.
 - `docs/rules/ai/tests.md` and `docs/rules/ai/efficiency.md`: a case is first looked at with the probe tools, a new probe goes on their skeleton and stays; a throwaway script is written only for what the skeleton cannot reach, and the finding says why.
 - `docs/superpowers/findings/`: entries name the probe command they ran, copy-paste ready.
 

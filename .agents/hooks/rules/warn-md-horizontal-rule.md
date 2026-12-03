@@ -5,7 +5,7 @@ event: file
 conditions:
   - field: file_path
     operator: regex_match
-    pattern: ^(?!.*/\.claude/).*\.md$
+    pattern: ^(?!.*(?:^|/)\.agents/hooks/rules/).*\.md$
   - field: content
     operator: regex_match
     pattern: (^|\n)[ \t]*(-[ \t]*){3,}(\n|$)
