@@ -39,7 +39,7 @@ def repo_rules(check_mod):
 
 
 def test_all_repo_rules_load(repo_rules):
-    assert len(repo_rules) == 21
+    assert len(repo_rules) == 23
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +93,18 @@ SESSION_URL = "conversation" + "://5b42cabd-a5c9-4d41-8321-2bf5f03bade6"
             id="warn-git-discard",
         ),
         param(
+            BashCase("git stash push", "force_ask", "warn-git-discard"),
+            id="warn-git-discard-stash-push",
+        ),
+        param(
+            BashCase("git stash list", "allow", None),
+            id="allow-git-stash-list",
+        ),
+        param(
+            BashCase("git stash show --stat stash@{0}", "allow", None),
+            id="allow-git-stash-show",
+        ),
+        param(
             BashCase("gh issue view 42", "force_ask", "warn-issue-view-comments"),
             id="warn-issue-view-comments",
         ),
@@ -120,6 +132,22 @@ SESSION_URL = "conversation" + "://5b42cabd-a5c9-4d41-8321-2bf5f03bade6"
         param(
             BashCase("git tag v1.0.0", "force_ask", "warn-release-action"),
             id="warn-release-action",
+        ),
+        param(
+            BashCase(
+                r"scripts/probe eval '\root{e}{3}' --ref",
+                "force_ask",
+                "warn-latex-in-op-probe",
+            ),
+            id="warn-latex-in-op-probe",
+        ),
+        param(
+            BashCase(r"scripts/probe eval '(e)⌄(3)' --ref", "allow", None),
+            id="allow-flat-op-in-probe",
+        ),
+        param(
+            BashCase(r"scripts/probe editor '\frac{1}{2}'", "allow", None),
+            id="allow-latex-in-editor-probe",
         ),
     ],
 )
@@ -276,6 +304,45 @@ NOQA_MARKER = "# " + "noqa: F401"
                 "block-em-dash-file",
             ),
             id="block-multi-edit-second-entry",
+        ),
+        param(
+            FileCase(
+                "edit_file",
+                {
+                    "Path": "/repo/tests/py/e2e/test_eval_e2e.py",
+                    "Target": "old",
+                    "Replacement": r'param(r"\root{e}{3}", 1.3956)',
+                },
+                "force_ask",
+                "warn-latex-in-eval-tests",
+            ),
+            id="warn-latex-in-eval-tests",
+        ),
+        param(
+            FileCase(
+                "edit_file",
+                {
+                    "Path": "/repo/tests/py/e2e/test_eval_e2e.py",
+                    "Target": "old",
+                    "Replacement": 'param("(e)⌄(3)", 1.3956)',
+                },
+                "allow",
+                None,
+            ),
+            id="allow-flat-op-in-eval-tests",
+        ),
+        param(
+            FileCase(
+                "edit_file",
+                {
+                    "Path": "/repo/tests/py/e2e/ui/test_expression.py",
+                    "Target": "old",
+                    "Replacement": r'param(r"\frac{1}{2}")',
+                },
+                "allow",
+                None,
+            ),
+            id="allow-latex-in-editor-tests",
         ),
     ],
 )

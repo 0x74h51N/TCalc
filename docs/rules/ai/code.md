@@ -34,6 +34,9 @@ When something does not fit, stop and report instead of inventing. The report sa
 - Shared code does not decide again what the caller already knows. The caller has told the cases apart (a `switch`, a dispatch on the kind), so it passes the ready `kind` or `op`, and something specific to one operation lives in that operation's row of the table, not in a `switch` inside a shared function. No widget, layout or function branches on which caller it has: a `mode` argument that only picks a look means there are two things, or the caller should pass the look.
 - Types are as narrow as the values they hold. A parameter that takes one of a few values is an enum (or a `Literal`), not a `str` or an `int`. Narrowing and casts are in [Types and stubs](#types-and-stubs). `mypy` (`make typecheck`) is where this is enforced.
 - Colors and fonts come from the theme. A color that can differ between themes is a named theme color, read by name; a font comes from the theme's fonts. A literal is allowed only where it does not depend on the theme, and it has to say why.
+- No magic numbers anywhere (C++ and Python alike). Name numeric literals outside trivial `0`, `1`, `2`, `100` as `constexpr` (C++) or module-level `UPPER_CASE` constants (Python) with a one-line why, or read UI sizes, timings and radii from `config.toml` / `look.toml`. Native code enforces this with `cppcoreguidelines-avoid-magic-numbers`.
+- No silent exception swallowing. Never catch bare `Exception` or `(...)` and quietly return a default (`[]`, `None`, `0`). Catch only the specific expected exception type; where user input (such as a bad theme) must not crash the app, log the failure with context (source, key, error) as `theme.py` does.
+- Config values live in one place. Read UI numbers, timings and dimensions from `config.toml` / `look.toml` through their typed dataclasses, never `.get(key, fallback)` defaults duplicated in Python code.
 
 ## Types and stubs
 
@@ -57,6 +60,15 @@ Why every stub is generated is in [architecture.md](../../architecture.md#key-de
 - Every native target builds with `-Wall -Wextra -Wconversion -Wsign-conversion -Wold-style-cast` (`src/native/CMakeLists.txt`), so a conversion shows at build time, not first in the pre-push tidy. A build warning gets a real fix, like a tidy warning.
 - No silent narrowing (C++ Core Guidelines ES.46). A conversion that can lose precision or range is never implicit: it goes through the named helpers in `value.hpp` (`to_double`, `as_double`, `rational_downcast`), or brace initialization, which rejects narrowing.
 - Named casts only (ES.48 to ES.50): no C-style cast, no `const_cast`, no `reinterpret_cast`.
+- Macros only where C++ has no substitute. `.clang-tidy` restricts macros to `^TCALC_` (used where an overload set cannot be passed to a template); prefer `constexpr`, templates and inline functions.
 - A closed set is an `enum class` (`Arm`, `CollectionKind`), and a sum type is a `std::variant` visited with one overload per arm, never a `union` or a tag read by a `switch`. A `switch` that handles every value of an `enum class` names each one and has no `default`, so `-Wswitch` reports a value added later.
 - In permanent code a tidy or lint warning gets a real fix, not a `NOLINT`. Do not disable a check globally in `.clang-tidy`; the only accepted setting is one the check itself documents, with its reason written beside it.
 - In throwaway code that is scheduled for deletion, silence the warning instead of fixing it, unless the fix makes the code smaller.
+
+## Security
+
+- No unsafe deserialization or dynamic execution. Never use `pickle`, `eval`, `exec` or `compile` for new persistence or parsing; store user data as plain JSON or TOML validated through `typed_tables.build`. Existing history `pickle` is legacy and must not be copied.
+- Constrain user-supplied paths. Any file path read from user input, settings or a custom `theme.toml` (such as a theme picture `file`) must be resolved (`Path.resolve()`) and checked to stay inside its expected root (`is_relative_to(root)`); reject `..` escapes and absolute overrides.
+- No shell interpolation in scripts or subprocesses. Pass argument lists (`subprocess.run([...])`), never `shell=True` or interpolated command strings built from external or file-derived input.
+- Bounded execution and native UB safety. Any native loop driven by user input checks `check_deadline()` so heavy input cannot freeze the app. Never pass unchecked signed values into UB-prone paths (`-INT64_MIN`, `std::gcd(INT64_MIN, ...)`, out-of-range `static_cast<int64_t>(double)`, out-of-bounds span indexing).
+- No secrets or personal paths. Never leave tokens, keys or machine-specific home paths in committed code, themes, findings or logs.

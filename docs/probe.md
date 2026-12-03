@@ -54,16 +54,14 @@ $ scripts/probe eval "atanh(10^{400}+i)" --unit rad --ref --ref-digits 1000 | gr
 input                          layer       type        value                                                                                                                                                                  unit  expected                                                                                                                                                                     error
 atanh(10^{400} + i)            eval        BigComplex  9.99999999999999999999999999999999999999999999999996897359254512912413561e-401+1.570796326794896619231321691639751442098584699687550743070630971799917647i             RAD   1.0000000000000000000000000000000000000000000000000000000000000000000000000000000e-400 + 1.5707963267948966192313216916397514420985846996875529104874722961539082031431045j  residual -3.10e-451 - 2.17e-51j rel 3.10e-51, 1.38e-51
 
-$ scripts/probe layers "\root{8}{3}" --ref
-input          layer    type      value                                               unit  expected  error
-\root{8}{3}    tokens   str       Latex:\root{8}{3}:Root
-\root{8}{3}    flat     str       8 ⌄ 3
-\root{8}{3}    rpn      str       \root{8}{3}
-\root{8}{3}    nodes    str       [(2, <LatexKind.Root: 2>, [(0, '8')], [(0, '3')])]
-\root{8}{3}    split    str       Root  left 8  right 3
-\root{8}{3}    binding  Rational  2/1                                                 DEG   2         exact
-\root{8}{3}    written  str       2
-⌄ int:8 int:3  apply    Rational  2/1                                                 DEG   2         exact
+$ scripts/probe layers "(8)⌄(3)" --ref
+input          layer    type      value                            unit  expected  error
+(8)⌄(3)        tokens   str       Paren:(8)  Op:⌄:Root  Paren:(3)
+(8)⌄(3)        flat     str       (8) ⌄ (3)
+(8)⌄(3)        rpn      str       (8) (3) ⌄
+(8)⌄(3)        binding  Rational  2/1                              DEG   2         exact
+(8)⌄(3)        written  str       2
+⌄ int:8 int:3  apply    Rational  2/1                              DEG   2         exact
 ⌄ int:8 int:3  written  str       2
 
 $ scripts/probe editor "\frac{1}{2}" --step left --step text:7
@@ -188,10 +186,11 @@ A throwaway script is only for what the frame cannot reach, and the finding that
 
 ## For an AI agent
 
-- Read this file before writing any script to look at a case; the command probably exists.
+- Read this file before writing any script or inline `python -c` to inspect a case or query Boost or `python-flint`; the command probably exists.
 - Run the narrowest command first (`eval`, then `layers`), and paste the table with its command into the report: it is the evidence `docs/rules/ai/psychosis.md` asks for.
 - Copy an input from a row, not by hand: a typed operand row pastes back into `native_probe` exactly, a double as its hexadecimal form; `list:` does not.
 - Give the unit (`--unit`) whenever an angle is involved; every value row carries it.
 - A test row is read with `--test` and `--field`, not retyped.
 - The window commands never touch the user's settings or history; no command needs the real app running.
+- Probe ops, precision, eval, literals, exact rules and promotions without LaTeX (`(a)⌄(b)`, `√(a)`, `a/b`, never `\root`, `\sqrt`, `\frac`); only `Pow` in e2e expressions takes `a^{b}`, and native probes (`native_probe apply ^ ...`) take no LaTeX at all.
 - A missing command is written into the frame and documented here, as the section above says, in the same change.
