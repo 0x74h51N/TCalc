@@ -45,7 +45,7 @@ jobs:
     needs: cla-check
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
 
       - name: Check the title
@@ -84,7 +84,7 @@ jobs:
       py-test: ${{ steps.rules.outputs.py-test }}
       py-test-benchmark: ${{ steps.rules.outputs.py-test-benchmark }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -126,9 +126,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.cpp-format-check == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -148,9 +148,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.py-format-check == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -174,9 +174,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.native-build == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -196,7 +196,7 @@ jobs:
           make native-build NATIVE_BUILD_TYPE=Debug
 
       - name: Upload native build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-build-debug
           path: |
@@ -211,11 +211,11 @@ jobs:
     needs: [changes, native-build]
     if: needs.changes.outputs.cpp-code-check == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -232,7 +232,7 @@ jobs:
           pip install "pybind11>=3.1,<3.2" "clang-tidy>=21.1,<21.2"
 
       - name: Download native build artifact (for compile_commands.json)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
@@ -252,9 +252,9 @@ jobs:
     needs: [changes, native-build]
     if: needs.changes.outputs.py-typecheck == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -268,7 +268,7 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Download native build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
@@ -283,10 +283,10 @@ jobs:
     needs: [changes, native-build]
     if: needs.changes.outputs.native-test == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download native build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
@@ -303,9 +303,9 @@ jobs:
     needs: [changes, native-build]
     if: needs.changes.outputs.py-test == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -338,7 +338,7 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Download native build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
@@ -353,9 +353,9 @@ jobs:
     needs: [changes, native-build]
     if: needs.changes.outputs.py-test == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -388,7 +388,7 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Download native build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
@@ -410,9 +410,9 @@ jobs:
     # The test jobs it waits for may be skipped; only a failure stops it.
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.py-test-benchmark == 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
@@ -433,7 +433,7 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Download native build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-debug
 
