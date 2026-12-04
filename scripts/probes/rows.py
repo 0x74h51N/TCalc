@@ -6,18 +6,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, fields
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Protocol
+from typing import assert_never
 
 import calc_native
 
 from tcalc.core.utils import CalcValue, collection_text
 
+DEFAULT_DIGITS = 80
+
 
 class ProbeError(Exception):
     """A failure the user of a probe can fix; printed as a message, not a trace."""
+
+
+class CommandName(StrEnum):
+    """Closed set of scripts/probe subcommand names."""
+
+    EVAL = "eval"
+    LAYERS = "layers"
+    EDITOR = "editor"
+    RENDER = "render"
+    PAINT = "paint"
+    SHOT = "shot"
+    GRADE = "grade"
+    REF = "ref"
 
 
 class Layer(StrEnum):
@@ -37,6 +52,7 @@ class Layer(StrEnum):
     WRITTEN = "written"
     ROUND_TRIP = "round trip"
     TREE = "tree"
+    REF = "ref"
     # native_probe's own layers
     TOKENIZE = "tokenize"
     NORMALIZE = "normalize"
@@ -53,6 +69,40 @@ class Layer(StrEnum):
     PROBE = "probe"
 
 
+VALUE_LAYERS: frozenset[Layer] = frozenset(
+    {Layer.LITERAL, Layer.EVAL, Layer.BINDING, Layer.APPLY, Layer.KERNEL}
+)
+
+
+class Column(StrEnum):
+    """Standard column names shared across probe tables."""
+
+    INPUT = "input"
+    LAYER = "layer"
+    TYPE = "type"
+    VALUE = "value"
+    UNIT = "unit"
+    PLAIN = "plain"
+    DOUBLE = "double"
+    GOT = "got"
+    EXPECTED = "expected"
+    ERROR = "error"
+
+
+class ValueType(StrEnum):
+    """Known scalar, reference and text type labels written in the type column."""
+
+    INT = "int"
+    FLOAT = "float"
+    COMPLEX = "complex"
+    RATIONAL = "Rational"
+    BIG_REAL = "BigReal"
+    BIG_COMPLEX = "BigComplex"
+    STR = "str"
+    FMPQ = "fmpq"
+    ACB = "acb"
+
+
 class OperandKind(StrEnum):
     """native_probe's operand prefixes, so a row's input pastes back as its arguments."""
 
@@ -66,105 +116,100 @@ class OperandKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class ExtraCell:
+    """One named extra column cell attached to a probe row."""
+
+    column: str
+    value: str
+
+
+@dataclass(frozen=True)
 class Row:
     input: str
     layer: Layer
     type: str
     value: str
-    # by column name; open, since a test row's params become columns
-    extra: tuple[tuple[str, str], ...] = ()
+    # open to dynamic test.* columns alongside Column members
+    extra: tuple[ExtraCell, ...] = ()
+
+    def extra_value(self, column: Column | str, default: str = "") -> str:
+        # last cell wins, matching format_rows's dict construction when a column is updated
+        for cell in reversed(self.extra):
+            if cell.column == column:
+                return cell.value
+        return default
+
+    def with_extra(self, *cells: ExtraCell) -> Row:
+        return replace(self, extra=(*self.extra, *cells))
 
 
-_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(Row) if f.name != "extra")
-TEXT_TYPE = "str"
-UNIT_COLUMN = "unit"
-PLAIN_COLUMN = "plain"
+FIXED_COLUMNS: tuple[Column, ...] = (Column.INPUT, Column.LAYER, Column.TYPE, Column.VALUE)
+
+
+def filter_layer(rows: Sequence[Row], only: Layer | None) -> list[Row]:
+    """Filter rows to a single layer when --only is set, keeping Layer.PROBE error rows."""
+    if only is None:
+        return list(rows)
+    return [row for row in rows if row.layer in (only, Layer.PROBE)]
 
 
 def type_name(value: object) -> str:
     return type(value).__name__
 
 
-class Arm(Protocol):
-    """One arm of a native value: its operand prefix, its exact text, its shown text."""
-
-    @property
-    def kind(self) -> OperandKind: ...
-
-    def exact(self, value: CalcValue) -> str: ...
-
-    def text(self, value: CalcValue) -> str: ...
-
-
-@dataclass(frozen=True)
-class _Arm[T]:
-    cls: type[T]
-    kind: OperandKind
-    exact_of: Callable[[T], str]
-    text_of: Callable[[T], str]
-
-    def exact(self, value: CalcValue) -> str:
-        # the table is looked up by type(value), so value is a T
-        assert isinstance(value, self.cls)
-        return self.exact_of(value)
-
-    def text(self, value: CalcValue) -> str:
-        assert isinstance(value, self.cls)
-        return self.text_of(value)
+def _operand_kind(value: CalcValue) -> OperandKind:
+    match value:
+        case bool():
+            raise TypeError("unsupported CalcValue type: bool")
+        case int():
+            return OperandKind.INT
+        case float():
+            return OperandKind.DBL
+        case complex():
+            return OperandKind.CX
+        case calc_native.Rational():
+            return OperandKind.RAT
+        case calc_native.BigReal():
+            return OperandKind.BIG
+        case calc_native.BigComplex():
+            return OperandKind.BIGCX
+        case calc_native.Collection():
+            return OperandKind.LIST
+        case _:
+            assert_never(value)
 
 
-def _float_hex(value: float) -> str:
-    return value.hex()
-
-
-def _complex_hex(value: complex) -> str:
-    return f"{value.real.hex()},{value.imag.hex()}"
-
-
-def _fraction(value: calc_native.Rational) -> str:
-    return f"{value.numerator}/{value.denominator}"
-
-
-def _held_digits(value: calc_native.BigReal | calc_native.BigComplex) -> str:
-    # Boost's str(0): every digit the value holds
-    return calc_native.decimal_text(value, 0)
-
-
-def _collection_exact(value: calc_native.Collection) -> str:
-    # no space, so the list stays one operand word
-    return collection_text(value, exact_text, ",")
-
-
-def _collection_shown(value: calc_native.Collection) -> str:
-    return collection_text(value, value_text)
-
-
-# keyed by the exact type: native classes have no subclasses, and a bool is no arm
-_ARMS: dict[type, Arm] = {
-    arm.cls: arm
-    for arm in (
-        _Arm(int, OperandKind.INT, str, str),
-        _Arm(float, OperandKind.DBL, _float_hex, repr),
-        _Arm(complex, OperandKind.CX, _complex_hex, repr),
-        _Arm(calc_native.Rational, OperandKind.RAT, _fraction, _fraction),
-        _Arm(calc_native.BigReal, OperandKind.BIG, _held_digits, _held_digits),
-        _Arm(calc_native.BigComplex, OperandKind.BIGCX, _held_digits, _held_digits),
-        _Arm(calc_native.Collection, OperandKind.LIST, _collection_exact, _collection_shown),
-    )
-}
-
-
-def arm(value: CalcValue) -> Arm:
-    return _ARMS[type(value)]
+def _format_value(value: CalcValue, *, exact: bool) -> str:
+    match value:
+        case bool():
+            raise TypeError("unsupported CalcValue type: bool")
+        case int():
+            return str(value)
+        case float():
+            return value.hex() if exact else repr(value)
+        case complex():
+            return f"{value.real.hex()},{value.imag.hex()}" if exact else repr(value)
+        case calc_native.Rational():
+            return f"{value.numerator}/{value.denominator}"
+        case calc_native.BigReal() | calc_native.BigComplex():
+            # Boost's str(0): every digit the value holds
+            return calc_native.decimal_text(value, 0)
+        case calc_native.Collection():
+            if exact:
+                # no space, so the list stays one operand word
+                return collection_text(value, exact_text, ",")
+            return collection_text(value, value_text)
+        case _:
+            assert_never(value)
 
 
 def exact_text(value: CalcValue) -> str:
     """The value as it is held, so reading the text back gives the same value."""
-    return arm(value).exact(value)
+    return _format_value(value, exact=True)
 
 
 def value_text(value: CalcValue) -> str:
-    return arm(value).text(value)
+    return _format_value(value, exact=False)
 
 
 def angle_unit(name: str) -> calc_native.AngleUnit:
@@ -176,12 +221,14 @@ def angle_unit(name: str) -> calc_native.AngleUnit:
 
 def value_row(text: str, layer: Layer, value: CalcValue, unit: calc_native.AngleUnit) -> Row:
     """A value as TCalc gave it, with the angle unit it was computed in."""
-    return Row(text, layer, type_name(value), value_text(value), ((UNIT_COLUMN, unit.name),))
+    return Row(
+        text, layer, type_name(value), value_text(value), (ExtraCell(Column.UNIT, unit.name),)
+    )
 
 
 def error_row(text: str, layer: Layer, error: Exception, unit: calc_native.AngleUnit) -> Row:
     """An error in place of a value: its class, and its message as the value."""
-    return Row(text, layer, type_name(error), str(error), ((UNIT_COLUMN, unit.name),))
+    return Row(text, layer, type_name(error), str(error), (ExtraCell(Column.UNIT, unit.name),))
 
 
 def probe_error_row(text: str, error: ProbeError) -> Row:
@@ -189,26 +236,29 @@ def probe_error_row(text: str, error: ProbeError) -> Row:
 
 
 def text_row(text: str, layer: Layer, value: str) -> Row:
-    return Row(text, layer, TEXT_TYPE, value)
+    return Row(text, layer, ValueType.STR, value)
 
 
 def operand_input(op_symbol: str, operands: Sequence[CalcValue]) -> str:
     """The op and its operands in native_probe's operand form, pasteable as its arguments."""
-    return " ".join([op_symbol, *(f"{arm(value).kind}:{exact_text(value)}" for value in operands)])
+    return " ".join(
+        [op_symbol, *(f"{_operand_kind(value)}:{exact_text(value)}" for value in operands)]
+    )
 
 
 def _header(rows: Sequence[Row]) -> list[str]:
     """The row fields, then each extra column in the order it first appears."""
-    extras = dict.fromkeys(name for row in rows for name, _ in row.extra)
-    return [*_FIELDS, *(name for name in extras if name not in _FIELDS)]
+    extras = dict.fromkeys(cell.column for row in rows for cell in row.extra)
+    fixed = [str(col) for col in FIXED_COLUMNS]
+    return [*fixed, *(name for name in extras if name not in FIXED_COLUMNS)]
 
 
 def _cells(row: Row, header: Sequence[str]) -> list[str]:
-    extra = dict(row.extra)
+    extra = {cell.column: cell.value for cell in row.extra}
     fixed = [row.input, str(row.layer), row.type, row.value]
-    cells = fixed + [extra.get(name, "") for name in header[len(_FIELDS) :]]
-    # a wrapped label's text holds a newline, which would split the row in two
-    return [cell.replace("\n", "\\n") for cell in cells]
+    cells = fixed + [extra.get(name, "") for name in header[len(FIXED_COLUMNS) :]]
+    # a wrapped label's text can hold CR/LF, which would split the row in two
+    return [cell.replace("\r", "\\r").replace("\n", "\\n") for cell in cells]
 
 
 def format_rows(rows: Sequence[Row]) -> str:
@@ -230,11 +280,18 @@ def _column_starts(header_line: str) -> list[int]:
 
 def _row(line: str, bounds: Sequence[tuple[int, int | None]], header: Sequence[str]) -> Row:
     cells = [line[start:end].strip() for start, end in bounds]
-    extra = tuple(zip(header[len(_FIELDS) :], cells[len(_FIELDS) :], strict=True))
-    layers = {layer.value: layer for layer in Layer}
-    if cells[1] not in layers:
-        raise ProbeError(f"no layer {cells[1]!r} in {line!r}; is the table still aligned?")
-    return Row(cells[0], layers[cells[1]], cells[2], cells[3], extra)
+    input_cell, layer_cell, type_cell, value_cell = cells[: len(FIXED_COLUMNS)]
+    extra = tuple(
+        ExtraCell(col, val)
+        for col, val in zip(header[len(FIXED_COLUMNS) :], cells[len(FIXED_COLUMNS) :], strict=True)
+    )
+    try:
+        layer = Layer(layer_cell)
+    except ValueError as error:
+        raise ProbeError(
+            f"no layer {layer_cell!r} in {line!r}; is the table still aligned?"
+        ) from error
+    return Row(input_cell, layer, type_cell, value_cell, extra)
 
 
 def parse_rows(text: str) -> list[Row]:
@@ -243,7 +300,7 @@ def parse_rows(text: str) -> list[Row]:
         return []
     header_line, *lines = nonblank
     header = header_line.split()
-    if tuple(header[: len(_FIELDS)]) != _FIELDS:
+    if tuple(header[: len(FIXED_COLUMNS)]) != FIXED_COLUMNS:
         raise ProbeError(f"not a probe table: {header_line!r}")
     starts = _column_starts(header_line)
     bounds = list(zip(starts, [*starts[1:], None], strict=True))

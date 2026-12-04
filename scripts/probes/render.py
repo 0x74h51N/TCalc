@@ -48,11 +48,8 @@ def _logged() -> Iterator[_Records]:
         logger.setLevel(level)
 
 
-def _log_row(text: str, record: logging.LogRecord) -> Row:
-    # only a record that carries an exception is shown, so exc_info is set
-    assert record.exc_info is not None
-    error = record.exc_info[1]
-    return Row(text, Layer.LOG, type_name(error), f"{record.getMessage()}: {error}")
+def _log_row(text: str, message: str, error: BaseException) -> Row:
+    return Row(text, Layer.LOG, type_name(error), f"{message}: {error}")
 
 
 def render_slot(text: str) -> tuple[ExpressionSlot, list[Row]]:
@@ -63,14 +60,28 @@ def render_slot(text: str) -> tuple[ExpressionSlot, list[Row]]:
         slot.show()
         settle()
     # the other records repeat the node lists `probe layers` already prints
-    failures = [_log_row(text, record) for record in log.records if record.exc_info is not None]
+    failures = [
+        _log_row(text, record.getMessage(), record.exc_info[1])
+        for record in log.records
+        if record.exc_info is not None and record.exc_info[1] is not None
+    ]
     return slot, [*failures, tree_row(text, Layer.TREE, slot)]
 
 
 def run(options: Options) -> int:
+    inputs = read_inputs(options, grouped=False)
+    rows: list[Row] = []
     with styled_app(options.theme):
-        rendered = [render_slot(one.text) for one in read_inputs(options, grouped=False)]
-        if options.png is not None and rendered:
-            save_png(rendered[-1][0], options.png)
-    print(format_rows([row for _, rows in rendered for row in rows]), end="")
+        slots: list[ExpressionSlot] = []
+        try:
+            for one in inputs:
+                slot, slot_rows = render_slot(one.text)
+                slots.append(slot)
+                rows.extend(row.with_extra(*one.beside) for row in slot_rows)
+            if options.png is not None:
+                save_png(slots[-1], options.png)
+        finally:
+            for slot in slots:
+                slot.close()
+    print(format_rows(rows), end="")
     return 0

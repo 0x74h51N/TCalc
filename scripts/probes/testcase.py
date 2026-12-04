@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import contextlib
 import io
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from functools import reduce
 
 import pytest
 
-from probes.rows import ProbeError
+from probes.rows import ExtraCell, ProbeError
 
 PATH_SEPARATOR = "."
 TEST_PREFIX = "test."
@@ -47,12 +47,14 @@ def _row(item: pytest.Item) -> TestRow | None:
 
 def collect(target: str, keyword: str | None) -> list[TestRow]:
     """The parametrized rows of a node id or file, as pytest's own collection finds them."""
+    if target.startswith("-"):
+        raise ProbeError(f"test target must not start with '-': {target}")
     collector = _Collector()
     selection = ["-k", keyword] if keyword is not None else []
     output = io.StringIO()
-    with contextlib.redirect_stdout(output):
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         pytest.main(
-            ["--collect-only", "-q", "-p", "no:cacheprovider", target, *selection],
+            ["--collect-only", "-q", "-p", "no:cacheprovider", *selection, "--", target],
             plugins=[collector],
         )
     rows = [row for row in map(_row, collector.items) if row is not None]
@@ -72,9 +74,12 @@ def _path_error(row: TestRow, path: str, problem: str) -> ProbeError:
 
 def _attribute(row: TestRow, path: str) -> Callable[[object, str], object]:
     def read(value: object, name: str) -> object:
-        if not hasattr(value, name):
-            raise _path_error(row, path, "does not exist")
-        return getattr(value, name)
+        if name.startswith("_"):
+            raise _path_error(row, path, "names a private attribute")
+        try:
+            return getattr(value, name)
+        except AttributeError as error:
+            raise _path_error(row, path, "does not exist") from error
 
     return read
 
@@ -98,16 +103,22 @@ def _dataclass_fields(name: str, value: object, skip: str) -> list[tuple[str, st
     ]
 
 
-def beside(row: TestRow, path: str) -> tuple[tuple[str, str], ...]:
+def beside(row: TestRow, path: str) -> tuple[ExtraCell, ...]:
     """What the row claims besides its input, printed next to the probe's rows: the other params or attributes."""
     name, attributes = _segments(path)
+    if name not in row.params:
+        raise _path_error(row, path, "does not exist")
     others = [(other, str(value)) for other, value in row.params.items() if other != name]
-    siblings = _dataclass_fields(name, row.params[name], attributes[-1]) if attributes else []
+    siblings: list[tuple[str, str]] = []
+    if attributes:
+        parent = reduce(_attribute(row, path), attributes[:-1], row.params[name])
+        prefix = PATH_SEPARATOR.join((name, *attributes[:-1]))
+        siblings = _dataclass_fields(prefix, parent, attributes[-1])
     # prefixed, so a test's own expected never shares a column with the grader's
-    return tuple((f"{TEST_PREFIX}{column}", text) for column, text in (*siblings, *others))
+    return tuple(ExtraCell(f"{TEST_PREFIX}{column}", text) for column, text in (*siblings, *others))
 
 
-def rows_text(rows: list[TestRow]) -> str:
+def rows_text(rows: Sequence[TestRow]) -> str:
     """Each row's node id and params, to pick a --field from."""
     return "\n".join(
         f"{row.nodeid}  " + "  ".join(f"{name}={value!r}" for name, value in row.params.items())

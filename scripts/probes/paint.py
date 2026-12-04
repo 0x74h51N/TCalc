@@ -62,12 +62,21 @@ def paint_canvas(text: str) -> tuple[PaintCanvas, list[Row]]:
 
 
 def run(options: Options) -> int:
+    inputs = read_inputs(options, grouped=False)
+    rows: list[Row] = []
     with styled_app(options.theme):
-        painted = [paint_canvas(one.text) for one in read_inputs(options, grouped=False)]
-        if options.png is not None and painted:
-            canvas = painted[-1][0]
-            canvas.show()
+        last_canvas: PaintCanvas | None = None
+        for one in inputs:
+            canvas, box_rows = paint_canvas(one.text)
+            last_canvas = canvas
+            rows.extend(row.with_extra(*one.beside) for row in box_rows)
+        if options.png is not None and last_canvas is not None:
+            last_canvas.show()
             settle()
-            save_png(canvas, options.png)
-    print(format_rows([row for _, rows in painted for row in rows]), end="")
+            try:
+                save_png(last_canvas, options.png)
+            finally:
+                last_canvas.close()
+                settle()
+    print(format_rows(rows), end="")
     return 0
