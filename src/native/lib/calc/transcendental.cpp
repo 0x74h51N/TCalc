@@ -90,7 +90,7 @@ BigReal newton_root(const BigReal &x, int n) {
         const BigReal p = pow(z, n);
         return std::pair<BigReal, BigReal>(p - x, BigReal(n) * (p / z));
     };
-    const BigReal guess = pow(x, calc_detail::checked_div(BigReal(1), BigReal(n)));
+    BigReal guess = pow(x, calc_detail::checked_div(BigReal(1), BigReal(n)));
     std::uintmax_t iter = kRootNewtonMaxIter;
     const BigReal z = boost::math::tools::newton_raphson_iterate(
         f, guess, BigReal(0), BigReal(guess * 2), kRootNewtonBits, iter);
