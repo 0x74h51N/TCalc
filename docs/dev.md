@@ -50,7 +50,7 @@ make native-test
 **Look at one case layer by layer**
 
 ```bash
-scripts/probe eval "1/3" --ref
+scripts/probe eval "1/3"
 scripts/native_probe apply root dbl:1e300 int:3
 ```
 
