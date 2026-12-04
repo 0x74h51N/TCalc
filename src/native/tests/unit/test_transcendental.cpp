@@ -1055,4 +1055,41 @@ void unit_transcendental(TestContext &ctx) {
     TEST_CASE(ctx, "bigcomplex :: ln exp roundtrip", {
         EXPECT_TRUE(ctx, approx_big(c.ln(c.exp(z_small)), z_small, BF("1e-20")));
     });
+
+    // Exact BigReal sqrt, cbrt, root, and based log under Boost 1.85+ guard limbs (#303).
+    TEST_CASE(ctx, "bigreal :: exact sqrt, cbrt, root, log (#303)", {
+        const BigReal two63("9223372036854775808");
+        EXPECT_EQ(ctx, c.sqrt(two63 * two63) - two63, BigReal(0));
+        const BigReal inv2_40 = c.div(BigReal(1), BigReal("1099511627776"));
+        EXPECT_EQ(ctx, c.sqrt(inv2_40 * inv2_40) - inv2_40, BigReal(0));
+        const BigReal ten20("1e20");
+        EXPECT_EQ(ctx, c.cbrt(ten20 * ten20 * ten20) - ten20, BigReal(0));
+        const BigReal two30("1073741824");
+        EXPECT_EQ(ctx, c.cbrt(two30 * two30 * two30) - two30, BigReal(0));
+        EXPECT_EQ(ctx, c.root(two63, BigReal(-1)) - c.div(BigReal(1), two63), BigReal(0));
+        EXPECT_EQ(ctx, c.root(BigReal(-8), BigReal(-3)), BigReal("-0.5"));
+        EXPECT_EQ(ctx, c.root(BigReal(0), BigReal(4)), BigReal(0));
+        EXPECT_EQ(ctx, c.log(BigReal("18446744073709551616"), BigReal(2)), BigReal(64));
+    });
+    TEST_CASE(ctx, "bigreal :: root edge cases and max newton bound (#303)", {
+        const BigReal r_int_min = c.root(BigReal(2), BigReal(std::numeric_limits<int>::min()));
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::abs(r_int_min - BigReal("0.9999999996772282")) <
+                BigReal("1e-15"));
+        EXPECT_EQ(ctx, c.root(BigReal(-2), c.div(BigReal(1), BigReal(3))), BigReal(-8));
+        EXPECT_EQ(ctx, c.root(BigReal(-2), c.div(BigReal(-1), BigReal(3))), BigReal("-0.125"));
+        const BigReal big_inf = std::numeric_limits<BigReal>::infinity();
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::isinf(c.root(big_inf, BigReal(3))) &&
+                c.root(big_inf, BigReal(3)) > 0);
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::isinf(c.root(-big_inf, BigReal(3))) &&
+                c.root(-big_inf, BigReal(3)) < 0);
+        EXPECT_EQ(ctx, c.root(big_inf, BigReal(-3)), BigReal(0));
+        const BigReal r_max = c.root(std::numeric_limits<BigReal>::max(), BigReal(4));
+        EXPECT_TRUE(ctx, boost::multiprecision::isfinite(r_max) && r_max > BigReal(0));
+    });
 }

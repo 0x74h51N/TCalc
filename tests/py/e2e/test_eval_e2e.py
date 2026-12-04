@@ -1221,7 +1221,6 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
             "9223372036854775807i",
             "9223372036854775807i",
             id="int64-max-imaginary-literal",
-            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
         ),
         param(
             "10^{20}+9007199254740993i",
@@ -1241,13 +1240,11 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
             "9223372036854775807+i",
             "9223372036854775807+i",
             id="int64-max-plus-i",
-            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
         ),
         param(
             "9007199254740993+0.5i",
             "9007199254740993+0.5i",
             id="int-past-2-53-plus-half-i",
-            marks=pytest.mark.xfail(reason="#303: Boost 1.85+ guard-digit noise", strict=False),
         ),
         param("9007199254740993/i", "-9007199254740993i", id="int-past-2-53-over-i"),
         param("(9007199254740993+i)/i", "1-9007199254740993i", id="int-past-2-53-plus-i-over-i"),
@@ -1272,12 +1269,48 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
             "9007199254740993+i",
             id="bigreal-past-2-53-plus-i",
         ),
+        param("3+10^{20}i", "3+1e+20i", id="int-plus-bigreal-imag-303"),
+        param("10^{30}+3i", "1e+30+3i", id="bigreal-plus-int-imag-303"),
+        param("1/2+9007199254740993i", "0.5+9007199254740993i", id="half-plus-int-past-2-53-303"),
+        param(
+            "9223372036854775807+0.5i",
+            "9223372036854775807+0.5i",
+            id="int64-max-plus-half-i-303",
+        ),
+        param("(-1e400)*(0i)", "0", id="bigcomplex-neg-zero-303"),
     ],
 )
 def test_bigcomplex_exact_held_digits(expr: str, expected: str) -> None:
     out = _eval(expr)
     assert isinstance(out, calc_native.BigComplex), f"expected BigComplex, got {type(out).__name__}"
     assert calc_native.decimal_text(out, 75) == expected
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        param("(1024÷9223372036854775808)⁻¹-9007199254740992", "0", id="recip-quotient-303"),
+        param(
+            "1÷(1÷(12000000000000000000÷2))-6000000000000000000",
+            "0",
+            id="double-recip-repeating-303",
+        ),
+        param("(1÷(2^{63}))-(2^{63})^{-1}", "0", id="pow-neg-one-303"),
+        param("(5^{20})^{-2}-(1÷(5^{40}))", "0", id="pow-neg-two-303"),
+        param("(2^{63})⌄(-1)-(1÷2^{63})", "0", id="root-neg-one-303"),
+        param("((1/2^{40})²)⌄2-(1/2^{40})", "0", id="to-big-rational-root-303"),
+        param("var([10^{20},10^{20},10^{20}])", "0", id="var-constant-bigreal-303"),
+        param("mean([10^{20},10^{20},10^{20}])-10^{20}", "0", id="mean-constant-bigreal-303"),
+        param("√((2^{63})²)-2^{63}", "0", id="sqrt-square-bigreal-303"),
+        param("³√((10^{20})³)-10^{20}", "0", id="cbrt-cube-bigreal-303"),
+        param("1÷(1÷(3*10^{20}))-3*10^{20}", "0", id="double-recip-3e20-303"),
+        param("1÷(1÷(7*10^{20}))-7*10^{20}", "0", id="double-recip-7e20-303"),
+    ],
+)
+def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
+    assert calc_native.decimal_text(out, 0) == expected
 
 
 # gcd and lcm of a power or a factorial read from its tokens (#247): the exact result has

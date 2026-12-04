@@ -37,6 +37,8 @@ BigComplex newton_root(const BigComplex &x, int n) {
 constexpr int kRootPowWithinUlpExponent = 8;
 /// Boost's Newton takes a step cap; it bounds a stall, not the usual run from the pow guess.
 constexpr std::uintmax_t kRootNewtonMaxIter = 20;
+/// Binary stopping precision for BigReal Newton (> 62 decimal digits: 2^-219 ~ 1.2e-66 < 1e-62).
+constexpr int kRootNewtonBits = 220;
 
 constexpr long double kLongDoubleOne = 1.0L;
 
@@ -80,20 +82,37 @@ bool root_needs_newton(double x) {
     return std::abs(std::ilogb(x)) > kRootPowWithinUlpExponent;
 }
 
-/// Newton from the pow guess, then the root at its 50 advertised digits when that is
-/// exact: Newton leaves a residue in the guard digits even on 8e300 at 3.
+/// Newton from the pow guess, then the root at 62 digits when exact: Newton leaves a
+/// residue in the guard digits even on 8e300 at 3. Precondition: x > 0, finite, n >= 2.
 BigReal newton_root(const BigReal &x, int n) {
     using boost::multiprecision::pow;
     const auto f = [&](const BigReal &z) {
         const BigReal p = pow(z, n);
-        return std::pair<BigReal, BigReal>(p - x, BigReal(n) * p / z);
+        return std::pair<BigReal, BigReal>(p - x, BigReal(n) * (p / z));
     };
-    const BigReal guess = pow(x, BigReal(1) / n);
+    BigReal guess = pow(x, calc_detail::checked_div(BigReal(1), BigReal(n)));
     std::uintmax_t iter = kRootNewtonMaxIter;
     const BigReal z = boost::math::tools::newton_raphson_iterate(
-        f, guess, BigReal(0), BigReal(guess * 2), std::numeric_limits<BigReal>::digits, iter);
-    const BigReal rounded(z.str(kBigRealPrecisionDigits));
-    return pow(rounded, n) == x ? rounded : z;
+        f, guess, BigReal(0), BigReal(guess * 2), kRootNewtonBits, iter);
+    if (!boost::multiprecision::isfinite(z)) {
+        return guess;
+    }
+    const BigReal rounded = calc_detail::round_bigreal(z);
+    return (rounded != z && pow(rounded, n) == x) ? rounded : z;
+}
+
+/// Positive integer n-th root of a non-negative BigReal x (n >= 1).
+BigReal positive_int_root(const Calculator &calc, const BigReal &x, int n) {
+    if (x == 0 || n == 1 || !boost::multiprecision::isfinite(x)) {
+        return x;
+    }
+    if (n == kSquare) {
+        return calc.sqrt(x);
+    }
+    if (n == kCube) {
+        return calc.cbrt(x);
+    }
+    return newton_root(x, n);
 }
 } // namespace
 
@@ -178,11 +197,15 @@ double Calculator::ln(double a) const {
 BigReal Calculator::sqrt(const BigReal &a) const {
     calc_detail::require(a >= 0);
     using boost::multiprecision::sqrt;
-    return sqrt(a);
+    const BigReal r = sqrt(a);
+    const BigReal c = calc_detail::round_bigreal(r);
+    return (c != r && c * c == a) ? c : r;
 }
 
 BigReal Calculator::cbrt(const BigReal &a) const {
-    return boost::math::cbrt(a);
+    const BigReal r = boost::math::cbrt(a);
+    const BigReal c = calc_detail::round_bigreal(r);
+    return (c != r && c * c * c == a) ? c : r;
 }
 
 BigReal Calculator::log(const BigReal &a) const {
@@ -198,7 +221,7 @@ BigReal Calculator::log(const BigReal &a, const BigReal &b) const {
     if (b == kDecimalBase)
         return log10(a);
     using boost::multiprecision::log;
-    return log(a) / log(b);
+    return calc_detail::checked_div(log(a), log(b));
 }
 
 BigReal Calculator::ln(const BigReal &a) const {
@@ -210,19 +233,25 @@ BigReal Calculator::ln(const BigReal &a) const {
 BigReal Calculator::root(const BigReal &x, const BigReal &y) const {
     calc_detail::require_nonzero(y);
     calc_detail::require(!(x == 0 && y < 0));
+    constexpr int kIntMin = std::numeric_limits<int>::min();
 
     if (x < 0) {
-        if (const BigReal m = BigReal(1) / y; calc_detail::snapped_whole(m))
+        if (const BigReal m = calc_detail::checked_div(BigReal(1), y);
+            calc_detail::snapped_whole(m))
             return this->pow(x, m);
         calc_detail::require(calc_detail::odd_integer(y));
-        if (const auto n = calc_detail::as_int(calc_detail::snap_integer(y)))
-            return -newton_root(-x, *n);
-        return -this->pow(-x, BigReal(1) / y);
+        if (const auto n = calc_detail::as_int(calc_detail::snap_integer(y)); n && *n != kIntMin) {
+            const BigReal r = positive_int_root(*this, -x, *n > 0 ? *n : -*n);
+            return *n > 0 ? -r : -calc_detail::checked_div(BigReal(1), r);
+        }
+        return -this->pow(-x, calc_detail::checked_div(BigReal(1), y));
     }
 
-    if (const auto n = calc_detail::as_int(calc_detail::snap_integer(y)))
-        return newton_root(x, *n);
-    return this->pow(x, BigReal(1) / y);
+    if (const auto n = calc_detail::as_int(calc_detail::snap_integer(y)); n && *n != kIntMin) {
+        const BigReal r = positive_int_root(*this, x, *n > 0 ? *n : -*n);
+        return *n > 0 ? r : calc_detail::checked_div(BigReal(1), r);
+    }
+    return this->pow(x, calc_detail::checked_div(BigReal(1), y));
 }
 
 // -----------------

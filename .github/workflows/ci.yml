@@ -16,6 +16,8 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.14.5"
+  BOOST_VERSION: "1.90.0"
+  BOOST_PREFIX: "/home/runner/.local/boost-1.90.0"
 
 jobs:
   # First of all: the contributor signed the agreement. cla-rerun.yml restarts the run when they do.
@@ -185,7 +187,29 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libboost-dev
+          sudo apt-get install -y cmake ninja-build g++
+
+      - name: Cache Boost headers
+        id: boost-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BOOST_PREFIX }}
+          key: boost-${{ env.BOOST_VERSION }}-headers-ubuntu-24.04
+
+      - name: Install Boost ${{ env.BOOST_VERSION }}
+        if: steps.boost-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/boostorg/boost/releases/download/boost-${BOOST_VERSION}/boost-${BOOST_VERSION}-cmake.tar.xz" -o /tmp/boost.tar.xz
+          tar -xf /tmp/boost.tar.xz -C /tmp
+          cmake -S "/tmp/boost-${BOOST_VERSION}" -B /tmp/boost-build -G Ninja \
+            -DCMAKE_INSTALL_PREFIX="${BOOST_PREFIX}" \
+            -DBOOST_INCLUDE_LIBRARIES="headers;math;multiprecision;rational" \
+            -DBOOST_INSTALL_LAYOUT=system \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/boost-build -j
+          cmake --install /tmp/boost-build
+          rm -rf /tmp/boost.tar.xz "/tmp/boost-${BOOST_VERSION}" /tmp/boost-build
 
       - name: Build native (Debug) and generate stubs
         run: |
@@ -193,7 +217,7 @@ jobs:
           . .venv/bin/activate
           python -m pip install "pip>=26.2,<26.3"
           pip install -e ".[dev]"
-          make native-build NATIVE_BUILD_TYPE=Debug
+          CMAKE_PREFIX_PATH="${BOOST_PREFIX}" make native-build NATIVE_BUILD_TYPE=Debug
 
       - name: Upload native build artifact
         uses: actions/upload-artifact@v7
@@ -224,12 +248,34 @@ jobs:
       - name: Install clang-tidy deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-tidy cmake ninja-build g++ libboost-dev python3-dev
+          sudo apt-get install -y clang-tidy cmake ninja-build g++ python3-dev
           python -m venv .venv
           . .venv/bin/activate
           python -m pip install "pip>=26.2,<26.3"
           # Same pins as pyproject; run-clang-tidy comes from the apt clang-tidy
           pip install "pybind11>=3.1,<3.2" "clang-tidy>=21.1,<21.2"
+
+      - name: Cache Boost headers
+        id: boost-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BOOST_PREFIX }}
+          key: boost-${{ env.BOOST_VERSION }}-headers-ubuntu-24.04
+
+      - name: Install Boost ${{ env.BOOST_VERSION }}
+        if: steps.boost-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/boostorg/boost/releases/download/boost-${BOOST_VERSION}/boost-${BOOST_VERSION}-cmake.tar.xz" -o /tmp/boost.tar.xz
+          tar -xf /tmp/boost.tar.xz -C /tmp
+          cmake -S "/tmp/boost-${BOOST_VERSION}" -B /tmp/boost-build -G Ninja \
+            -DCMAKE_INSTALL_PREFIX="${BOOST_PREFIX}" \
+            -DBOOST_INCLUDE_LIBRARIES="headers;math;multiprecision;rational" \
+            -DBOOST_INSTALL_LAYOUT=system \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/boost-build -j
+          cmake --install /tmp/boost-build
+          rm -rf /tmp/boost.tar.xz "/tmp/boost-${BOOST_VERSION}" /tmp/boost-build
 
       - name: Download native build artifact (for compile_commands.json)
         uses: actions/download-artifact@v8

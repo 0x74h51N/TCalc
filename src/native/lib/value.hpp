@@ -126,6 +126,65 @@ inline std::string shortest_decimal(double d) {
 }
 } // namespace detail
 
+/// The digits BigReal's arithmetic is right to: Boost's division and product are off by up to
+/// 1e-64 relative, past the 50 it promises (docs/superpowers/findings/combinatorics.md,
+/// 2026-11-28). A digit past these is noise; one before them, like the .5 of 10^{60}+1/2, is not.
+inline constexpr int kBigRealRightDigits = 62;
+
+/// Round v to kBigRealRightDigits decimal digits using radix-10 scalbn (exact shift).
+/// Zero and non-finite values pass through unchanged.
+inline BigReal round_bigreal(const BigReal &v) {
+    using boost::multiprecision::isfinite;
+    using boost::multiprecision::round;
+    using boost::multiprecision::scalbn;
+    if (v == 0 || !isfinite(v)) {
+        return v;
+    }
+    // scalbn multiplies by the radix, 10 here, to a power: exact, where a division would not be.
+    const auto shift = kBigRealRightDigits - 1 - v.backend().order();
+    return scalbn(round(scalbn(v, shift)), -shift);
+}
+
+/// v snapped to the integer it equals at the digits BigReal's arithmetic is right to: a value
+/// that is exactly N can sit just under N in the noise, and the integer extractions read it.
+/// Never snaps to zero: that would turn ceil of a tiny positive value into 0.
+inline BigReal snap_integer(const BigReal &v) {
+    using boost::multiprecision::abs;
+    using boost::multiprecision::isfinite;
+    using boost::multiprecision::round;
+    using boost::multiprecision::scalbn;
+    if (!isfinite(v)) {
+        return v;
+    }
+    static const BigReal resolution = scalbn(BigReal(1), -kBigRealRightDigits);
+    BigReal n = round(v);
+    if (n == v || n == 0) {
+        return v;
+    }
+    if (abs(n - v) < abs(n) * resolution) {
+        return n;
+    }
+    return v;
+}
+
+/// a / b, the short quotient when Boost's own product gives a back, or the snapped integer when
+/// a cut repeating operand left guard noise without satisfying q * b == a (#288, #303).
+inline BigReal checked_div(const BigReal &a, const BigReal &b) {
+    BigReal q = a / b;
+    if (q == 0 || !boost::multiprecision::isfinite(q)) {
+        return q;
+    }
+    BigReal c = round_bigreal(q);
+    if (c != q && c * b == a) {
+        return c;
+    }
+    BigReal s = snap_integer(q);
+    if (s != q && (q * b != a || b != round_bigreal(b))) {
+        return s;
+    }
+    return q;
+}
+
 /// Widen to BigReal. int64 converts exactly through boost's integral ctor; routing it
 /// through double would corrupt anything past 2^53. A Rational is divided in BigReal for
 /// the same reason: through double a degree of 1/3 kept 16 digits. The complex arms have no
@@ -134,7 +193,10 @@ inline BigReal to_big(const BigReal &b) {
     return b;
 }
 inline BigReal to_big(const Rational &r) {
-    return BigReal(r.numerator()) / BigReal(r.denominator());
+    if (r.denominator() == 1) {
+        return BigReal(r.numerator());
+    }
+    return checked_div(BigReal(r.numerator()), BigReal(r.denominator()));
 }
 inline BigReal to_big(std::int64_t i) {
     return BigReal(i);
@@ -208,6 +270,24 @@ inline int significant_digits(const std::string &text) {
     return static_cast<int>(
         std::ranges::count_if(kept, [](char c) { return c >= '0' && c <= '9'; }));
 }
+// Shared decimal formatter for BigReal (cpp_dec_float) and BigComplexComponent (cpp_bin_float).
+// Normalizes signed zero (-0 on cpp_bin_float) to "0" and leaves non-finite text untouched.
+template <class Float> inline std::string format_float(const Float &v, int digits) {
+    using boost::multiprecision::abs;
+    using boost::multiprecision::isfinite;
+    if (v == 0) {
+        return "0";
+    }
+    std::string text = v.str(digits);
+    if (!isfinite(v)) {
+        return text;
+    }
+    // The rounded text decides: 9999999999.999999999999 writes as 10000000000 at 20 digits.
+    if (abs(Float(text)) < kScientificFrom) {
+        return text;
+    }
+    return v.str(significant_digits(text));
+}
 } // namespace detail
 
 /// Write an exact value as decimal text: `digits` significant digits, rounded from the
@@ -215,12 +295,7 @@ inline int significant_digits(const std::string &text) {
 /// passes the digits, so a value past kScientificFrom is written with only its significant
 /// digits and its trailing zeros become the exponent (10000000000 is 1e+10).
 inline std::string decimal_text(const BigReal &b, int digits) {
-    std::string text = b.str(digits);
-    // The rounded text decides: 9999999999.999999999999 writes as 10000000000 at 20 digits.
-    if (abs(BigReal(text)) < detail::kScientificFrom) {
-        return text;
-    }
-    return b.str(detail::significant_digits(text));
+    return detail::format_float(b, digits);
 }
 inline std::string decimal_text(std::int64_t i, int digits) {
     return decimal_text(to_big(i), digits);
@@ -230,13 +305,15 @@ inline std::string decimal_text(const Rational &r, int digits) {
 }
 /// A part that is zero is not written; both zero is "0". An imaginary part written as 1 is
 /// written i, as a Complex writes it; the rounded text decides, as for a BigReal.
+/// Formats cpp_bin_float_50 components directly so exact binary values never pick up
+/// cpp_bin_float -> cpp_dec_float guard-digit noise (#303).
 inline std::string decimal_text(const BigComplex &c, int digits) {
-    const BigReal re(c.real());
-    const BigReal im(c.imag());
+    const auto &re = c.real();
+    const auto &im = c.imag();
     if (im == 0) {
-        return decimal_text(re, digits);
+        return detail::format_float(re, digits);
     }
-    std::string imag = decimal_text(im, digits);
+    std::string imag = detail::format_float(im, digits);
     if (imag == "1" || imag == "-1") {
         imag.pop_back();
     }
@@ -244,7 +321,7 @@ inline std::string decimal_text(const BigComplex &c, int digits) {
     if (re == 0) {
         return imag;
     }
-    return decimal_text(re, digits) + (im > 0 ? "+" : "") + imag;
+    return detail::format_float(re, digits) + (imag.front() != '-' ? "+" : "") + imag;
 }
 
 /// Wrap a kernel's result into a Value. The reducers return CollectionItem, which is a

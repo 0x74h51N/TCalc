@@ -99,9 +99,20 @@ BigReal Calculator::intdiv(const BigReal &a, const BigReal &b) const {
 
 BigReal Calculator::pow(const BigReal &a, const BigReal &b) const {
     calc_detail::require(b >= 0 || a != 0);
+    using boost::multiprecision::isfinite;
     using boost::multiprecision::pow;
     // An exact quotient sits under its integer in the guard digits, where Boost reads it.
-    return pow(a, calc_detail::snap_integer(b));
+    const BigReal exp = calc_detail::snap_integer(b);
+    if (exp < 0 && isfinite(exp) && calc_detail::whole(exp)) {
+        if (exp == -1) {
+            return calc_detail::checked_div(BigReal(1), a);
+        }
+        const BigReal denom = pow(a, -exp);
+        if (denom != 0 && isfinite(denom)) {
+            return calc_detail::checked_div(BigReal(1), denom);
+        }
+    }
+    return pow(a, exp);
 }
 
 BigReal Calculator::mod(const BigReal &a, const BigReal &b) const {

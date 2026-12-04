@@ -1,9 +1,11 @@
 #include "calc/pub/calculator.hpp"
 #include "internal/test_helpers.hpp"
+#include "value.hpp"
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 
 void unit_arithmetic(TestContext &ctx) {
     Calculator c;
@@ -171,6 +173,22 @@ void unit_arithmetic(TestContext &ctx) {
          .x = BigReal("0"),
          .y = BigReal("12157665459056928801"),
          .expected = BigReal("0")},
+        {.id = "exact 1 over 2^63 (#303)",
+         .x = BigReal("1"),
+         .y = BigReal("9223372036854775808"),
+         .expected = BigReal("1.08420217248550443400745280086994171142578125e-19")},
+        {.id = "exact 1 over 2^40 (#303)",
+         .x = BigReal("1"),
+         .y = BigReal("1099511627776"),
+         .expected = BigReal("9.094947017729282379150390625e-13")},
+        {.id = "exact 1+1e-63 over 1 stays un-snapped (#303)",
+         .x = BigReal("1.000000000000000000000000000000000000000000000000000000000000001"),
+         .y = BigReal("1"),
+         .expected = BigReal("1.000000000000000000000000000000000000000000000000000000000000001")},
+        {.id = "exact 2*10^62+1 over 2 stays un-snapped (#303)",
+         .x = BigReal("200000000000000000000000000000000000000000000000000000000000001"),
+         .y = BigReal("2"),
+         .expected = BigReal("100000000000000000000000000000000000000000000000000000000000000.5")},
         // Not text: the row says an inexact quotient is Boost's own, unchanged.
         {.id = "inexact stays Boost's",
          .x = BigReal("1"),
@@ -182,6 +200,33 @@ void unit_arithmetic(TestContext &ctx) {
             EXPECT_EQ(ctx, c.div(tc.x, tc.y), tc.expected);
         });
     }
+
+    // Exact double-reciprocals and negative integer BigReal powers under Boost 1.85+ (#303).
+    TEST_CASE(ctx, "bigreal :: div double reciprocal of 6e18 (#303)", {
+        const BigReal inv = c.div(BigReal(1), BigReal("6000000000000000000"));
+        EXPECT_EQ(ctx, c.div(BigReal(1), inv), BigReal("6000000000000000000"));
+    });
+    TEST_CASE(ctx, "bigreal :: pow negative integer exponents exact (#303)", {
+        const BigReal p1 = c.pow(BigReal("-9223372036854775808"), BigReal(-1));
+        EXPECT_EQ(ctx, p1, BigReal("-1.08420217248550443400745280086994171142578125e-19"));
+        const BigReal five20 = c.pow(BigReal(5), BigReal(20));
+        const BigReal five40 = c.pow(BigReal(5), BigReal(40));
+        EXPECT_EQ(ctx, c.pow(five20, BigReal(-2)) - c.div(BigReal(1), five40), BigReal(0));
+        EXPECT_EQ(ctx, c.pow(BigReal(-2), BigReal(-2)), BigReal("0.25"));
+        EXPECT_EQ(ctx, c.pow(BigReal(-2), BigReal(-3)), BigReal("-0.125"));
+        EXPECT_EQ(ctx, c.pow(BigReal(2), BigReal("-1e20")), BigReal(0));
+        EXPECT_EQ(ctx, c.pow(BigReal(2), -std::numeric_limits<BigReal>::infinity()), BigReal(0));
+    });
+    TEST_CASE(ctx, "bigcomplex :: decimal_text negative zero normalizes to 0 (#303)", {
+        const BigComplex neg_zero = BigComplex("-1e400", "0") * BigComplex(0);
+        EXPECT_EQ(ctx, tcalc::decimal_text(neg_zero, 0), std::string("0"));
+        EXPECT_EQ(ctx, tcalc::decimal_text(neg_zero, 20), std::string("0"));
+    });
+    TEST_CASE(ctx, "bigcomplex :: decimal_text NaN imaginary keeps plus sign (#303)", {
+        const BigComplex re_nan_im(
+            BigComplex::value_type(1), std::numeric_limits<BigComplex::value_type>::quiet_NaN());
+        EXPECT_EQ(ctx, tcalc::decimal_text(re_nan_im, 20), std::string("1+nani"));
+    });
 
     // BigComplex arithmetic
     const BigComplex bc_a("1.5", "-2.5");

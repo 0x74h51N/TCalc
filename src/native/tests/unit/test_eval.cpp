@@ -772,12 +772,12 @@ void unit_eval(TestContext &ctx) {
              {OpId::IntDiv,
               {Value{Rational(std::numeric_limits<std::int64_t>::min())}, Value{Rational(-1)}}},
          .expected = Value{BigReal("9223372036854775808")}},
-        // The reciprocal of int64 min does not fit int64 (#249): the retry gives the correctly
-        // rounded value of its arm. A root near 1 is 1 in double; the digits past it are #231.
-        // TODO(#303): red on Boost 1.85+, whose division leaves noise in the guard digits.
-        // {.id = "pow(int64 min, -1) is exact in BigReal",
-        //  .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
-        //  .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
+        // The reciprocal of int64 min does not fit int64 (#249): the retry gives the exact
+        // decimal value in BigReal (#303). A root near 1 is 1 in double; the digits past it are
+        // #231.
+        {.id = "pow(int64 min, -1) is exact in BigReal",
+         .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
+         .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
         // The root of int64 min fits before its reciprocal is taken.
         // TODO(BigReal root): root(BigReal, BigReal) is pow(x, 1/y) with 1/3 rounded, so this
         // is 2.9e-63 off (2026-11-19); the row comes back once that arm roots an integer degree.
