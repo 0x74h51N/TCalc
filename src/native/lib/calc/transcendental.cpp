@@ -88,12 +88,15 @@ BigReal newton_root(const BigReal &x, int n) {
     using boost::multiprecision::pow;
     const auto f = [&](const BigReal &z) {
         const BigReal p = pow(z, n);
-        return std::pair<BigReal, BigReal>(p - x, BigReal(n) * p / z);
+        return std::pair<BigReal, BigReal>(p - x, BigReal(n) * (p / z));
     };
     const BigReal guess = pow(x, calc_detail::checked_div(BigReal(1), BigReal(n)));
     std::uintmax_t iter = kRootNewtonMaxIter;
     const BigReal z = boost::math::tools::newton_raphson_iterate(
         f, guess, BigReal(0), BigReal(guess * 2), kRootNewtonBits, iter);
+    if (!boost::multiprecision::isfinite(z)) {
+        return guess;
+    }
     const BigReal rounded = calc_detail::round_bigreal(z);
     return (rounded != z && pow(rounded, n) == x) ? rounded : z;
 }

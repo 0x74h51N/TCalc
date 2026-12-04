@@ -25,7 +25,7 @@ The five highest-risk invariants to verify during review and implementation:
 - **Modify:** `src/native/lib/calc/arithmetic.cpp`: Update `Calculator::pow(const BigReal &, const BigReal &)` so negative integer exponents compute `checked_div(BigReal(1), a)` (for `-1`) or `checked_div(BigReal(1), pow(a, -snapped))` (when finite and nonzero, falling back to `pow(a, snapped)` on extreme overflow/underflow).
 - **Modify:** `src/native/lib/calc/transcendental.cpp`: Verify `Calculator::sqrt(const BigReal &)` (`c * c == a`) and `Calculator::cbrt(const BigReal &)` (`c * c * c == a`) via `round_bigreal`; update `newton_root` to verify via `round_bigreal(z)` (no string allocation) and require positive `n`; update `Calculator::root(const BigReal &, const BigReal &)` to route `n == 1`, `n == 2`, `n == 3`, negative integer `n` (`checked_div(1, positive_root)`), and raw `BigReal(1) / y` through `checked_div`.
 - **Modify:** `src/native/lib/calc/statistic.cpp`: Route all 4 `BigReal` divisions (`mean_pair`, `mean_scalar`, `variance_scalar` mean and final division) through `calc_detail::checked_div`.
-- **Modify:** `src/native/lib/eval/closed_forms.cpp`: Route `big_pow` negative reciprocal (`line 835`) and `BigReal` `geometric_closed` division (`line 845`) through `tcalc::checked_div`.
+- **Modify:** `src/native/lib/eval/closed_forms.cpp`: Add `cpp_rat_to_big` using `tcalc::checked_div`, and route `big_pow` negative reciprocal (`line 835`) and `BigReal` `geometric_closed` division (`line 845`) through `tcalc::checked_div`.
 - **Modify:** `src/native/tests/unit/test_eval.cpp`, `src/native/tests/unit/test_arithmetic.cpp`, `src/native/tests/unit/test_transcendental.cpp`, `src/native/tests/unit/test_statistic.cpp`: Re-enable `pow(int64 min, -1)` in `test_eval.cpp` (remove `TODO(#303)`) and add native unit tests for `checked_div`, `to_big(Rational)`, negative BigReal `pow`, `sqrt`/`cbrt`/`root`, `mean`/`median`/`var`, and `decimal_text(BigComplex)`.
 - **Modify:** `tests/py/e2e/test_eval_e2e.py`: Remove all 3 `xfail(#303)` markers (`lines 1224, 1244, 1250`) and add e2e regression rows covering Tier 1 and Tier 2 `#303` cases (using flat-op syntax, never LaTeX except `a^{b}`).
 - **Modify:** `docs/superpowers/findings/boost-190-guard-limb.md`: Record the final verified fix and Boost 1.83 vs Boost 1.90 differential test results using `scripts/probe eval ... --vs`.
@@ -48,12 +48,15 @@ In `src/native/lib/value.hpp` (in `namespace tcalc`, right before `to_big`):
   ```cpp
   inline BigReal checked_div(const BigReal &a, const BigReal &b) {
       BigReal q = a / b;
+      if (q == 0 || !boost::multiprecision::isfinite(q)) {
+          return q;
+      }
       BigReal c = round_bigreal(q);
       if (c != q && c * b == a) {
           return c;
       }
       BigReal s = snap_integer(q);
-      if (s != q && q * b != a) {
+      if (s != q && (q * b != a || b != round_bigreal(b))) {
           return s;
       }
       return q;

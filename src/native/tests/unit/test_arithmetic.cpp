@@ -212,12 +212,20 @@ void unit_arithmetic(TestContext &ctx) {
         const BigReal five20 = c.pow(BigReal(5), BigReal(20));
         const BigReal five40 = c.pow(BigReal(5), BigReal(40));
         EXPECT_EQ(ctx, c.pow(five20, BigReal(-2)) - c.div(BigReal(1), five40), BigReal(0));
+        EXPECT_EQ(ctx, c.pow(BigReal(-2), BigReal(-2)), BigReal("0.25"));
+        EXPECT_EQ(ctx, c.pow(BigReal(-2), BigReal(-3)), BigReal("-0.125"));
+        EXPECT_EQ(ctx, c.pow(BigReal(2), BigReal("-1e20")), BigReal(0));
         EXPECT_EQ(ctx, c.pow(BigReal(2), -std::numeric_limits<BigReal>::infinity()), BigReal(0));
     });
     TEST_CASE(ctx, "bigcomplex :: decimal_text negative zero normalizes to 0 (#303)", {
         const BigComplex neg_zero = BigComplex("-1e400", "0") * BigComplex(0);
         EXPECT_EQ(ctx, tcalc::decimal_text(neg_zero, 0), std::string("0"));
         EXPECT_EQ(ctx, tcalc::decimal_text(neg_zero, 20), std::string("0"));
+    });
+    TEST_CASE(ctx, "bigcomplex :: decimal_text NaN imaginary keeps plus sign (#303)", {
+        const BigComplex re_nan_im(
+            BigComplex::value_type(1), std::numeric_limits<BigComplex::value_type>::quiet_NaN());
+        EXPECT_EQ(ctx, tcalc::decimal_text(re_nan_im, 20), std::string("1+nani"));
     });
 
     // BigComplex arithmetic

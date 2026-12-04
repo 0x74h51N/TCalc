@@ -273,7 +273,7 @@ template <typename T, bool Sample>
 CollectionItem Calculator::stddev_scalar(std::span<const CollectionItem> items) const {
     const CollectionItem v = variance_scalar<T, Sample>(items);
     if constexpr (std::is_same_v<T, BigReal>) {
-        return CollectionItem{sqrt(std::get<BigReal>(v))};
+        return CollectionItem{this->sqrt(std::get<BigReal>(v))};
     } else {
         return CollectionItem{std::sqrt(std::get<double>(v))};
     }

@@ -1071,4 +1071,25 @@ void unit_transcendental(TestContext &ctx) {
         EXPECT_EQ(ctx, c.root(BigReal(0), BigReal(4)), BigReal(0));
         EXPECT_EQ(ctx, c.log(BigReal("18446744073709551616"), BigReal(2)), BigReal(64));
     });
+    TEST_CASE(ctx, "bigreal :: root edge cases and max newton bound (#303)", {
+        const BigReal r_int_min = c.root(BigReal(2), BigReal(std::numeric_limits<int>::min()));
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::abs(r_int_min - BigReal("0.9999999996772282")) <
+                BigReal("1e-15"));
+        EXPECT_EQ(ctx, c.root(BigReal(-2), c.div(BigReal(1), BigReal(3))), BigReal(-8));
+        EXPECT_EQ(ctx, c.root(BigReal(-2), c.div(BigReal(-1), BigReal(3))), BigReal("-0.125"));
+        const BigReal big_inf = std::numeric_limits<BigReal>::infinity();
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::isinf(c.root(big_inf, BigReal(3))) &&
+                c.root(big_inf, BigReal(3)) > 0);
+        EXPECT_TRUE(
+            ctx,
+            boost::multiprecision::isinf(c.root(-big_inf, BigReal(3))) &&
+                c.root(-big_inf, BigReal(3)) < 0);
+        EXPECT_EQ(ctx, c.root(big_inf, BigReal(-3)), BigReal(0));
+        const BigReal r_max = c.root(std::numeric_limits<BigReal>::max(), BigReal(4));
+        EXPECT_TRUE(ctx, boost::multiprecision::isfinite(r_max) && r_max > BigReal(0));
+    });
 }

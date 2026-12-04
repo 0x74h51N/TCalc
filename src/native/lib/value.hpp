@@ -171,6 +171,9 @@ inline BigReal snap_integer(const BigReal &v) {
 /// a cut repeating operand left guard noise without satisfying q * b == a (#288, #303).
 inline BigReal checked_div(const BigReal &a, const BigReal &b) {
     BigReal q = a / b;
+    if (q == 0 || !boost::multiprecision::isfinite(q)) {
+        return q;
+    }
     BigReal c = round_bigreal(q);
     if (c != q && c * b == a) {
         return c;
@@ -280,10 +283,10 @@ template <class Float> inline std::string format_float(const Float &v, int digit
         return text;
     }
     // The rounded text decides: 9999999999.999999999999 writes as 10000000000 at 20 digits.
-    if (abs(Float(text)) < detail::kScientificFrom) {
+    if (abs(Float(text)) < kScientificFrom) {
         return text;
     }
-    return v.str(detail::significant_digits(text));
+    return v.str(significant_digits(text));
 }
 } // namespace detail
 
@@ -318,7 +321,7 @@ inline std::string decimal_text(const BigComplex &c, int digits) {
     if (re == 0) {
         return imag;
     }
-    return detail::format_float(re, digits) + (im > 0 ? "+" : "") + imag;
+    return detail::format_float(re, digits) + (imag.front() != '-' ? "+" : "") + imag;
 }
 
 /// Wrap a kernel's result into a Value. The reducers return CollectionItem, which is a
