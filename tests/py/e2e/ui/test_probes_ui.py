@@ -12,19 +12,22 @@ import calc_native
 import pytest
 from probes.__main__ import main
 from probes.eval_cmd import eval_rows
-from probes.rows import PLAIN_COLUMN, Layer, Row, parse_rows
+from probes.rows import Column, Layer, Row, ValueType, parse_rows
 from PySide6.QtGui import QImage
 
 from tcalc.ui.widgets.calc.display.expression.expression import Expression
+
+SHOT_WIDTH = 800
+SHOT_HEIGHT = 600
 
 
 def test_eval_rows(expression_widget: Expression) -> None:
     rows = {
         row.layer: row for row in eval_rows(expression_widget, "1/3", calc_native.AngleUnit.RAD)
     }
-    assert (rows[Layer.EVAL].type, rows[Layer.EVAL].value) == ("Rational", "1/3")
+    assert (rows[Layer.EVAL].type, rows[Layer.EVAL].value) == (ValueType.RATIONAL, "1/3")
     # = writes the decimal, which a typed decimal reads back as BigReal
-    assert rows[Layer.ROUND_TRIP].value.startswith("BigReal")
+    assert rows[Layer.ROUND_TRIP].value.startswith(ValueType.BIG_REAL)
 
 
 def test_eval_rows_error(expression_widget: Expression) -> None:
@@ -48,7 +51,7 @@ def test_editor_steps(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Non
     )
     assert [row.input for row in rows] == ["\\frac{1}{2}", "left", "text:7"]
     assert all(row.value.count("|") == 1 for row in rows)
-    assert dict(rows[-1].extra)[PLAIN_COLUMN] == "\\frac{1}{72}"
+    assert rows[-1].extra_value(Column.PLAIN) == "\\frac{1}{72}"
     assert QImage(str(picture)).width() > 0
 
 
@@ -69,9 +72,12 @@ def test_paint_boxes(capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.usefixtures("isolated_app")
 def test_shot_window(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     picture = tmp_path / "w.png"
-    rows = _table(capsys, ["shot", "1/3", "--size", "800x600", "--png", str(picture)])
+    rows = _table(
+        capsys,
+        ["shot", "1/3", "--size", f"{SHOT_WIDTH}x{SHOT_HEIGHT}", "--png", str(picture)],
+    )
     assert [(row.layer, row.value) for row in rows] == [
         (Layer.EDITOR, "1 ÷ 3"),
         (Layer.DISPLAY, "0.33333333333333333333"),
     ]
-    assert QImage(str(picture)).size().toTuple() == (800, 600)
+    assert QImage(str(picture)).size().toTuple() == (SHOT_WIDTH, SHOT_HEIGHT)

@@ -135,14 +135,14 @@ SESSION_URL = "conversation" + "://5b42cabd-a5c9-4d41-8321-2bf5f03bade6"
         ),
         param(
             BashCase(
-                r"scripts/probe eval '\root{e}{3}' --ref",
+                r"scripts/probe eval '\root{e}{3}'",
                 "force_ask",
                 "warn-latex-in-op-probe",
             ),
             id="warn-latex-in-op-probe",
         ),
         param(
-            BashCase(r"scripts/probe eval '(e)⌄(3)' --ref", "allow", None),
+            BashCase(r"scripts/probe eval '(e)⌄(3)'", "allow", None),
             id="allow-flat-op-in-probe",
         ),
         param(
