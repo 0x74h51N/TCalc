@@ -11,7 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
-find_package(Boost 1.83 REQUIRED CONFIG)
+find_package(Boost 1.90 REQUIRED CONFIG)
 
 # Prefer the pybind11 that is installed into the active Python environment (venv).
 execute_process(
