@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import calc_native
 import pytest
+import seed_history
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
@@ -24,7 +25,7 @@ from tcalc.ui.config import CONFIG
 from tcalc.ui.styles import apply_theme
 from tcalc.ui.widgets.common.button import OptionGroup
 from tcalc.ui.widgets.history.history import History, HistoryItem
-from tcalc.ui.widgets.history.storage import HistoryEntry
+from tcalc.ui.widgets.history.storage import HistoryEntry, _history_path, load_history
 from tcalc.ui.widgets.history.utils import wrap_expression
 from tests.py.helpers import opaque_color
 
@@ -753,3 +754,44 @@ class TestEdgeCases:
 
         sb = history.list.verticalScrollBar()
         assert sb.value() == sb.maximum()
+
+
+# smaller than the e2e seed, so its history loads in more than one page
+SEED_PAGE_SIZE = 3
+
+
+def _opened(qtbot) -> History:
+    widget = History()
+    qtbot.waitUntil(lambda: not widget._pending_entries)
+    return widget
+
+
+def _flat(entry: HistoryEntry) -> str:
+    return calc_native.tokens_to_flat_text(entry.tokenized.tokens)
+
+
+@pytest.mark.usefixtures("isolated_app")
+def test_seeded_history_loads_page_by_page(qtbot, monkeypatch):
+    monkeypatch.setattr("seed_history.E2E_DAT_PATH", _history_path())
+    monkeypatch.setattr("tcalc.ui.widgets.history.history._HISTORY_PAGE_SIZE", SEED_PAGE_SIZE)
+    seed_history.main(["--e2e"])
+
+    saved = load_history()
+    widget = _opened(qtbot)
+
+    assert len(saved) > SEED_PAGE_SIZE
+    assert [_flat(e) for e in saved] == [e.flat_text for e in saved]
+    assert [e.expression for e in widget._history_items] == [e.expression for e in saved]
+
+
+@pytest.mark.usefixtures("isolated_app")
+def test_saved_history_loads_into_a_new_widget(qapp, qtbot):
+    widget = _opened(qtbot)
+    for expr, result in (("1+2", "3"), ("\\frac{1}{2}", "0.5"), ("[1,2]", "[1, 2]")):
+        _add(widget, expr, result, qapp)
+
+    reopened = _opened(qtbot)
+
+    assert [(e.expression, e.result, e.flat_text, _flat(e)) for e in reopened._history_items] == [
+        (e.expression, e.result, e.flat_text, e.flat_text) for e in widget._history_items
+    ]
