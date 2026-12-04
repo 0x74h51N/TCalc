@@ -17,6 +17,7 @@
 - Take the smallest, least risky git action. "Amend" means `git commit --amend` or a simple fold, not rebuilding commits. No `reset --hard`, `reset --mixed`, `rebase` or `push --force` unless the human agent asks for it. If a fix belongs to two commits, leave it as its own commit and say so.
 - CI runs the tidy diff once, at the tip of the branch, so intermediate commits do not need to pass tidy and splitting a tidy fix across commits is useless.
 - Stage files by name. Never `git add -A`, `git add .` or `git commit -a`.
+- No binary data file goes into the repo: no `.dat`, `.bin`, pickle, saved app data or build output. A file a test needs is written by a script when the test runs (`scripts/seed_history.py`), into a folder `.gitignore` lists. The fonts a theme ships are part of the app, not data.
 - An uncommitted or unknown change you did not make is never undone, by git (`git checkout --`, `git restore`, `git stash`) or by hand. Tell the human agent that you did not make it and that it is waiting to be committed, and leave it as it is. Do not use git to get a baseline; copy the file to a scratch directory and back, or use a detached checkout of `origin/master`.
 - Run `git update-index --refresh` before trusting `git status` in a tree the human agent is also editing.
 - The pre-commit hook stashes unstaged changes while it runs and puts them back afterwards. During a commit, unstaged files briefly look reverted; that is not lost work. A hook killed halfway leaves them in `~/.cache/pre-commit/patch*`: put the newest one back with `git apply`.
