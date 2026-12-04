@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "calc/internal/helpers.hpp"
 #include "calc/pub/errors.hpp"
 #include "collection/collection.hpp"
 
@@ -83,6 +84,8 @@ template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     if constexpr (std::is_same_v<T, std::int64_t>) {
         const __int128 sum = static_cast<__int128>(a) + static_cast<__int128>(b);
         return static_cast<double>(sum) / kPairMeanDivisor;
+    } else if constexpr (std::is_same_v<T, BigReal>) {
+        return calc_detail::checked_div(a + b, BigReal(kPairMeanDivisor));
     } else {
         return (a + b) / T(kPairMeanDivisor);
     }
@@ -156,6 +159,11 @@ CollectionItem Calculator::mean_scalar(std::span<const CollectionItem> items) co
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
         const T sum = neumaier_sum<T>(items);
         return sum / T(static_cast<double>(n));
+    } else if constexpr (std::is_same_v<T, BigReal>) {
+        BigReal acc = std::get<BigReal>(items[0]);
+        for (std::size_t i = 1; i < n; ++i)
+            acc += std::get<BigReal>(items[i]);
+        return calc_detail::checked_div(acc, BigReal(static_cast<long long>(n)));
     } else {
         T acc = std::get<T>(items[0]);
         for (std::size_t i = 1; i < n; ++i)
@@ -238,13 +246,13 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
         BigReal sum = 0;
         for (const auto &it : items)
             sum += std::get<BigReal>(it);
-        const BigReal m = sum / BigReal(static_cast<long long>(n));
+        const BigReal m = calc_detail::checked_div(sum, BigReal(static_cast<long long>(n)));
         BigReal ss = 0;
         for (const auto &it : items) {
             const BigReal d = std::get<BigReal>(it) - m;
             ss += d * d;
         }
-        return ss / BigReal(static_cast<long long>(Sample ? n - 1 : n));
+        return calc_detail::checked_div(ss, BigReal(static_cast<long long>(Sample ? n - 1 : n)));
     } else {
         const std::size_t n = items.size();
         if (Sample && n < kMinSampleSize)

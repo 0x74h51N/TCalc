@@ -832,7 +832,16 @@ BigReal big_pow(BigReal base, std::int64_t e) {
         base *= base;
         q >>= 1;
     }
-    return neg ? BigReal(1) / acc : acc;
+    return neg ? tcalc::checked_div(BigReal(1), acc) : acc;
+}
+
+// Convert an exact CppRat to BigReal through checked_div so dyadic/decimal ratios stay exact.
+BigReal cpp_rat_to_big(const CppRat &r) {
+    const auto &den = boost::multiprecision::denominator(r);
+    if (den == 1) {
+        return BigReal(boost::multiprecision::numerator(r));
+    }
+    return tcalc::checked_div(BigReal(boost::multiprecision::numerator(r)), BigReal(den));
 }
 
 // Below this many bits the result plausibly fits int64, so the sum is computed exactly; past
@@ -842,6 +851,9 @@ constexpr std::uint64_t kExactPowerBits = 62;
 // sum_{n=a}^{b} c*r^n given the end powers r_a = r^a, r_b = r^b. Used by the real geometric sum
 // (CppRat/BigReal). Using r*r_b (= r^(b+1)) avoids a b+1 overflow.
 template <class T> T geometric_closed(const T &c, const T &r, const T &r_a, const T &r_b) {
+    if constexpr (std::is_same_v<T, BigReal>) {
+        return tcalc::checked_div(c * (r * r_b - r_a), r - BigReal(1));
+    }
     return c * (r * r_b - r_a) / (r - T(1));
 }
 
@@ -858,8 +870,8 @@ Value geometric_sum_exact(const CppRat &c, const CppRat &r, std::int64_t a, std:
     if (exact) {
         return value_from_big_rational(geometric_closed(c, r, rat_pow(r, a), rat_pow(r, b)));
     }
-    const BigReal br = r.convert_to<BigReal>();
-    return Value{geometric_closed(c.convert_to<BigReal>(), br, big_pow(br, a), big_pow(br, b))};
+    const BigReal br = cpp_rat_to_big(r);
+    return Value{geometric_closed(cpp_rat_to_big(c), br, big_pow(br, a), big_pow(br, b))};
 }
 
 // sum_{n=a}^{b} c*r^n with an irrational ratio: the closed form divides by r-1, which is a sum
