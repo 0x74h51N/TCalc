@@ -32,11 +32,12 @@ def _is_entry(line: str) -> bool:
 
 
 def _definition(line: str) -> tuple[str, str]:
-    name, equals, expr = line.partition("=")
+    name, equals, raw_expr = line.partition("=")
     name = name.strip()
-    if not equals or not _is_name(name):
+    expr = raw_expr.strip()
+    if not equals or not _is_name(name) or not expr:
         raise ProbeError(f"line {line!r}: expected NAME=EXPR")
-    return name, expr.strip()
+    return name, expr
 
 
 def parse_defs(lines: Iterable[str]) -> dict[str, str]:

@@ -2,7 +2,13 @@
 # TCalc - Copyright (C) 2025 Tahsin Önemli
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""probe layers: one case on each layer, in the order docs/rules/ai/tests.md asks for."""
+"""probe layers: one case on each layer, in the order docs/rules/ai/tests.md asks for.
+
+Examples:
+  scripts/probe layers "2π" "(8)⌄(3)" --unit rad
+  scripts/probe layers "(\\frac{1}{2},3)" --only split
+  scripts/probe layers "(8)⌄(3)" --vs /path/to/other/src --only binding
+"""
 
 from __future__ import annotations
 
@@ -10,19 +16,17 @@ from collections.abc import Callable, Sequence
 
 import calc_native
 
-from probes.grade import finish
-from probes.options import Input, Options, read_inputs
+from probes.options import Options, read_inputs
 from probes.rows import (
+    CommandName,
     Layer,
-    ProbeError,
     Row,
     error_row,
-    format_rows,
     operand_input,
-    probe_error_row,
     text_row,
     value_row,
 )
+from probes.vs import attach_value_beside, emit_or_vs, validate_vs
 from tcalc.core.ops import OP_BY_ID
 from tcalc.core.utils import CalcValue
 from tcalc.ui.controller.utils import format_result
@@ -56,13 +60,10 @@ def _flat(tokens: Sequence[Token]) -> str:
     return " ".join(calc_native.token_text(t) for t in tokens)
 
 
-def _split_text(branch: calc_native.TokensBranch) -> str:
-    split = calc_native.structural_split(branch)
+def _split_text(split: calc_native.LatexSplit | calc_native.ParenSplit) -> str:
     if isinstance(split, calc_native.LatexSplit):
         return f"{split.kind.name}  left {_flat(split.left)}  right {_flat(split.right)}"
-    if isinstance(split, calc_native.ParenSplit):
-        return f"paren of {len(split.elements)} elements"
-    return "none"
+    return f"paren of {len(split.elements)} elements"
 
 
 def _evaluate(branch: calc_native.TokensBranch, unit: calc_native.AngleUnit) -> CalcValue:
@@ -71,9 +72,7 @@ def _evaluate(branch: calc_native.TokensBranch, unit: calc_native.AngleUnit) -> 
     return calc_native.evaluate(branch, calc_native.Calculator(), unit)
 
 
-def _op_alone_rows(
-    text: str, branch: calc_native.TokensBranch, unit: calc_native.AngleUnit
-) -> list[Row]:
+def _op_alone_rows(branch: calc_native.TokensBranch, unit: calc_native.AngleUnit) -> list[Row]:
     """The op the row applies last, alone through apply, on the operands the evaluator hands it."""
     try:
         calc_native.clear_vars()
@@ -103,10 +102,11 @@ def layer_rows(text: str, unit: calc_native.AngleUnit) -> list[Row]:
         text_row(text, Layer.FLAT, calc_native.tokens_to_flat_text(tokens)),
         text_row(text, Layer.RPN, _flat(calc_native.shunting_yard(tokens))),
     ]
-    if any(t.kind == TokenKind.Latex for t in tokens):
+    split = calc_native.structural_split(branch)
+    if split is not None:
         rows += [
             text_row(text, Layer.NODES, str(calc_native.build_math_nodes(branch))),
-            text_row(text, Layer.SPLIT, _split_text(branch)),
+            text_row(text, Layer.SPLIT, _split_text(split)),
         ]
     try:
         value = _evaluate(branch, unit)
@@ -118,19 +118,15 @@ def layer_rows(text: str, unit: calc_native.AngleUnit) -> list[Row]:
             text_row(text, Layer.WRITTEN, format_result(value)),
         ]
     # the op alone is worth most when the binding fails, so it is shown either way
-    return [*rows, *binding, *_op_alone_rows(text, branch, unit)]
-
-
-def _input_rows(one: Input, options: Options) -> list[Row]:
-    try:
-        return finish(
-            layer_rows(one.text, options.unit), one.beside, options.ref, options.ref_digits
-        )
-    except ProbeError as error:
-        return [probe_error_row(one.text, error)]
+    return [*rows, *binding, *_op_alone_rows(branch, unit)]
 
 
 def run(options: Options) -> int:
-    rows = [row for one in read_inputs(options) for row in _input_rows(one, options)]
-    print(format_rows(rows), end="")
-    return 0
+    inputs = read_inputs(options)
+    vs_dir = validate_vs(options.vs) if options.vs is not None else None
+    rows = [
+        row
+        for one in inputs
+        for row in attach_value_beside(layer_rows(one.text, options.unit), one)
+    ]
+    return emit_or_vs(CommandName.LAYERS, inputs, options, vs_dir, rows)

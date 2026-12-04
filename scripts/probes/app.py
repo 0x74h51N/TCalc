@@ -34,8 +34,8 @@ def offscreen_app() -> QApplication:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ.setdefault("QT_LOGGING_RULES", "*=false")
     app = QApplication.instance() or QApplication([APP_NAME])
-    # instance() is typed as the core application; only a QApplication is ever made here
-    assert isinstance(app, QApplication)
+    if not isinstance(app, QApplication):
+        raise ProbeError(f"expected QApplication, got {type(app).__name__}")
     return app
 
 
@@ -53,15 +53,23 @@ def isolate_app(folder: Path) -> None:
 def styled_app(theme: str | None = None) -> Iterator[QApplication]:
     """The app styled as it starts, or in the named theme, on settings and history of a temp folder."""
     app = offscreen_app()
-    with tempfile.TemporaryDirectory() as folder:
-        isolate_app(Path(folder))
-        apply_saved_theme(app)
-        if theme is not None:
-            try:
-                apply_theme(app, theme)
-            except ThemeError as error:
-                raise ProbeError(f"no theme {theme!r}: {error}") from error
-        yield app
+    prev_xdg = os.environ.get("XDG_DATA_HOME")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            isolate_app(Path(folder))
+            apply_saved_theme(app)
+            if theme is not None:
+                try:
+                    apply_theme(app, theme)
+                except ThemeError as error:
+                    raise ProbeError(f"no theme {theme!r}: {error}") from error
+            yield app
+    finally:
+        if prev_xdg is None:
+            os.environ.pop("XDG_DATA_HOME", None)
+        else:
+            os.environ["XDG_DATA_HOME"] = prev_xdg
+        tcalc.app_state._app_state = None
 
 
 @contextmanager
