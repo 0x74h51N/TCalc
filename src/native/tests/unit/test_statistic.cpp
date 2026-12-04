@@ -282,4 +282,15 @@ void unit_statistic(TestContext &ctx) {
         const auto m = calc.min(list({std::int64_t{7}}));
         EXPECT_EQ(ctx, std::get<std::int64_t>(m), std::int64_t{7});
     });
+
+    // Exact BigReal mean and variance without Boost guard-limb noise (#303).
+    test_detail::with_case(ctx, "bigreal :: exact mean and variance (#303)", [&] {
+        const BigReal t("100000000000000000000");
+        const auto m = calc.mean(list({t, t, t}));
+        EXPECT_EQ(ctx, std::get<BigReal>(m) - t, BigReal(0));
+        const auto v0 = calc.variance(list({t, t, t}));
+        EXPECT_EQ(ctx, std::get<BigReal>(v0), BigReal(0));
+        const auto v15 = calc.variance(list({t, t + BigReal(3), t + BigReal(6), t + BigReal(9)}));
+        EXPECT_EQ(ctx, std::get<BigReal>(v15) - BigReal(15), BigReal(0));
+    });
 }
