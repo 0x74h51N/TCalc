@@ -167,6 +167,8 @@ The +/- button toggles the sign of the last number; pressing it again flips it b
 
 Use a space, an explicit **\*** or parentheses when you mean the constant.
 
+A power or a root of *e* (**e^{x}**, **e²**, **√e**, **(e)⌄(n)**) is computed as **exp** of its exponent, so $e^{1000}$ keeps every digit $\exp(1000)$ has, and an error in one names **exp**: $e^{[1,2]}$ and **(e)⌄([1,2])** both report an unsupported operand type for exp.
+
 ### Factorial
 
 The factorial of a whole number is exact: an integer up to $20!$, and a BigReal past it, exact while the result has at most 50 significant digits. Up to $100!$ the value comes from Boost's correctly rounded factorial table ([Boost.Math factorial](https://www.boost.org/doc/libs/release/libs/math/doc/html/math_toolkit/factorials/sf_factorial.html)); past it, from the gamma function at 50 digits: $1000! \approx 4.023872600770938 \times 10^{2567}$.
