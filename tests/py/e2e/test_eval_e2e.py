@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from decimal import Context, Decimal
+from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal, localcontext
 
 import pytest
 
@@ -333,6 +333,7 @@ def _eval(expr: str) -> object:
         param("0.0000000001 * 0.0000000001", "BigReal", "1e-20", id="rational-denominator-value"),
         param("1e16!", "BigReal", "e+155657055180967490", id="factorial-bigreal-huge"),
         param("1e17!", "BigReal", "inf", id="factorial-overflows-to-inf"),
+        param("e^{10^{20}}", "BigReal", "inf", id="e-pow-overflows-to-inf"),
         param("10^309 + e", "BigReal", "e+309", id="bigreal-promotes-e"),
         # An exact division is an ordinary mod result, not an underflow, so it stays a double.
         param("mod(93e0,3)", "float", 0.0, id="mod-exact-division-stays-float"),
@@ -673,6 +674,27 @@ def _eval(expr: str) -> object:
         param("log(10^{21})", "BigReal", "21", id="log-of-its-own-power-implicit-base"),
         param("2^{log_{3}9}", "float", 4.0, id="log-inverse-declines-other-base"),
         param("log_{2}(3^{5})", "float", 7.924812503605781, id="log-of-power-declines-other-base"),
+        # A wrapped exponent keeps its log's own base, so the base matches only that one.
+        param(
+            "10^{(log_{2}(5))}",
+            "float",
+            209.8592395866663,
+            id="log-inverse-wrapped-exponent-other-base",
+        ),
+        param(
+            "(10)^{(log_{2}(5))}",
+            "float",
+            209.8592395866663,
+            id="log-inverse-wrapped-both-other-base",
+        ),
+        param(
+            "(10)^{(log_{e}(5))}", "float", 40.685336511973766, id="log-inverse-wrapped-both-base-e"
+        ),
+        param("(e)^{(log_{e}(5))}", "int", "5", id="log-inverse-wrapped-both-exact"),
+        # An empty exponent is zero, so the log is of one.
+        param("log_{2}(2^{})", "Rational", "0", id="log-of-power-empty-exponent"),
+        param("log_{(2)}(2^{})", "Rational", "0", id="log-of-power-wrapped-base-empty-exponent"),
+        param("log_{e}((e)^{})", "float", 0.0, id="log-of-power-wrapped-e-empty-exponent"),
         # A negative base is structurally self-matching but the logarithm rejects it, so the
         # shortcut must decline and fall through to the same complex answer the numeric path
         # gives for a base it never matched.
@@ -917,6 +939,16 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         # fold_script claims a script for the operator before it, never for a name, so this
         # is the logarithm of a variable and not a base-two log left without a value.
         param("log y_{2}", "undefined variable y_2", id="log-of-subscripted-variable"),
+        # A power of e runs as exp, so its error names exp (#241).
+        param("e^{[1, 2]}", "unsupported operand type for exp", id="e-pow-list-names-exp"),
+        param("(e)⌄([1, 2])", "unsupported operand type for exp", id="e-root-list-names-exp"),
+        param("(e)⌄(0)", "Math error", id="e-root-zero-degree-math-error"),
+        param("(e)⌄(0i)", "Math error", id="e-root-complex-zero-degree-math-error"),
+        # A paren of other than one element matches no log base, so the base reports its own error.
+        param(
+            "(x,2)^{log_{(3,4)}(5)}", "undefined variable x", id="log-inverse-pair-base-own-error"
+        ),
+        param("()^{log_{(1,2)}(5)}", "empty Point", id="log-inverse-empty-base-own-error"),
     ],
 )
 def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> None:
@@ -1103,6 +1135,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             "0",
             id="lcm-primes-hand-over-diff",
         ),
+        param("e^{-10^{20}}", "0", id="e-neg-huge"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -1357,6 +1390,180 @@ def test_bigreal_close_results(expr: str, exact: str) -> None:
     assert abs(got - Decimal(exact)) <= Decimal(exact) * Decimal("1e-72")
 
 
+I64_MIN = "(-9223372036854775807-1)"
+
+
+@dataclass(frozen=True)
+class BigExpCase:
+    expr: str
+    real: str  # python-flint at 80 digits (scripts/probe ref)
+    rel: str  # each part within rel of its own size: exp's own error on Boost 1.90, 2026-12-05
+    id: str
+    imag: str | None = None
+
+
+# A power or a root of e past double's range runs as exp of its exponent in BigReal or
+# BigComplex (#241); the double e raised to it keeps only 13 digits of 50 at e^{1000}.
+E_POWER_BIG_CASES = [
+    BigExpCase(
+        "e^{710}",
+        "2.2339947661617110312536444581168100065681228633794641993992257976336943917350551e+308",
+        "1e-69",
+        "e-pow-710",
+    ),
+    BigExpCase(
+        "e^{1000}",
+        "1.9700711140170469938888793522433231253169379853238457899528029913850638507824412e+434",
+        "1e-69",
+        "e-pow-thousand",
+    ),
+    BigExpCase(
+        "e^{-720}",
+        "2.0322308024242931528666337664148122967242281660124598473113335923652513985544070e-313",
+        "1e-69",
+        "e-pow-minus-720",
+    ),
+    BigExpCase(
+        "e^{-1000}",
+        "5.0759588975494567652918094795743369193055992828928373618323938454105405429748192e-435",
+        "1e-69",
+        "e-pow-minus-thousand",
+    ),
+    BigExpCase(
+        "e^{10^{6}}",
+        "3.0332153968020875450864021414181143270839737948134774096061949997862264631864236e+434294",
+        "1e-66",
+        "e-pow-million",
+    ),
+    BigExpCase(
+        "e^{-10^{6}}",
+        "3.2968314780885585789689079691077242085614015066583701596470884898953492503795547e-434295",
+        "1e-66",
+        "e-pow-minus-million",
+    ),
+    BigExpCase(
+        "e^{-709}",
+        "1.2167807506234230655164346703487199784876794014040690733954888673474431721305488e-308",
+        "1e-69",
+        "e-pow-minus-709",
+    ),
+    BigExpCase(
+        "e^{-744}",
+        "7.6719447041799790739497743044218878572103717259492606969182743487599153370248000e-324",
+        "1e-69",
+        "e-pow-minus-744",
+    ),
+    BigExpCase(
+        "e^{-745.5}",
+        "1.7118422504935768395940863126920724774898448399893209905152093745161860336880381e-324",
+        "1e-55",
+        "e-pow-minus-745-and-a-half",
+    ),
+    BigExpCase(
+        "e^{-746}",
+        "1.0382848095158282394250091212797359872242373770088889653979510219576675065395925e-324",
+        "1e-69",
+        "e-pow-minus-746",
+    ),
+    BigExpCase(
+        "e^{-747}",
+        "3.8196363550148033159244628082489802262108248303518209173270832136302749159755804e-325",
+        "1e-69",
+        "e-pow-minus-747",
+    ),
+    BigExpCase(
+        "e^{10^{7}}",
+        "6.5922325346184394895608861310659088446667722661221381641234330770208064826951733e+4342944",
+        "1e-65",
+        "e-pow-ten-million",
+    ),
+    BigExpCase(
+        "e^{3^{40}/3^{39}}",
+        "20.085536923187667740928529654581717896987907838554150144378934229698845878091974",
+        "1e-72",
+        "e-pow-bigreal-quotient",
+    ),
+    BigExpCase(
+        "e^{1000}/e^{999}",
+        "2.7182818284590452353602874713526624977572470936999595749669676277240766303535476",
+        "1e-72",
+        "e-pow-over-its-neighbour",
+    ),
+    BigExpCase(
+        "e^{1000+i}",
+        "1.0644339656276252802739899672097672288599650922828277795608620704534297008287354e+434",
+        "1e-47",
+        "e-pow-thousand-plus-i",
+        "1.6577576804535142975932931616630133480521428184947625288988245821924739927813439e+434",
+    ),
+    BigExpCase(
+        "e^{710+i}",
+        "1.2070325234545280579010704138695477093393466282321360032852621800210836290388736e+308",
+        "1e-47",
+        "e-pow-710-plus-i",
+        "1.8798417759377814520546791003196284361448336562386505096397709320908016771605483e+308",
+    ),
+    BigExpCase(
+        "e^{-1000+i}",
+        "2.7425522968378718646423637890625024036535508608609938923387073293190590206782972e-435",
+        "1e-47",
+        "e-pow-minus-thousand-plus-i",
+        "4.2712721323653460341974490179462537044941249772737052375410225345277082095176178e-435",
+    ),
+    BigExpCase("e^{1e-400i}", "1", "1e-50", "e-pow-tiny-imaginary", "1e-400"),
+    BigExpCase(
+        "e^{9007199254740993i}",
+        "0.42879043184470447664087017566880977645653095239907691784994231386719081893410776",
+        "1e-50",
+        "e-pow-imaginary-past-2-53",
+        "-0.90340398801335377162036598970948720509000831209676358043466562923472404573675214",
+    ),
+    BigExpCase(
+        "(e)⌄(1/1000)",
+        "1.9700711140170469938888793522433231253169379853238457899528029913850638507824412e+434",
+        "1e-69",
+        "e-root-thousandth",
+    ),
+    BigExpCase(
+        "(e)⌄(2^{70})",
+        "1.0000000000000000000008470329472543003390686812330865091152215481776218781733008",
+        "1e-71",
+        "e-root-2-70",
+    ),
+    BigExpCase(
+        f"(e)⌄({I64_MIN})",
+        "0.99999999999999999989157978275144955660513219166711726639705314543129356808549523",
+        "1e-77",
+        "e-root-i64-min",
+    ),
+]
+
+
+def _split_bigcomplex_text(text: str) -> tuple[Decimal, Decimal]:
+    body = text.removesuffix("i")
+    # the sign between the parts, not one that starts the text or an exponent
+    for k in range(len(body) - 1, 0, -1):
+        if body[k] in "+-" and body[k - 1] != "e":
+            return Decimal(body[:k]), Decimal(body[k:])
+    raise AssertionError(f"no real and imaginary part in {text}")
+
+
+@pytest.mark.parametrize("case", [param(c, id=c.id) for c in E_POWER_BIG_CASES])
+def test_e_power_big_accuracy(case: BigExpCase) -> None:
+    out = _eval(case.expr)
+    # e^{10^{7}} has a decimal exponent past the default context's
+    with localcontext(Context(prec=100, Emax=MAX_EMAX, Emin=MIN_EMIN)):
+        if case.imag is None:
+            assert isinstance(out, calc_native.BigReal), type(out).__name__
+            parts = [(Decimal(calc_native.decimal_text(out, 100)), Decimal(case.real))]
+        else:
+            assert isinstance(out, calc_native.BigComplex), type(out).__name__
+            real, imag = _split_bigcomplex_text(calc_native.decimal_text(out, 100))
+            parts = [(real, Decimal(case.real)), (imag, Decimal(case.imag))]
+        for got, want in parts:
+            assert abs(got - want) <= abs(want) * Decimal(case.rel), (got, want)
+
+
 # Near an integer and not one: a double loses the 12 (3^{39}+12 is 3^{39} in double), and the
 # exact BigReal quotient must not take the integer either (#288). The result line is FLINT's
 # value at the 20 digits it shows; the held digits stay off the integer.
@@ -1412,8 +1619,6 @@ class RootCase:
     id: str
     rel: float = 0.0  # 0: within ulps; else each part within rel of its own size
 
-
-I64_MIN = "(-9223372036854775807-1)"
 
 # Not in the golden table: its pytest.approx accepts a result several ulps off.
 ROOT_CASES = [
@@ -1600,6 +1805,47 @@ ROOT_CASES = [
     RootCase("log(-1000)", complex(3.0, 1.3643763538418414), 0, "log-minus-thousand"),
     RootCase("log(11)", 1.0413926851582251, 0, "log-eleven"),
     RootCase("log(11/19)", -0.23736091579460392, 0, "log-fraction-in-the-band"),
+    # A power or a root of e runs as exp of its exponent (#241). e^{e} keeps its exponent's ulp.
+    RootCase("e^{10}", 22026.465794806718, 0, "e-pow-ten"),
+    RootCase("e^{70}", 2.515438670919167e30, 0, "e-pow-seventy"),
+    RootCase("e^{100}", 2.6881171418161356e43, 0, "e-pow-hundred"),
+    RootCase("e^{700}", 1.0142320547350045e304, 0, "e-pow-seven-hundred"),
+    RootCase("e^{709}", 8.218407461554972e307, 0, "e-pow-709"),
+    RootCase("e^{-70}", 3.975449735908647e-31, 0, "e-pow-minus-seventy"),
+    RootCase("e^{e}", 15.154262241479264, 1, "e-pow-e"),
+    RootCase("e²", 7.38905609893065, 0, "e-sqr"),
+    RootCase("(e)²", 7.38905609893065, 0, "e-paren-sqr"),
+    RootCase("e³", 20.085536923187668, 0, "e-cube"),
+    RootCase("((e))³", 20.085536923187668, 0, "e-two-parens-cube"),
+    RootCase("³√e", 1.3956124250860895, 0, "e-cbrt-sign"),
+    RootCase("cbrt(e)", 1.3956124250860895, 0, "e-cbrt-call"),
+    RootCase("cbrt((e))", 1.3956124250860895, 0, "e-cbrt-call-paren"),
+    RootCase("e^{709.5}", 1.3549863193146328e308, 0, "e-pow-past-the-range-rule"),
+    RootCase("e^{-708}", 3.307553003638408e-308, 0, "e-pow-minus-708"),
+    RootCase("-e^{2}", -7.38905609893065, 0, "e-pow-negated"),
+    RootCase("e⁻¹", 0.36787944117144233, 0, "e-recip"),
+    RootCase("√e", 1.6487212707001282, 0, "e-sqrt-sign"),
+    RootCase("√(e)", 1.6487212707001282, 0, "e-sqrt-paren"),
+    RootCase("√((e))", 1.6487212707001282, 0, "e-sqrt-two-parens"),
+    RootCase("e^{1/2}", 1.6487212707001282, 0, "e-pow-half"),
+    RootCase("e^{1/3}", 1.3956124250860895, 0, "e-pow-third"),
+    RootCase("e^{0.1}", 1.1051709180756477, 0, "e-pow-tenth"),
+    RootCase("e^{i}", complex(0.5403023058681398, 0.8414709848078965), 0, "e-pow-i"),
+    RootCase("e^{0}", 1.0, 0, "e-pow-zero"),
+    RootCase("e^{1}", 2.718281828459045, 0, "e-pow-one"),
+    RootCase("e^{}", 1.0, 0, "e-pow-empty"),
+    RootCase(
+        "e^{709+i}", complex(4.4404245020420765e307, 6.915551420227227e307), 1, "e-pow-709-plus-i"
+    ),
+    RootCase("(-e)^{2}", 7.3890560989306495, 0, "minus-e-is-no-e"),
+    RootCase("(e)⌄(1/70)", 2.515438670919167e30, 0, "e-flat-root-seventieth"),
+    RootCase("e⌄e⌄2", 1.8340573791984875, 0, "e-flat-root-chained"),
+    RootCase("(e)⌄(3)", 1.3956124250860895, 0, "e-flat-root-three"),
+    RootCase("(e)⌄(-2)", 0.6065306597126334, 0, "e-flat-root-minus-two"),
+    RootCase("e⌄-2", 0.6065306597126334, 0, "e-flat-root-bare-minus-two"),
+    RootCase("e⌄e", 1.444667861009766, 0, "e-flat-root-self-degree"),
+    RootCase("(e)⌄(10^{6})", 1.0000010000005, 0, "e-flat-root-million"),
+    RootCase("(e)⌄(i)", complex(0.5403023058681398, -0.8414709848078965), 0, "e-flat-root-i"),
 ]
 
 
@@ -2296,8 +2542,18 @@ def test_tan_pole_raises(expr: str, unit: calc_native.AngleUnit) -> None:
         param("e^{ln(2+3i)}", complex, 2.0, 3.0, id="log-inverse-complex-exact"),
         # A coefficient or a sum in the exponent is a different class and stays numeric. The
         # golden table's "float" branch accepts an int too, so it cannot pin that either.
-        param("e^{2ln(3)}", float, 9.0, None, id="log-inverse-declines-coefficient"),
-        param("e^{ln(2)+ln(3)}", float, 5.999999999999999, None, id="log-inverse-declines-sum"),
+        # Through exp the value is exp of the exponent's double, 0 ulp from it (2026-12-05,
+        # docs/superpowers/findings/e-power.md); the double e no longer cancels its error.
+        param("e^{2ln(3)}", float, 9.000000000000002, None, id="log-inverse-declines-coefficient"),
+        param("e^{ln(2)+ln(3)}", float, 6.0, None, id="log-inverse-declines-sum"),
+        # A wrapped base or log base keeps the identity (#241).
+        param("(e)^{ln(5)}", int, 5, None, id="log-inverse-wrapped-e-exact"),
+        param("(10)^{log(5)}", int, 5, None, id="log-inverse-wrapped-ten-exact"),
+        param("(e)^{log_{e}(5)}", int, 5, None, id="log-inverse-wrapped-explicit-e-exact"),
+        param("(10)^{log_{10}(5)}", int, 5, None, id="log-inverse-wrapped-explicit-ten-exact"),
+        param("log_{(e)}(e^{5})", int, 5, None, id="log-of-power-wrapped-subscript-exact"),
+        param("log_{e}((e)^{5})", int, 5, None, id="log-of-power-wrapped-base-exact"),
+        param("log_{(2)}(2^{62})", int, 62, None, id="log-of-power-wrapped-two-exact"),
     ],
 )
 def test_log_inverse_exactness_the_golden_table_cannot_pin(

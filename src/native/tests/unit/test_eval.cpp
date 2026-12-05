@@ -73,6 +73,8 @@ using LitCase = Case<const char *, Value>;
 using ArmCase = Case<const char *, Arm>;
 /// Case row for the evaluator: source text -> the value it evaluates to.
 using EvalCase = Case<const char *, Value>;
+/// Case row for eval_row: a token row built by hand, where the source text has no spelling.
+using RowEvalCase = Case<std::vector<tcalc::parser::Token>, Value>;
 /// An apply() call: the op and its already-built operands.
 struct ApplyCall {
     OpId op;
@@ -129,6 +131,7 @@ using ShuntCase = Case<std::vector<tcalc::parser::Token>, std::vector<tcalc::par
 struct RulePresence {
     bool token;
     bool value;
+    bool latex = false;
 };
 /// Case row for the exact rule table: op id -> the phases it carries.
 using RuleCase = Case<OpId, RulePresence>;
@@ -946,12 +949,132 @@ void unit_eval(TestContext &ctx) {
         {.id = "tan carries both phases", .input = OpId::Tan, .expected = {true, true}},
         {.id = "tanh carries neither", .input = OpId::Tanh, .expected = {false, false}},
         {.id = "add carries neither", .input = OpId::Add, .expected = {false, false}},
+        {.id = "exp carries the token phase", .input = OpId::Exp, .expected = {true, false}},
+        {.id = "pow carries the latex phase", .input = OpId::Pow, .expected = {false, false, true}},
+        {.id = "log carries the latex phase", .input = OpId::Log, .expected = {false, false, true}},
+        {.id = "root carries the latex phase",
+         .input = OpId::Root,
+         .expected = {false, false, true}},
+        {.id = "sqr carries the token phase", .input = OpId::Sqr, .expected = {true, false}},
+        {.id = "cube carries the token phase", .input = OpId::Cube, .expected = {true, false}},
+        {.id = "recip carries the token phase", .input = OpId::Recip, .expected = {true, false}},
+        {.id = "sqrt carries the token phase", .input = OpId::Sqrt, .expected = {true, false}},
+        {.id = "cbrt carries the token phase", .input = OpId::Cbrt, .expected = {true, false}},
     };
 
     for (const auto &tc : exact_rule_cases) {
         test_detail::with_case(ctx, std::string("exact rule table :: ") + tc.id, [&] {
             EXPECT_EQ(ctx, tcalc::eval::exact::token_rule(tc.input) != nullptr, tc.expected.token);
             EXPECT_EQ(ctx, tcalc::eval::exact::value_rule(tc.input) != nullptr, tc.expected.value);
+            EXPECT_EQ(ctx, tcalc::eval::exact::latex_rule(tc.input) != nullptr, tc.expected.latex);
+        });
+    }
+
+    // A power or a root of e runs as exp of its exponent (#241); the double e raised to it is
+    // off by the exponent times e's own error. A wrapped base and a wrapped log base keep their
+    // exact identities, and a base that is not e itself is left to the power.
+    const std::vector<EvalCase> e_power_cases = {
+        {.id = "e squared", .input = "e²", .expected = Value{7.38905609893065}},
+        {.id = "e in parens squared", .input = "(e)²", .expected = Value{7.38905609893065}},
+        {.id = "e cubed", .input = "e³", .expected = Value{20.085536923187668}},
+        {.id = "e in two parens cubed", .input = "((e))³", .expected = Value{20.085536923187668}},
+        {.id = "cube root sign on e", .input = "³√e", .expected = Value{1.3956124250860895}},
+        {.id = "cbrt call on e", .input = "cbrt(e)", .expected = Value{1.3956124250860895}},
+        {.id = "cbrt call on e in parens",
+         .input = "cbrt((e))",
+         .expected = Value{1.3956124250860895}},
+        {.id = "e in parens to its ln", .input = "(e)^{ln(5)}", .expected = Value{std::int64_t{5}}},
+        {.id = "ten in parens to its log",
+         .input = "(10)^{log(5)}",
+         .expected = Value{std::int64_t{5}}},
+        {.id = "e in parens to its based log",
+         .input = "(e)^{log_{e}(5)}",
+         .expected = Value{std::int64_t{5}}},
+        {.id = "ten in parens to its based log",
+         .input = "(10)^{log_{10}(5)}",
+         .expected = Value{std::int64_t{5}}},
+        {.id = "log of a power under a wrapped base",
+         .input = "log_{(e)}(e^{5})",
+         .expected = Value{std::int64_t{5}}},
+        {.id = "log of a wrapped power base",
+         .input = "log_{e}((e)^{5})",
+         .expected = Value{std::int64_t{5}}},
+        {.id = "log of a power of two under a wrapped base",
+         .input = "log_{(2)}(2^{62})",
+         .expected = Value{std::int64_t{62}}},
+        {.id = "minus e in parens is no e",
+         .input = "(-e)^{2}",
+         .expected = Value{7.3890560989306495}},
+        // The flat root e⌄n has e as an operand on the walk's stack, where it is already a
+        // double; the walk keeps which slots still hold e itself, and an op that consumed e (e!)
+        // clears its slot.
+        {.id = "a flat seventieth degree",
+         .input = "(e)⌄(1/70)",
+         .expected = Value{2.515438670919167e+30}},
+        {.id = "a root of a root of e", .input = "e⌄e⌄2", .expected = Value{1.8340573791984875}},
+        {.id = "e as its own degree", .input = "e⌄e", .expected = Value{1.444667861009766}},
+        {.id = "a factorial consumes e", .input = "e!⌄3", .expected = Value{1.6211794079207502}},
+        {.id = "e left of a sum is no base",
+         .input = "e + 2⌄3",
+         .expected = Value{3.978202878353918}},
+    };
+
+    for (const auto &tc : e_power_cases) {
+        test_detail::with_case(ctx, std::string("e power :: ") + tc.id, [&] {
+            const Calculator c;
+            EXPECT_EQ(ctx, eval_text(c, tc.input), tc.expected);
+        });
+    }
+
+    // e² is taken by the token lookahead as one operand, so its root is the root of exp(2).
+    test_detail::with_case(ctx, "e flat root :: a squared e is no base", [&] {
+        const Calculator c;
+        EXPECT_EQ(
+            ctx,
+            eval_text(c, "e²⌄3"),
+            apply(
+                c,
+                OpId::Root,
+                std::vector<Value>{eval_text(c, "exp(2)"), Value{Rational(kCube)}},
+                kRad));
+    });
+
+    // A list degree is exp's error, as e^{[1, 2]} is: the root never runs.
+    test_detail::with_case(ctx, "e flat root :: a list degree names exp", [&] {
+        const Calculator c;
+        EXPECT_THROWS(ctx, eval_text(c, "(e)⌄([1, 2])"));
+        try {
+            eval_text(c, "(e)⌄([1, 2])");
+        } catch (const CalculatorError &e) {
+            EXPECT_EQ(ctx, std::string(e.what()), std::string("unsupported operand type for exp"));
+            EXPECT_EQ(ctx, e.kind(), ErrorKind::MathErr);
+        }
+    });
+
+    // The keypad root writes a latex token with no flat spelling, so its degree row is built
+    // here. An empty degree is the square root, which the rule leaves to latex_operands.
+    const std::vector<RowEvalCase> e_latex_root_cases = {
+        {.id = "a seventieth degree",
+         .input = {N("1"), Op_(OpId::Div), N("70")},
+         .expected = Value{2.515438670919167e+30}},
+        {.id = "an empty degree is the square root",
+         .input = {},
+         .expected = Value{1.6487212707001282}},
+    };
+
+    for (const auto &tc : e_latex_root_cases) {
+        test_detail::with_case(ctx, std::string("e latex root :: ") + tc.id, [&] {
+            const std::vector<Token> row = {Token{
+                TokenKind::Latex,
+                tcalc::parser::LatexToken{
+                    tcalc::parser::LatexKind::Root,
+                    OpId::Root,
+                    {Co(tcalc::consts::ConstId::EulerNumber)},
+                    tc.input},
+                0,
+                0}};
+            const Calculator c;
+            EXPECT_EQ(ctx, eval_row(row, c, kRad), tc.expected);
         });
     }
 

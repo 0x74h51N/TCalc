@@ -51,4 +51,10 @@ ValueRule value_rule(ops::OpId id);
 LatexRule latex_rule(ops::OpId id);
 CallRule call_rule(ops::OpId id);
 
+/// Whether a row is the constant e, through wrapping parens.
+bool is_euler_e(std::span<const parser::Token> row);
+
+/// The root of e at `degree`, as exp of the degree's reciprocal (#241).
+Value exp_of_root(Value degree, const Calculator &c, Calculator::AngleUnit unit);
+
 } // namespace tcalc::eval::exact

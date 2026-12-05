@@ -21,9 +21,11 @@
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
 #include "eval/internal/closed_forms.hpp"
+#include "eval/internal/helpers.hpp"
 #include "eval/pub/eval.hpp"
 #include "parser/internal/helpers.hpp"
 #include "parser/pub/consts.hpp"
+#include "types.hpp"
 
 namespace tcalc::eval::exact {
 namespace {
@@ -129,11 +131,17 @@ std::span<const Token> log_argument(OpId log_id, std::span<const Token> row) {
 /// exist to avoid, and a base spelled two ways (`4` against `2^{2}`) declines to the numeric
 /// path, which still answers.
 bool same_row(std::span<const Token> a, std::span<const Token> b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
+    a = unwrap_paren(a);
+    b = unwrap_paren(b);
+    // Empty is a paren of other than one element: (x,2) is no base, and matching it would skip
+    // its own error.
+    return !a.empty() && a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
 }
 
 /// The base row of a `log_{…} v` row, empty when the row is not one.
 std::span<const Token> log_subscript(std::span<const Token> row) {
+    // as log_argument does, or a wrapped log_{2} reads as the implicit base ten
+    row = unwrap_paren(row);
     if (row.size() != 2)
         return {};
     const auto scripted = parser::scripted_op(row[0]);
@@ -161,11 +169,11 @@ exp_of_log(OpId, std::span<const Token> arg, const Calculator &c, Calculator::An
 /// The logarithm whose base this row is: e -> Ln, 10 -> Log. A single Const or Number token,
 /// checked structurally, so it costs nothing until an exponent has already matched a log call.
 std::optional<OpId> log_of_base(std::span<const Token> row) {
+    row = unwrap_paren(row);
+    if (is_euler_e(row))
+        return OpId::Ln;
     if (row.size() != 1)
         return std::nullopt;
-    if (row[0].kind == TokenKind::Const &&
-        std::get<parser::ConstToken>(row[0].data).id == consts::ConstId::EulerNumber)
-        return OpId::Ln;
     if (row[0].kind == TokenKind::Number &&
         std::get<parser::NumberToken>(row[0].data).value == "10")
         return OpId::Log;
@@ -199,6 +207,49 @@ std::optional<Value> pow_of_log(
     return std::nullopt;
 }
 
+/// e^{x} as exp of x: the double e raised to x is off by x times e's own error (#241). An empty
+/// exponent is left to latex_operands, which reads it as zero.
+std::optional<Value> pow_of_e(
+    std::span<const Token> base,
+    std::span<const Token> exponent,
+    const Calculator &c,
+    Calculator::AngleUnit unit) {
+    if (exponent.empty() || !is_euler_e(base))
+        return std::nullopt;
+    return apply(c, OpId::Exp, args_of(eval_row(exponent, c, unit)), unit);
+}
+
+/// A power's latex rule: the log identity first, so e^{ln u} stays exact, then a power of e.
+std::optional<Value> pow_rule(
+    std::span<const Token> base,
+    std::span<const Token> exponent,
+    const Calculator &c,
+    Calculator::AngleUnit unit) {
+    if (auto v = pow_of_log(base, exponent, c, unit))
+        return v;
+    return pow_of_e(base, exponent, c, unit);
+}
+
+/// The keypad root of e. An empty degree is left to latex_operands, which reads it as two.
+std::optional<Value> root_of_e(
+    std::span<const Token> base,
+    std::span<const Token> degree,
+    const Calculator &c,
+    Calculator::AngleUnit unit) {
+    if (degree.empty() || !is_euler_e(base))
+        return std::nullopt;
+    return exp_of_root(eval_row(degree, c, unit), c, unit);
+}
+
+/// e², e³, e⁻¹, √e and ³√e as exp of the op's own exponent Num/Den.
+template <int Num, int Den = 1>
+std::optional<Value>
+exp_const_power(OpId, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
+    if (!is_euler_e(arg))
+        return std::nullopt;
+    return apply(c, OpId::Exp, args_of(Value{Rational(Num, Den)}), unit);
+}
+
 /// log_b(b^k) = k, read off the tokens. Computing b^k first is what loses the answer: 2^{62}
 /// is a float by then, and log_2 of it is 62.00000000000001.
 std::optional<Value> log_of_power(
@@ -210,7 +261,8 @@ std::optional<Value> log_of_power(
     if (value.size() != 1 || value[0].kind != TokenKind::Latex)
         return std::nullopt;
     const auto &lx = std::get<parser::LatexToken>(value[0].data);
-    if (lx.kind != LatexKind::Pow || !base_matches(lx.left, base, OpId::Log))
+    // An empty exponent is zero, which latex_operands supplies and eval_row does not.
+    if (lx.kind != LatexKind::Pow || lx.right.empty() || !base_matches(lx.left, base, OpId::Log))
         return std::nullopt;
     // The identity holds only where a logarithm in this base exists, and the kernel is what
     // decides that. log_b(1) runs the base guard against a value that cannot promote on its
@@ -440,7 +492,13 @@ constexpr std::array kExactRows{
     ExactRow{OpId::Cos, trig_from_tokens, trig_from_value, nullptr, nullptr},
     ExactRow{OpId::Tan, trig_from_tokens, trig_from_value, nullptr, nullptr},
     ExactRow{OpId::Exp, exp_of_log, nullptr, nullptr, nullptr},
-    ExactRow{OpId::Pow, nullptr, nullptr, pow_of_log, nullptr},
+    ExactRow{OpId::Pow, nullptr, nullptr, pow_rule, nullptr},
+    ExactRow{OpId::Root, nullptr, nullptr, root_of_e, nullptr},
+    ExactRow{OpId::Sqr, exp_const_power<kSquare>, nullptr, nullptr, nullptr},
+    ExactRow{OpId::Cube, exp_const_power<kCube>, nullptr, nullptr, nullptr},
+    ExactRow{OpId::Recip, exp_const_power<ops::kReciprocal>, nullptr, nullptr, nullptr},
+    ExactRow{OpId::Sqrt, exp_const_power<1, kSquare>, nullptr, nullptr, nullptr},
+    ExactRow{OpId::Cbrt, exp_const_power<1, kCube>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Log, nullptr, nullptr, log_of_power, nullptr},
     ExactRow{
         OpId::Gcd,
@@ -497,6 +555,22 @@ LatexRule latex_rule(OpId id) {
 CallRule call_rule(OpId id) {
     const ExactRow *row = kRowsById[static_cast<std::size_t>(id)];
     return row == nullptr ? nullptr : row->from_call;
+}
+
+bool is_euler_e(std::span<const Token> row) {
+    row = unwrap_paren(row);
+    return row.size() == 1 && row[0].kind == TokenKind::Const &&
+           std::get<parser::ConstToken>(row[0].data).id == consts::ConstId::EulerNumber;
+}
+
+Value exp_of_root(Value degree, const Calculator &c, Calculator::AngleUnit unit) {
+    // A list is exp's error, as e^{[1, 2]} is, not that of the division below.
+    if (std::holds_alternative<Collection>(degree))
+        return apply(c, OpId::Exp, args_of(std::move(degree)), unit);
+    // Div, not Recip: Recip of a complex zero is inf, where 1÷(0i) is the Math error a zero
+    // degree gives (#314).
+    Value exponent = apply(c, OpId::Div, args_of(Value{std::int64_t{1}}, std::move(degree)), unit);
+    return apply(c, OpId::Exp, args_of(std::move(exponent)), unit);
 }
 
 } // namespace tcalc::eval::exact
