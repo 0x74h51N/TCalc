@@ -44,6 +44,8 @@ $\color{#3b82f6}\textbf{Bottom slot}$: Of a Math Widget with two slots, the one 
 
 $\color{#3b82f6}\textbf{Braces}$: Curly brackets in an expression. They only group: a comma inside braces is an error, so braces never make a Collection.
 
+$\color{#3b82f6}\textbf{Branchsplaining}$ (dalyaraklık): Unasked know-it-all advice about switching branches or building, given to the human agent who is already doing it.
+
 $\color{#3b82f6}\textbf{Brute force}$: Evaluating an iterated op by looping over its whole range, the fallback when no closed form fits the body. The deadline stops a loop that runs too long.
 
 $\color{#3b82f6}\textbf{Calculator}$: The native class (calc/pub/calculator.hpp) that holds every kernel as a method. The ops table names one method per op, and the arms an op accepts come from that method's overloads.
