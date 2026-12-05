@@ -39,7 +39,7 @@ def repo_rules(check_mod):
 
 
 def test_all_repo_rules_load(repo_rules):
-    assert len(repo_rules) == 23
+    assert len(repo_rules) == 24
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +144,32 @@ SESSION_URL = "conversation" + "://5b42cabd-a5c9-4d41-8321-2bf5f03bade6"
         param(
             BashCase(r"scripts/probe eval '(e)⌄(3)'", "allow", None),
             id="allow-flat-op-in-probe",
+        ),
+        param(
+            BashCase(
+                "for a in 'e^{2}' 'e^{3}'; do scripts/probe eval \"$a\"; done",
+                "force_ask",
+                "warn-probe-loop",
+            ),
+            id="warn-probe-in-for-loop",
+        ),
+        param(
+            BashCase(
+                'while read x; do scripts/native_probe eval "$x"; done < cases.txt',
+                "force_ask",
+                "warn-probe-loop",
+            ),
+            id="warn-probe-in-while-loop",
+        ),
+        param(
+            BashCase(
+                "scripts/native_probe apply ${=a} --time 20001", "force_ask", "warn-probe-loop"
+            ),
+            id="warn-probe-word-split",
+        ),
+        param(
+            BashCase("scripts/probe eval --unit RAD --only eval - < cases.txt", "allow", None),
+            id="allow-probe-cases-on-stdin",
         ),
         param(
             BashCase(r"scripts/probe editor '\frac{1}{2}'", "allow", None),
