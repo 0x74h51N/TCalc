@@ -73,6 +73,8 @@ using LitCase = Case<const char *, Value>;
 using ArmCase = Case<const char *, Arm>;
 /// Case row for the evaluator: source text -> the value it evaluates to.
 using EvalCase = Case<const char *, Value>;
+/// Case row for eval_row: a token row built by hand, where the source text has no spelling.
+using RowEvalCase = Case<std::vector<tcalc::parser::Token>, Value>;
 /// An apply() call: the op and its already-built operands.
 struct ApplyCall {
     OpId op;
@@ -1003,19 +1005,10 @@ void unit_eval(TestContext &ctx) {
         {.id = "minus e in parens is no e",
          .input = "(-e)^{2}",
          .expected = Value{7.3890560989306495}},
-    };
-
-    for (const auto &tc : e_power_cases) {
-        test_detail::with_case(ctx, std::string("e power :: ") + tc.id, [&] {
-            const Calculator c;
-            EXPECT_EQ(ctx, eval_text(c, tc.input), tc.expected);
-        });
-    }
-
-    // The flat root e⌄n has e as an operand on the walk's stack, where it is already a double;
-    // the walk keeps which slots still hold e itself. An op that consumed e (e!) clears its slot.
-    const std::vector<EvalCase> e_flat_root_cases = {
-        {.id = "a seventieth degree",
+        // The flat root e⌄n has e as an operand on the walk's stack, where it is already a
+        // double; the walk keeps which slots still hold e itself, and an op that consumed e (e!)
+        // clears its slot.
+        {.id = "a flat seventieth degree",
          .input = "(e)⌄(1/70)",
          .expected = Value{2.515438670919167e+30}},
         {.id = "a root of a root of e", .input = "e⌄e⌄2", .expected = Value{1.8340573791984875}},
@@ -1026,8 +1019,8 @@ void unit_eval(TestContext &ctx) {
          .expected = Value{3.978202878353918}},
     };
 
-    for (const auto &tc : e_flat_root_cases) {
-        test_detail::with_case(ctx, std::string("e flat root :: ") + tc.id, [&] {
+    for (const auto &tc : e_power_cases) {
+        test_detail::with_case(ctx, std::string("e power :: ") + tc.id, [&] {
             const Calculator c;
             EXPECT_EQ(ctx, eval_text(c, tc.input), tc.expected);
         });
@@ -1054,32 +1047,30 @@ void unit_eval(TestContext &ctx) {
             eval_text(c, "(e)⌄([1, 2])");
         } catch (const CalculatorError &e) {
             EXPECT_EQ(ctx, std::string(e.what()), std::string("unsupported operand type for exp"));
+            EXPECT_EQ(ctx, e.kind(), ErrorKind::MathErr);
         }
     });
 
-    // The keypad root writes a latex token with no flat spelling, so it is built here. An empty
-    // degree is the square root, which the rule leaves to latex_operands.
-    const std::vector<EvalCase> e_latex_root_cases = {
-        {.id = "a seventieth degree", .input = "70", .expected = Value{2.515438670919167e+30}},
+    // The keypad root writes a latex token with no flat spelling, so its degree row is built
+    // here. An empty degree is the square root, which the rule leaves to latex_operands.
+    const std::vector<RowEvalCase> e_latex_root_cases = {
+        {.id = "a seventieth degree",
+         .input = {N("1"), Op_(OpId::Div), N("70")},
+         .expected = Value{2.515438670919167e+30}},
         {.id = "an empty degree is the square root",
-         .input = "",
+         .input = {},
          .expected = Value{1.6487212707001282}},
     };
 
     for (const auto &tc : e_latex_root_cases) {
         test_detail::with_case(ctx, std::string("e latex root :: ") + tc.id, [&] {
-            namespace tt = tcalc::test_tokens;
-            std::vector<tcalc::parser::Token> degree;
-            if (std::string_view(tc.input) != "") {
-                degree = {tt::N("1"), tt::Op_(OpId::Div), tt::N(tc.input)};
-            }
-            const std::vector<tcalc::parser::Token> row = {tcalc::parser::Token{
-                tcalc::parser::TokenKind::Latex,
+            const std::vector<Token> row = {Token{
+                TokenKind::Latex,
                 tcalc::parser::LatexToken{
                     tcalc::parser::LatexKind::Root,
                     OpId::Root,
-                    {tt::Co(tcalc::consts::ConstId::EulerNumber)},
-                    degree},
+                    {Co(tcalc::consts::ConstId::EulerNumber)},
+                    tc.input},
                 0,
                 0}};
             const Calculator c;

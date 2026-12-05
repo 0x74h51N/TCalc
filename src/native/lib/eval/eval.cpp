@@ -24,6 +24,7 @@
 #include "eval/internal/closed_forms.hpp"
 #include "eval/internal/deadline.hpp"
 #include "eval/internal/exact.hpp"
+#include "eval/internal/helpers.hpp"
 #include "eval/pub/literal.hpp"
 #include "eval/pub/varstore.hpp"
 #include "parser/pub/consts.hpp"
@@ -529,16 +530,6 @@ Value pop_operand(std::vector<Value> &stack) {
     Value v = std::move(stack.back());
     stack.pop_back();
     return v;
-}
-
-/// Gather operands into an argument vector by moving. A braced-init std::vector copies,
-/// because an initializer_list hands out const references its elements cannot move from,
-/// which for a Collection operand means copying every item.
-template <class... Vs> std::vector<Value> args_of(Vs &&...vs) {
-    std::vector<Value> out;
-    out.reserve(sizeof...(vs));
-    (out.push_back(std::forward<Vs>(vs)), ...);
-    return out;
 }
 
 /// The name a subscript denotes: the text without its braces, so the token `x_{0}` and

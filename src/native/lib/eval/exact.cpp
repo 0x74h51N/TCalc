@@ -21,6 +21,7 @@
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
 #include "eval/internal/closed_forms.hpp"
+#include "eval/internal/helpers.hpp"
 #include "eval/pub/eval.hpp"
 #include "parser/internal/helpers.hpp"
 #include "parser/pub/consts.hpp"
@@ -206,13 +207,6 @@ std::optional<Value> pow_of_log(
     return std::nullopt;
 }
 
-/// One operand, moved in: a braced list would copy it out of its initializer_list.
-std::vector<Value> one_arg(Value v) {
-    std::vector<Value> out;
-    out.push_back(std::move(v));
-    return out;
-}
-
 /// e^{x} as exp of x: the double e raised to x is off by x times e's own error (#241). An empty
 /// exponent is left to latex_operands, which reads it as zero.
 std::optional<Value> pow_of_e(
@@ -222,7 +216,7 @@ std::optional<Value> pow_of_e(
     Calculator::AngleUnit unit) {
     if (exponent.empty() || !is_euler_e(base))
         return std::nullopt;
-    return apply(c, OpId::Exp, one_arg(eval_row(exponent, c, unit)), unit);
+    return apply(c, OpId::Exp, args_of(eval_row(exponent, c, unit)), unit);
 }
 
 /// A power's latex rule: the log identity first, so e^{ln u} stays exact, then a power of e.
@@ -253,7 +247,7 @@ std::optional<Value>
 exp_const_power(OpId, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
     if (!is_euler_e(arg))
         return std::nullopt;
-    return apply(c, OpId::Exp, one_arg(Value{Rational(Num, Den)}), unit);
+    return apply(c, OpId::Exp, args_of(Value{Rational(Num, Den)}), unit);
 }
 
 /// log_b(b^k) = k, read off the tokens. Computing b^k first is what loses the answer: 2^{62}
@@ -572,13 +566,11 @@ bool is_euler_e(std::span<const Token> row) {
 Value exp_of_root(Value degree, const Calculator &c, Calculator::AngleUnit unit) {
     // A list is exp's error, as e^{[1, 2]} is, not that of the division below.
     if (std::holds_alternative<Collection>(degree))
-        return apply(c, OpId::Exp, one_arg(std::move(degree)), unit);
+        return apply(c, OpId::Exp, args_of(std::move(degree)), unit);
     // Div, not Recip: Recip of a complex zero is inf, where 1÷(0i) is the Math error a zero
     // degree gives (#314).
-    std::vector<Value> operands = one_arg(Value{std::int64_t{1}});
-    operands.push_back(std::move(degree));
-    Value exponent = apply(c, OpId::Div, std::move(operands), unit);
-    return apply(c, OpId::Exp, one_arg(std::move(exponent)), unit);
+    Value exponent = apply(c, OpId::Div, args_of(Value{std::int64_t{1}}, std::move(degree)), unit);
+    return apply(c, OpId::Exp, args_of(std::move(exponent)), unit);
 }
 
 } // namespace tcalc::eval::exact
