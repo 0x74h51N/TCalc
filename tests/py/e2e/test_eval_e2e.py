@@ -941,6 +941,9 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("log y_{2}", "undefined variable y_2", id="log-of-subscripted-variable"),
         # A power of e runs as exp, so its error names exp (#241).
         param("e^{[1, 2]}", "unsupported operand type for exp", id="e-pow-list-names-exp"),
+        param("(e)⌄([1, 2])", "unsupported operand type for exp", id="e-root-list-names-exp"),
+        param("(e)⌄(0)", "Math error", id="e-root-zero-degree-math-error"),
+        param("(e)⌄(0i)", "Math error", id="e-root-complex-zero-degree-math-error"),
         # A paren of other than one element matches no log base, so the base reports its own error.
         param(
             "(x,2)^{log_{(3,4)}(5)}", "undefined variable x", id="log-inverse-pair-base-own-error"
@@ -1387,6 +1390,9 @@ def test_bigreal_close_results(expr: str, exact: str) -> None:
     assert abs(got - Decimal(exact)) <= Decimal(exact) * Decimal("1e-72")
 
 
+I64_MIN = "(-9223372036854775807-1)"
+
+
 @dataclass(frozen=True)
 class BigExpCase:
     expr: str
@@ -1512,6 +1518,24 @@ E_POWER_BIG_CASES = [
         "e-pow-imaginary-past-2-53",
         "-0.90340398801335377162036598970948720509000831209676358043466562923472404573675214",
     ),
+    BigExpCase(
+        "(e)⌄(1/1000)",
+        "1.9700711140170469938888793522433231253169379853238457899528029913850638507824412e+434",
+        "1e-69",
+        "e-root-thousandth",
+    ),
+    BigExpCase(
+        "(e)⌄(2^{70})",
+        "1.0000000000000000000008470329472543003390686812330865091152215481776218781733008",
+        "1e-71",
+        "e-root-2-70",
+    ),
+    BigExpCase(
+        f"(e)⌄({I64_MIN})",
+        "0.99999999999999999989157978275144955660513219166711726639705314543129356808549523",
+        "1e-77",
+        "e-root-i64-min",
+    ),
 ]
 
 
@@ -1595,8 +1619,6 @@ class RootCase:
     id: str
     rel: float = 0.0  # 0: within ulps; else each part within rel of its own size
 
-
-I64_MIN = "(-9223372036854775807-1)"
 
 # Not in the golden table: its pytest.approx accepts a result several ulps off.
 ROOT_CASES = [
@@ -1816,6 +1838,14 @@ ROOT_CASES = [
         "e^{709+i}", complex(4.4404245020420765e307, 6.915551420227227e307), 1, "e-pow-709-plus-i"
     ),
     RootCase("(-e)^{2}", 7.3890560989306495, 0, "minus-e-is-no-e"),
+    RootCase("(e)⌄(1/70)", 2.515438670919167e30, 0, "e-flat-root-seventieth"),
+    RootCase("e⌄e⌄2", 1.8340573791984875, 0, "e-flat-root-chained"),
+    RootCase("(e)⌄(3)", 1.3956124250860895, 0, "e-flat-root-three"),
+    RootCase("(e)⌄(-2)", 0.6065306597126334, 0, "e-flat-root-minus-two"),
+    RootCase("e⌄-2", 0.6065306597126334, 0, "e-flat-root-bare-minus-two"),
+    RootCase("e⌄e", 1.444667861009766, 0, "e-flat-root-self-degree"),
+    RootCase("(e)⌄(10^{6})", 1.0000010000005, 0, "e-flat-root-million"),
+    RootCase("(e)⌄(i)", complex(0.5403023058681398, -0.8414709848078965), 0, "e-flat-root-i"),
 ]
 
 

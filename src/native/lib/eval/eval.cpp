@@ -994,6 +994,9 @@ std::vector<Value>
 walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit unit) {
     std::vector<Value> stack;
     stack.reserve(rpn.size());
+    // The stack slots that still hold e itself: a flat root reads its base from the stack, where
+    // e is already a double (#241). Never allocated on a row without e.
+    std::vector<std::size_t> euler_slots;
 
     for (std::size_t i = 0; i < rpn.size(); ++i) {
         const Token &tok = rpn[i];
@@ -1006,7 +1009,7 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
             if (const exact::TokenRule rule = exact::token_rule(next_id))
                 if (auto v = rule(next_id, rpn.subspan(i, 1), c, unit)) {
                     stack.push_back(*v);
-                    ++i; // consume the trig op too
+                    ++i; // consume the op too
                     continue;
                 }
         }
@@ -1020,6 +1023,8 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
                 resolve_name(std::string(1, std::get<parser::CharToken>(tok.data).value)));
             break;
         case TokenKind::Const:
+            if (exact::is_euler_e(rpn.subspan(i, 1)))
+                euler_slots.push_back(stack.size());
             stack.push_back(const_value(std::get<parser::ConstToken>(tok.data).id));
             break;
         case TokenKind::Latex: {
@@ -1069,15 +1074,39 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
             // the row is evaluated as the user types it.
             if (!paren.has_open)
                 break;
-            stack.push_back(eval_elements(paren.elements, paren.kind, c, unit));
+            Value v = eval_elements(paren.elements, paren.kind, c, unit);
+            if (exact::is_euler_e(rpn.subspan(i, 1)))
+                euler_slots.push_back(stack.size());
+            stack.push_back(std::move(v));
             break;
         }
         case TokenKind::Call:
             stack.push_back(eval_call(std::get<parser::CallToken>(tok.data), c, unit));
             break;
-        case TokenKind::Op:
-            stack.push_back(eval_op(std::get<parser::OpToken>(tok.data).op_id, stack, c, unit));
+        case TokenKind::Op: {
+            const OpId op_id = std::get<parser::OpToken>(tok.data).op_id;
+            if (op_id == OpId::Root && stack.size() >= ops::kBinaryOperands) {
+                const std::size_t base_slot = stack.size() - ops::kBinaryOperands;
+                bool base_is_e = false;
+                // The degree's slot goes too: e⌄e has e in both.
+                while (!euler_slots.empty() && euler_slots.back() >= base_slot) {
+                    base_is_e = euler_slots.back() == base_slot;
+                    euler_slots.pop_back();
+                }
+                if (base_is_e) {
+                    Value degree = pop_operand(stack);
+                    stack.pop_back();
+                    stack.push_back(exact::exp_of_root(std::move(degree), c, unit));
+                    break;
+                }
+            }
+            Value result = eval_op(op_id, stack, c, unit);
+            // The op consumed its operands, so e! is no longer e.
+            while (!euler_slots.empty() && euler_slots.back() >= stack.size())
+                euler_slots.pop_back();
+            stack.push_back(std::move(result));
             break;
+        }
         }
     }
 

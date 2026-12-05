@@ -1012,6 +1012,51 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
+    // The flat root e⌄n has e as an operand on the walk's stack, where it is already a double;
+    // the walk keeps which slots still hold e itself. An op that consumed e (e!) clears its slot.
+    const std::vector<EvalCase> e_flat_root_cases = {
+        {.id = "a seventieth degree",
+         .input = "(e)⌄(1/70)",
+         .expected = Value{2.515438670919167e+30}},
+        {.id = "a root of a root of e", .input = "e⌄e⌄2", .expected = Value{1.8340573791984875}},
+        {.id = "e as its own degree", .input = "e⌄e", .expected = Value{1.444667861009766}},
+        {.id = "a factorial consumes e", .input = "e!⌄3", .expected = Value{1.6211794079207502}},
+        {.id = "e left of a sum is no base",
+         .input = "e + 2⌄3",
+         .expected = Value{3.978202878353918}},
+    };
+
+    for (const auto &tc : e_flat_root_cases) {
+        test_detail::with_case(ctx, std::string("e flat root :: ") + tc.id, [&] {
+            const Calculator c;
+            EXPECT_EQ(ctx, eval_text(c, tc.input), tc.expected);
+        });
+    }
+
+    // e² is taken by the token lookahead as one operand, so its root is the root of exp(2).
+    test_detail::with_case(ctx, "e flat root :: a squared e is no base", [&] {
+        const Calculator c;
+        EXPECT_EQ(
+            ctx,
+            eval_text(c, "e²⌄3"),
+            apply(
+                c,
+                OpId::Root,
+                std::vector<Value>{eval_text(c, "exp(2)"), Value{Rational(kCube)}},
+                kRad));
+    });
+
+    // A list degree is exp's error, as e^{[1, 2]} is: the root never runs.
+    test_detail::with_case(ctx, "e flat root :: a list degree names exp", [&] {
+        const Calculator c;
+        EXPECT_THROWS(ctx, eval_text(c, "(e)⌄([1, 2])"));
+        try {
+            eval_text(c, "(e)⌄([1, 2])");
+        } catch (const CalculatorError &e) {
+            EXPECT_EQ(ctx, std::string(e.what()), std::string("unsupported operand type for exp"));
+        }
+    });
+
     // The keypad root writes a latex token with no flat spelling, so it is built here. An empty
     // degree is the square root, which the rule leaves to latex_operands.
     const std::vector<EvalCase> e_latex_root_cases = {
