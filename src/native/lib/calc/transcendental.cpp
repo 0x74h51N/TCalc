@@ -350,8 +350,10 @@ BigComplex Calculator::ln(const BigComplex &a) const {
 // -----------------
 
 Rational Calculator::log(const Rational &a, const Rational &b) const {
-    if (const auto k = calc_detail::exact_rational_log(a, b))
-        return Rational(*k);
+    // A negative base's log is complex: (-1/2)^2 is 1/4, yet 2 is not its principal log.
+    if (b.numerator() > 0)
+        if (const auto k = calc_detail::exact_rational_log(a, b))
+            return Rational(*k);
     calc_detail::math_error();
 }
 
