@@ -470,6 +470,16 @@ def make_scalar_collection_expr(n: int) -> str:
     return "[" + ",".join(f"{i + 0.5}" for i in range(n)) + "]"
 
 
+def make_int_collection_expr(n: int) -> str:
+    """List of n integers: '[0,1,...]' (integers -> Int64 arm)."""
+    return "[" + ",".join(str(i) for i in range(n)) + "]"
+
+
+def make_zero_mean_collection_expr(n: int) -> str:
+    """List of n decimals in +-(i+0.5) pairs, whose sum is exactly 0 (double arm)."""
+    return "[" + ",".join(f"{(-1) ** i * (i // 2 + 0.5)}" for i in range(n)) + "]"
+
+
 def make_calc_collection_expr(n: int) -> str:
     """List of n single-op elements with decimal operands: '[0+1.5,1+2.5,...]'."""
     return "[" + ",".join(f"{i}+{i + 1.5}" for i in range(n)) + "]"
