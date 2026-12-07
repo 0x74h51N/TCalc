@@ -9,11 +9,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <type_traits>
 #include <variant>
 #include <vector>
+
+#include <boost/multiprecision/cpp_int.hpp>
 
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/errors.hpp"
@@ -31,6 +34,11 @@ constexpr int kPairMeanDivisor = 2;
 constexpr std::ptrdiff_t kMedianHalves = 2;
 /// A sample's variance needs two values to have one degree of freedom.
 constexpr std::size_t kMinSampleSize = 2;
+
+// cpp_int carries an __int128 total into BigReal exactly; a double would round it.
+BigReal big_of(__int128 total) {
+    return BigReal(boost::multiprecision::cpp_int(total));
+}
 
 // Neumaier (Kahan-Babuska-Neumaier) compensated sum: error ~2*eps, independent of
 // element count and magnitude spread (recovers low bits lost to cancellation).
@@ -222,6 +230,9 @@ CollectionItem Calculator::sum_scalar(std::span<const CollectionItem> items) con
         __int128 acc = 0;
         for (const auto &it : items)
             acc += std::get<std::int64_t>(it);
+        if (acc > (std::numeric_limits<std::int64_t>::max)() ||
+            acc < (std::numeric_limits<std::int64_t>::min)())
+            return big_of(acc);
         return static_cast<std::int64_t>(acc);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
         return neumaier_sum<T>(items);
@@ -254,6 +265,18 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
         }
         return calc_detail::checked_div(ss, BigReal(static_cast<long long>(Sample ? n - 1 : n)));
     } else {
+        if constexpr (std::is_same_v<T, std::int64_t>) {
+            // Past 2^53 the items' spread is lost to the double they pass through.
+            const auto past_double = [](const CollectionItem &it) {
+                return !double_holds(std::get<std::int64_t>(it));
+            };
+            if (std::ranges::any_of(items, past_double)) {
+                std::vector<CollectionItem> wide(items.begin(), items.end());
+                for (auto &it : wide)
+                    promote_item(it, ScalarArm::BigReal);
+                return variance_scalar<BigReal, Sample>(wide);
+            }
+        }
         const std::size_t n = items.size();
         if (Sample && n < kMinSampleSize)
             throw CalculatorError("sample variance needs at least 2 elements");
@@ -271,12 +294,11 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
 
 template <typename T, bool Sample>
 CollectionItem Calculator::stddev_scalar(std::span<const CollectionItem> items) const {
+    // The arm is the variance's, not T's: an Int64 column past 2^53 answers in BigReal.
     const CollectionItem v = variance_scalar<T, Sample>(items);
-    if constexpr (std::is_same_v<T, BigReal>) {
-        return CollectionItem{this->sqrt(std::get<BigReal>(v))};
-    } else {
-        return CollectionItem{std::sqrt(std::get<double>(v))};
-    }
+    if (const auto *b = std::get_if<BigReal>(&v))
+        return CollectionItem{this->sqrt(*b)};
+    return CollectionItem{std::sqrt(std::get<double>(v))};
 }
 
 CollectionItem Calculator::mean(const Collection &a) const {
