@@ -670,13 +670,18 @@ void unit_transcendental(TestContext &ctx) {
     TEST_CASE(ctx, "complex :: log domain throws", { EXPECT_THROWS(ctx, c.log(Z(0.0, 0.0))); });
     TEST_CASE(ctx, "complex :: ln domain throws", { EXPECT_THROWS(ctx, c.ln(Z(0.0, 0.0))); });
 
-    // A complex base has no ordering, so only what the type can express is guarded: zero,
-    // the same as the unary overload.
     TEST_CASE(ctx, "complex :: binary log of zero value throws", {
         EXPECT_THROWS(ctx, c.log(Z(0.0, 0.0), Z(2.0, 0.0)));
     });
     TEST_CASE(ctx, "complex :: binary log of zero base throws", {
         EXPECT_THROWS(ctx, c.log(Z(2.0, 0.0), Z(0.0, 0.0)));
+    });
+    // ln(1) is 0, so base one divides by zero: inf+infi, or nan+nani at value one (#301).
+    TEST_CASE(ctx, "complex :: binary log base one throws", {
+        EXPECT_THROWS(ctx, c.log(Z(-5.0, 0.0), Z(1.0, 0.0)));
+    });
+    TEST_CASE(ctx, "complex :: binary log of one at base one throws", {
+        EXPECT_THROWS(ctx, c.log(Z(1.0, 0.0), Z(1.0, 0.0)));
     });
     const Z log_binary = c.log(Z(100.0, 0.0), Z(10.0, 0.0));
     TEST_CASE(ctx, "complex :: log_10(100) real part", {
@@ -1029,13 +1034,18 @@ void unit_transcendental(TestContext &ctx) {
         EXPECT_TRUE(ctx, approx_big(c.pow(BC("10"), z_log), z, BF("1e-20")));
     });
 
-    // A complex base has no ordering, so only what the type can express is guarded: zero,
-    // the same as the unary overload.
     TEST_CASE(ctx, "bigcomplex :: binary log of zero value throws", {
         EXPECT_THROWS(ctx, c.log(BC("0"), BC("2")));
     });
     TEST_CASE(ctx, "bigcomplex :: binary log of zero base throws", {
         EXPECT_THROWS(ctx, c.log(BC("2"), BC("0")));
+    });
+    // ln(1) is 0, so base one divides by zero (#301).
+    TEST_CASE(ctx, "bigcomplex :: binary log base one throws", {
+        EXPECT_THROWS(ctx, c.log(BC("-5"), BC("1")));
+    });
+    TEST_CASE(ctx, "bigcomplex :: binary log of one at base one throws", {
+        EXPECT_THROWS(ctx, c.log(BC("1"), BC("1")));
     });
     const BC z_log_base2 = c.log(z, BC("2"));
     TEST_CASE(ctx, "bigcomplex :: binary log pow roundtrip", {
