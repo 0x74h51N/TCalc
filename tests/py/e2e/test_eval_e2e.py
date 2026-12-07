@@ -794,6 +794,20 @@ def _eval(expr: str) -> object:
         param(
             "\\sum_{n=3^{40}/3^{39}}^{5} n", "Rational", "12", id="sum-bigreal-exact-lower-bound"
         ),
+        param("sum(1,2,3)", "int", "6", id="reduction-guard-sum-int64"),
+        param(
+            "sum(9223372036854775807,1,-1)",
+            "int",
+            "9223372036854775807",
+            id="reduction-guard-sum-int64-back-in-range",
+        ),
+        param(
+            "\\sum_{n=1}^{3} 9007199254740993",
+            "Rational",
+            "27021597764222979",
+            id="reduction-guard-closed-form-in-int64",
+        ),
+        param("\\prod_{n=1}^{30} n", "BigReal", "2.65252859812191", id="reduction-guard-prod-big"),
         param("gcd(10^20+5,15)", "int", "15", id="gcd-bigreal-odd-past-int64"),
         param("gcd(3^40,3^39)", "int", "4052555153018976267", id="gcd-powers-of-three-past-int64"),
         param("gcd(2^62,4)", "int", "4", id="gcd-two-to-62"),
@@ -1684,6 +1698,42 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
     held = Decimal(calc_native.decimal_text(out, 75))
     assert held != held.to_integral_value()
     assert Decimal(format_result(out)) == Decimal(shown)
+
+
+# The golden table compares a collection's items with `==`, which a BigReal item has no
+# overload for; the result line's text reads every item of a list or a point.
+@pytest.mark.parametrize(
+    ("expr", "written"),
+    [
+        param("mean(1,2)", "1.5", id="reduction-guard-mean"),
+        param("mean(1,2,4)", "2.333333333333333", id="reduction-guard-mean-rounded"),
+        param("median(1,2)", "1.5", id="reduction-guard-median"),
+        param(
+            "median(9007199254740993,9007199254740995,1)",
+            "9007199254740993",
+            id="reduction-guard-median-odd-past-2-53",
+        ),
+        param(
+            "mean(9007199254740993,9007199254740993)",
+            "9.007199254740992e+15",
+            id="reduction-guard-mean-past-2-53-is-double",
+        ),
+        param(
+            "median(9223372036854775807,9223372036854775805)",
+            "9.223372036854776e+18",
+            id="reduction-guard-median-near-int64-max-is-double",
+        ),
+        param("var(1,2,3)", "1", id="reduction-guard-var"),
+        param("mean(1,-1)", "0", id="reduction-guard-mean-zero"),
+        param("sum(0.5,-0.5)", "0", id="reduction-guard-sum-zero"),
+        param("mean((1,1),(-1,1))", "(0, 1)", id="reduction-guard-point-zero-part"),
+        param("max(1e308,1.7e308)", "1.7e+308", id="reduction-guard-max-near-double-max"),
+    ],
+)
+def test_reduction_result_text(expr: str, written: str) -> None:
+    from tcalc.ui.controller.utils import format_result
+
+    assert format_result(_eval(expr)) == written
 
 
 @dataclass(frozen=True)
