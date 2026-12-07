@@ -84,6 +84,8 @@ struct ApplyCall {
 using ApplyArmCase = Case<ApplyCall, Arm>;
 /// Case row for apply where the exact result is the claim; Value equality carries the arm.
 using ApplyValueCase = Case<ApplyCall, Value>;
+/// Case row for apply where the call itself must raise.
+using ApplyRejectCase = Case<ApplyCall, std::monostate>;
 /// Case row for coerce where the arm every operand lands on is the claim.
 using CoerceArmCase = Case<std::vector<Value>, Arm>;
 /// Operand pair and operation for the symbolic scalar table: `op` is one of * / + -.
@@ -721,6 +723,10 @@ void unit_eval(TestContext &ctx) {
         {.id = "atan(1e400 in BigReal) runs the BigReal arm",
          .input = {OpId::Atan, {Value{BigReal("1e400")}}},
          .expected = Arm::Big},
+        // #301: a negative BigReal base promotes the pair to BigComplex, not a Math error.
+        {.id = "log(5, -1e400 in BigReal) runs the BigComplex arm",
+         .input = {OpId::Log, {Value{std::int64_t{5}}, Value{BigReal("-1e400")}}},
+         .expected = Arm::BigCx},
     };
 
     for (const auto &tc : range_promotion_arm_cases) {
@@ -927,6 +933,30 @@ void unit_eval(TestContext &ctx) {
                 {Value{Rational(0)}, Value{Rational(2)}},
                 Calculator::AngleUnit::RAD));
     });
+    // A value or base that leaves the reals reaches the complex kernels, where base 1
+    // divided by its log of zero (#301).
+    const std::vector<ApplyRejectCase> log_base_one_cases = {
+        {.id = "log of 2i at base 1",
+         .input = {OpId::Log, {Value{Complex(0.0, 2.0)}, Value{std::int64_t{1}}}}},
+        {.id = "log of a double -pi at base 1",
+         .input = {OpId::Log, {Value{-std::numbers::pi}, Value{std::int64_t{1}}}}},
+        {.id = "log of -1e400 in BigReal at base 1",
+         .input = {OpId::Log, {Value{BigReal("-1e400")}, Value{std::int64_t{1}}}}},
+        {.id = "log of -5 at a double base 1",
+         .input = {OpId::Log, {Value{std::int64_t{-5}}, Value{1.0}}}},
+        {.id = "log of 1+0i at base 1",
+         .input = {OpId::Log, {Value{Complex(1.0, 0.0)}, Value{std::int64_t{1}}}}},
+        {.id = "log of 1 at base 1+0i",
+         .input = {OpId::Log, {Value{std::int64_t{1}}, Value{Complex(1.0, 0.0)}}}},
+        {.id = "log of 5 at base 1+0i",
+         .input = {OpId::Log, {Value{std::int64_t{5}}, Value{Complex(1.0, 0.0)}}}},
+    };
+    for (const auto &tc : log_base_one_cases) {
+        test_detail::with_case(ctx, std::string("apply :: ") + tc.id + " is an error", [&] {
+            EXPECT_THROWS(
+                ctx, apply(Calculator{}, tc.input.op, tc.input.args, Calculator::AngleUnit::RAD));
+        });
+    }
 
     // A bare `log 8` reaches apply with one operand, so the base it falls back to lives on
     // the op's own row rather than at each of the spellings that can leave it out.
@@ -1416,6 +1446,27 @@ void unit_eval(TestContext &ctx) {
          .input = {OpId::Root, {Value{Rational(kI64Min, 3)}, Value{Rational(-8)}}},
          .expected = Value{Complex(0.00451485998920783, -0.0018701162397455288)},
          .tol = 0},
+        // #301: a negative log base is complex whatever the value's sign, python-flint values.
+        {.id = "log :: 8 at base -2 is complex",
+         .input = {OpId::Log, {Value{std::int64_t{8}}, Value{std::int64_t{-2}}}},
+         .expected = Value{Complex(0.1392609706362244, -0.6311808726237906)},
+         .tol = kUlpsTol},
+        {.id = "log :: a double 8 at a double base -2 is complex",
+         .input = {OpId::Log, {Value{8.0}, Value{-2.0}}},
+         .expected = Value{Complex(0.1392609706362244, -0.6311808726237906)},
+         .tol = kUlpsTol},
+        {.id = "log :: 4 at base -2 is complex",
+         .input = {OpId::Log, {Value{std::int64_t{4}}, Value{std::int64_t{-2}}}},
+         .expected = Value{Complex(0.09284064709081626, -0.4207872484158604)},
+         .tol = kUlpsTol},
+        {.id = "log :: 5 at base -1 is complex",
+         .input = {OpId::Log, {Value{std::int64_t{5}}, Value{std::int64_t{-1}}}},
+         .expected = Value{Complex(0.0, -0.5122999987267761)},
+         .tol = kUlpsTol},
+        {.id = "log :: 5 at a double base -pi is complex",
+         .input = {OpId::Log, {Value{std::int64_t{5}}, Value{-std::numbers::pi}}},
+         .expected = Value{Complex(0.16479158134795802, -0.4522534335268495)},
+         .tol = kUlpsTol},
     };
 
     for (const auto &tc : negative_base_apply_cases) {
