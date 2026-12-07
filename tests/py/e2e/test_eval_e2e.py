@@ -1321,6 +1321,21 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
         param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
         param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
+        param("sum(9223372036854775807,1)", "9223372036854775808", id="sum-int64-past-max"),
+        param(
+            "sum(9223372036854775807,9223372036854775807)",
+            "18446744073709551614",
+            id="sum-int64-twice-max",
+        ),
+        param("sum(-9223372036854775807,-2)", "-9223372036854775809", id="sum-int64-past-min"),
+        param(
+            "sum(-9223372036854775807,-9223372036854775807)",
+            "-18446744073709551614",
+            id="sum-int64-twice-min",
+        ),
+        param("var(9007199254740993,9007199254740995)", "2", id="var-int64-past-2-53"),
+        param("varp(9007199254740993,9007199254740995)", "1", id="varp-int64-past-2-53"),
+        param("var(9223372036854775807,9223372036854775805)", "2", id="var-int64-near-max"),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -1468,6 +1483,11 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
         param("lcm(2^{6000},3^{5000})", str(2**6000 * 3**5000), id="lcm-under-bit-bound"),
         param(
             "lcm(19^{3857},1)", str(Context(prec=100).power(19, 3857)), id="lcm-power-at-bit-bound"
+        ),
+        param(
+            "std(9007199254740993,9007199254740995)",
+            str(Context(prec=100).sqrt(2)),
+            id="std-int64-past-2-53",
         ),
     ],
 )
@@ -1730,6 +1750,16 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         param("max(1e308,1.7e308)", "1.7e+308", id="reduction-guard-max-near-double-max"),
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
+        param(
+            "sum((9223372036854775807,1),(1,1))",
+            "(9223372036854775808, 2)",
+            id="sum-int64-point-past-max",
+        ),
+        param(
+            "varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2))",
+            "(2.6666666666666666667, 0.2222222222222222)",
+            id="varp-int64-point-past-2-53",
+        ),
     ],
 )
 def test_reduction_result_text(expr: str, written: str) -> None:

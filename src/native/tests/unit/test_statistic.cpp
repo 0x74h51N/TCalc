@@ -11,6 +11,7 @@
 #include "types.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -293,4 +294,45 @@ void unit_statistic(TestContext &ctx) {
         const auto v15 = calc.variance(list({t, t + BigReal(3), t + BigReal(6), t + BigReal(9)}));
         EXPECT_EQ(ctx, std::get<BigReal>(v15) - BigReal(15), BigReal(0));
     });
+
+    // ---- Int64 past its range ------------------------------------------
+    // The total or the squared spread leaves int64 or double; the exact answer is a BigReal.
+    struct Int64ReduceCase {
+        const char *id;
+        CollectionItem (Calculator::*fn)(const Collection &) const;
+        std::vector<CollectionItem> items;
+        const char *expected;
+    };
+    constexpr std::int64_t kMax = (std::numeric_limits<std::int64_t>::max)();
+    const std::vector<Int64ReduceCase> int64_reduce_cases = {
+        {.id = "sum :: past int64 max",
+         .fn = &Calculator::sum,
+         .items = {kMax, std::int64_t{1}},
+         .expected = "9223372036854775808"},
+        {.id = "sum :: past int64 min",
+         .fn = &Calculator::sum,
+         .items = {-kMax, std::int64_t{-2}},
+         .expected = "-9223372036854775809"},
+        {.id = "var :: items past 2^53",
+         .fn = &Calculator::variance,
+         .items = {std::int64_t{9007199254740993}, std::int64_t{9007199254740995}},
+         .expected = "2"},
+        {.id = "varp :: items past 2^53",
+         .fn = &Calculator::variance_pop,
+         .items = {std::int64_t{9007199254740993}, std::int64_t{9007199254740995}},
+         .expected = "1"},
+        {.id = "var :: items near int64 max",
+         .fn = &Calculator::variance,
+         .items = {kMax, kMax - 2},
+         .expected = "2"},
+    };
+    for (const auto &c : int64_reduce_cases) {
+        test_detail::with_case(ctx, c.id, [&] {
+            const auto r = (calc.*c.fn)(list(c.items));
+            // get_if: a wrong arm fails the index check without aborting the suite.
+            EXPECT_EQ(ctx, r.index(), 2u);
+            if (const auto *b = std::get_if<BigReal>(&r))
+                EXPECT_EQ(ctx, *b, BigReal(c.expected));
+        });
+    }
 }
