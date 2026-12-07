@@ -730,6 +730,16 @@ def _eval(expr: str) -> object:
             "0.001747404680629329-5.960294067108029e-06i",
             id="log-negative-bigreal-base",
         ),
+        # log_b(b^k) is k only where k ln(b) is the principal ln(b^k): never at a negative or
+        # complex base, where i^{5} is i and log_{i} of it is 1 (#301).
+        param(
+            "log_{-2}((-2)^{2})",
+            "complex",
+            (0.09284064709081626, -0.4207872484158604),
+            id="log-of-power-negative-base-even-exponent",
+        ),
+        param("log_{i}(i^{5})", "complex", (1.0, 0.0), id="log-of-power-complex-base"),
+        param("log_{i}(i^{4})", "complex", (0.0, 0.0), id="log-of-power-complex-base-to-one"),
         # gcd and lcm of a whole operand past int64 (#247)
         param("gcd(1e19,10)", "int", "10", id="gcd-double-past-2-63"),
         param("gcd(-1e19,5)", "int", "5", id="gcd-negative-double-past-2-63"),
