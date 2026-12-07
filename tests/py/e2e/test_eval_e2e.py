@@ -936,6 +936,15 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("log_{0}(0^{2})", None, id="log-of-power-base-zero-raises"),
         param("log_{2}0", None, id="log-of-zero-raises"),
         param("log_{2}", None, id="log-without-a-value-raises"),
+        # A value or base that leaves the reals reaches the complex kernels, where base one
+        # divided by ln(1) = 0 (#301).
+        param("log_{1}(2i)", "Math error", id="log-base-one-complex-value-raises"),
+        param("log_{1}(-π)", "Math error", id="log-base-one-negative-double-raises"),
+        param("log_{1}(-10^{400})", "Math error", id="log-base-one-negative-bigreal-raises"),
+        param("log_{e^{0}}(-5)", "Math error", id="log-computed-base-one-negative-raises"),
+        param("log_{1}(1+0i)", "Math error", id="log-of-complex-one-base-one-raises"),
+        param("log_{1+0i}(1)", "Math error", id="log-complex-base-one-of-one-raises"),
+        param("log_{1+0i}(5)", "Math error", id="log-complex-base-one-raises"),
         # fold_script claims a script for the operator before it, never for a name, so this
         # is the logarithm of a variable and not a base-two log left without a value.
         param("log y_{2}", "undefined variable y_2", id="log-of-subscripted-variable"),
