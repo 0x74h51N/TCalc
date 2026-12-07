@@ -1097,7 +1097,7 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
 inline std::optional<Value> exact_log(const Calculator &, std::span<const Value> args) {
     const auto &x = std::get<Rational>(args[0]);
     const auto &b = std::get<Rational>(args[1]);
-    if (b.numerator() <= 0)
+    if (b.numerator() == 0)
         return std::nullopt;
     calc_detail::require(x.numerator() != 0 && b != Rational(1));
     constexpr long double pi = std::numbers::pi_v<long double>;
@@ -1110,9 +1110,17 @@ inline std::optional<Value> exact_log(const Calculator &, std::span<const Value>
                         : Value{real};
     }
     const long double ln_b = calc_detail::log_fraction(b);
-    const auto real = static_cast<double>(ln_x / ln_b);
-    return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
-                    : Value{real};
+    if (b.numerator() > 0) {
+        const auto real = static_cast<double>(ln_x / ln_b);
+        return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
+                        : Value{real};
+    }
+    // A negative base's log is ln|b| + iπ, so the answer is the quotient of two complex logs.
+    const long double arg_x = negative ? pi : 0;
+    const long double norm = ln_b * ln_b + pi * pi;
+    return Value{Calculator::Complex(
+        static_cast<double>((ln_x * ln_b + arg_x * pi) / norm),
+        static_cast<double>((arg_x * ln_b - ln_x * pi) / norm))};
 }
 
 /// x*y with one division at the end, the checked one.
