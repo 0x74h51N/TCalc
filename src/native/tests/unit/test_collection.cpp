@@ -8,6 +8,7 @@
 #include "internal/test_helpers.hpp"
 #include "parser/pub/parser.hpp"
 #include "types.hpp"
+#include "value.hpp"
 
 #include <memory>
 #include <stdexcept>
@@ -152,4 +153,19 @@ void unit_collection(TestContext &ctx) {
         EXPECT_EQ(ctx, c.items()[0].index(), 2u);
         EXPECT_EQ(ctx, c.items()[1].index(), 2u);
     });
+
+    test_detail::with_case(ctx, "collection :: double joins big_real by its shortest decimal", [&] {
+        tcalc::Collection c{K::List, {0.1, BigReal("1e400")}};
+        EXPECT_EQ(ctx, std::get<BigReal>(c.items()[0]), BigReal("0.1"));
+    });
+
+    test_detail::with_case(
+        ctx, "collection :: complex joins big_complex by its shortest decimal", [&] {
+            tcalc::Collection c{
+                K::List, {Complex(0.1, 0.2), tcalc::to_big_complex(BigReal("1e400"))}};
+            const auto &z = std::get<BigComplex>(c.items()[0]);
+            const auto want = tcalc::to_big_complex(Complex(0.1, 0.2));
+            EXPECT_EQ(ctx, BigReal(z.real()), BigReal(want.real()));
+            EXPECT_EQ(ctx, BigReal(z.imag()), BigReal(want.imag()));
+        });
 }

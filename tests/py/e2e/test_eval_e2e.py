@@ -1728,6 +1728,8 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         param("sum(0.5,-0.5)", "0", id="reduction-guard-sum-zero"),
         param("mean((1,1),(-1,1))", "(0, 1)", id="reduction-guard-point-zero-part"),
         param("max(1e308,1.7e308)", "1.7e+308", id="reduction-guard-max-near-double-max"),
+        param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
+        param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
     ],
 )
 def test_reduction_result_text(expr: str, written: str) -> None:
