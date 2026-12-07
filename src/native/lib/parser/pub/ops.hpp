@@ -1231,9 +1231,10 @@ inline constexpr std::array kOpRows = {
         with_exact_retry(
             with_domain(
                 binary(OpId::Log, TCALC_CALL(log)),
-                // The value leaving the real domain promotes to complex. An invalid base is a
-                // math error the kernel raises, not a promotion: log base 1 has no complex answer.
-                [](const auto &x, const auto &) { return x <= 0.0; }),
+                // A value or a base leaving the real domain promotes to complex, so a negative
+                // base answers whatever the value's sign. Base 0 and 1 have no complex answer
+                // either: those are math errors the kernel raises, not a promotion.
+                [](const auto &x, const auto &b) { return x <= 0.0 || b < 0.0; }),
             detail::exact_log),
         kDecimalBase),
     with_domain(
