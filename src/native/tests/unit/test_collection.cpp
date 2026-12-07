@@ -164,8 +164,7 @@ void unit_collection(TestContext &ctx) {
             tcalc::Collection c{
                 K::List, {Complex(0.1, 0.2), tcalc::to_big_complex(BigReal("1e400"))}};
             const auto &z = std::get<BigComplex>(c.items()[0]);
-            const auto want = tcalc::to_big_complex(Complex(0.1, 0.2));
-            EXPECT_EQ(ctx, BigReal(z.real()), BigReal(want.real()));
-            EXPECT_EQ(ctx, BigReal(z.imag()), BigReal(want.imag()));
+            EXPECT_EQ(ctx, z.real(), BigComplex::value_type("0.1"));
+            EXPECT_EQ(ctx, z.imag(), BigComplex::value_type("0.2"));
         });
 }
