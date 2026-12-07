@@ -704,6 +704,67 @@ def _eval(expr: str) -> object:
             (1.0928406470908163, -0.42078724841586035),
             id="log-of-power-negative-base-declines-to-numeric",
         ),
+        # A negative base takes its principal value whatever the value's sign (#301).
+        param(
+            "log_{-2}(8)",
+            "complex",
+            (0.1392609706362244, -0.6311808726237906),
+            id="log-negative-base-positive-value",
+        ),
+        param(
+            "log_{-2}(4)",
+            "complex",
+            (0.09284064709081626, -0.4207872484158604),
+            id="log-negative-base-even-power-value",
+        ),
+        param("log_{-1}(5)", "complex", (0.0, -0.5122999987267761), id="log-base-minus-one"),
+        param(
+            "log_{-π}(5)",
+            "complex",
+            (0.16479158134795802, -0.4522534335268495),
+            id="log-negative-double-base",
+        ),
+        param(
+            "log_{-10^{400}}(5)",
+            "BigComplex",
+            "0.001747404680629329-5.960294067108029e-06i",
+            id="log-negative-bigreal-base",
+        ),
+        # log_b(b^k) is k only where k ln(b) is the principal ln(b^k): never at a negative or
+        # complex base, where i^{5} is i and log_{i} of it is 1 (#301).
+        param(
+            "log_{-2}((-2)^{2})",
+            "complex",
+            (0.09284064709081626, -0.4207872484158604),
+            id="log-of-power-negative-base-even-exponent",
+        ),
+        param("log_{i}(i^{5})", "complex", (1.0, 0.0), id="log-of-power-complex-base"),
+        param("log_{i}(i^{4})", "complex", (0.0, 0.0), id="log-of-power-complex-base-to-one"),
+        param(
+            "log_{-1/2}(1/4)",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-negative-fraction-base",
+        ),
+        param(
+            "log_{-0.5}(0.25)",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-negative-decimal-base",
+        ),
+        param(
+            "log_{-1/2}((-1/2)^{2})",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-of-power-negative-fraction-base",
+        ),
+        # A complex exponent leaves the principal strip at a positive base too: 10 ln 2 is past π.
+        param(
+            "log_{2}(2^{10i})",
+            "complex",
+            (0.0, 0.9352797163456124),
+            id="log-of-power-complex-exponent",
+        ),
         # gcd and lcm of a whole operand past int64 (#247)
         param("gcd(1e19,10)", "int", "10", id="gcd-double-past-2-63"),
         param("gcd(-1e19,5)", "int", "5", id="gcd-negative-double-past-2-63"),
@@ -936,6 +997,20 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("log_{0}(0^{2})", None, id="log-of-power-base-zero-raises"),
         param("log_{2}0", None, id="log-of-zero-raises"),
         param("log_{2}", None, id="log-without-a-value-raises"),
+        # A value or base that leaves the reals reaches the complex kernels, where base one
+        # divided by ln(1) = 0 (#301).
+        param("log_{1}(2i)", "Math error", id="log-base-one-complex-value-raises"),
+        param("log_{1}(-π)", "Math error", id="log-base-one-negative-double-raises"),
+        param("log_{1}(-10^{400})", "Math error", id="log-base-one-negative-bigreal-raises"),
+        param("log_{e^{0}}(-5)", "Math error", id="log-computed-base-one-negative-raises"),
+        param("log_{1}(1+0i)", "Math error", id="log-of-complex-one-base-one-raises"),
+        param("log_{1+0i}(1)", "Math error", id="log-complex-base-one-of-one-raises"),
+        param("log_{1+0i}(5)", "Math error", id="log-complex-base-one-raises"),
+        param(
+            "log_{2}(2^{[1,2]})",
+            "unsupported operand type for pow",
+            id="log-of-power-list-exponent-keeps-pow-error",
+        ),
         # fold_script claims a script for the operator before it, never for a name, so this
         # is the logarithm of a variable and not a base-two log left without a value.
         param("log y_{2}", "undefined variable y_2", id="log-of-subscripted-variable"),

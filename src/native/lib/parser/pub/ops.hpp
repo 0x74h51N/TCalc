@@ -1097,7 +1097,7 @@ inline Value exact_power(const Calculator &c, const Rational &x, const Rational 
 inline std::optional<Value> exact_log(const Calculator &, std::span<const Value> args) {
     const auto &x = std::get<Rational>(args[0]);
     const auto &b = std::get<Rational>(args[1]);
-    if (b.numerator() <= 0)
+    if (b.numerator() == 0)
         return std::nullopt;
     calc_detail::require(x.numerator() != 0 && b != Rational(1));
     constexpr long double pi = std::numbers::pi_v<long double>;
@@ -1110,9 +1110,17 @@ inline std::optional<Value> exact_log(const Calculator &, std::span<const Value>
                         : Value{real};
     }
     const long double ln_b = calc_detail::log_fraction(b);
-    const auto real = static_cast<double>(ln_x / ln_b);
-    return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
-                    : Value{real};
+    if (b.numerator() > 0) {
+        const auto real = static_cast<double>(ln_x / ln_b);
+        return negative ? Value{Calculator::Complex(real, static_cast<double>(pi / ln_b))}
+                        : Value{real};
+    }
+    // A negative base's log is ln|b| + iπ, so the answer is the quotient of two complex logs.
+    const long double arg_x = negative ? pi : 0;
+    const long double norm = ln_b * ln_b + pi * pi;
+    return Value{Calculator::Complex(
+        static_cast<double>((ln_x * ln_b + arg_x * pi) / norm),
+        static_cast<double>((arg_x * ln_b - ln_x * pi) / norm))};
 }
 
 /// x*y with one division at the end, the checked one.
@@ -1231,9 +1239,10 @@ inline constexpr std::array kOpRows = {
         with_exact_retry(
             with_domain(
                 binary(OpId::Log, TCALC_CALL(log)),
-                // The value leaving the real domain promotes to complex. An invalid base is a
-                // math error the kernel raises, not a promotion: log base 1 has no complex answer.
-                [](const auto &x, const auto &) { return x <= 0.0; }),
+                // A value or a base leaving the real domain promotes to complex, so a negative
+                // base answers whatever the value's sign. Base 0 and 1 have no complex answer
+                // either: those are math errors the kernel raises, not a promotion.
+                [](const auto &x, const auto &b) { return x <= 0.0 || b < 0.0; }),
             detail::exact_log),
         kDecimalBase),
     with_domain(

@@ -475,6 +475,20 @@ void unit_transcendental(TestContext &ctx) {
          .fn = RAT_BIN_FN(log),
          .value = Rational(0),
          .base = Rational(2)},
+        // A negative base's log is complex, so the exact arm leaves it to the retry, never
+        // answering the exponent (#301).
+        {.id = "log of 1/4 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(1, 4),
+         .base = Rational(-1, 2)},
+        {.id = "log of 4 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(4),
+         .base = Rational(-1, 2)},
+        {.id = "log of 1 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(1),
+         .base = Rational(-1, 2)},
     };
 
     for (const auto &tc : log_reject_cases) {
@@ -670,13 +684,18 @@ void unit_transcendental(TestContext &ctx) {
     TEST_CASE(ctx, "complex :: log domain throws", { EXPECT_THROWS(ctx, c.log(Z(0.0, 0.0))); });
     TEST_CASE(ctx, "complex :: ln domain throws", { EXPECT_THROWS(ctx, c.ln(Z(0.0, 0.0))); });
 
-    // A complex base has no ordering, so only what the type can express is guarded: zero,
-    // the same as the unary overload.
     TEST_CASE(ctx, "complex :: binary log of zero value throws", {
         EXPECT_THROWS(ctx, c.log(Z(0.0, 0.0), Z(2.0, 0.0)));
     });
     TEST_CASE(ctx, "complex :: binary log of zero base throws", {
         EXPECT_THROWS(ctx, c.log(Z(2.0, 0.0), Z(0.0, 0.0)));
+    });
+    // ln(1) is 0, so base one divides by zero: inf+infi, or nan+nani at value one (#301).
+    TEST_CASE(ctx, "complex :: binary log base one throws", {
+        EXPECT_THROWS(ctx, c.log(Z(-5.0, 0.0), Z(1.0, 0.0)));
+    });
+    TEST_CASE(ctx, "complex :: binary log of one at base one throws", {
+        EXPECT_THROWS(ctx, c.log(Z(1.0, 0.0), Z(1.0, 0.0)));
     });
     const Z log_binary = c.log(Z(100.0, 0.0), Z(10.0, 0.0));
     TEST_CASE(ctx, "complex :: log_10(100) real part", {
@@ -1029,13 +1048,18 @@ void unit_transcendental(TestContext &ctx) {
         EXPECT_TRUE(ctx, approx_big(c.pow(BC("10"), z_log), z, BF("1e-20")));
     });
 
-    // A complex base has no ordering, so only what the type can express is guarded: zero,
-    // the same as the unary overload.
     TEST_CASE(ctx, "bigcomplex :: binary log of zero value throws", {
         EXPECT_THROWS(ctx, c.log(BC("0"), BC("2")));
     });
     TEST_CASE(ctx, "bigcomplex :: binary log of zero base throws", {
         EXPECT_THROWS(ctx, c.log(BC("2"), BC("0")));
+    });
+    // ln(1) is 0, so base one divides by zero (#301).
+    TEST_CASE(ctx, "bigcomplex :: binary log base one throws", {
+        EXPECT_THROWS(ctx, c.log(BC("-5"), BC("1")));
+    });
+    TEST_CASE(ctx, "bigcomplex :: binary log of one at base one throws", {
+        EXPECT_THROWS(ctx, c.log(BC("1"), BC("1")));
     });
     const BC z_log_base2 = c.log(z, BC("2"));
     TEST_CASE(ctx, "bigcomplex :: binary log pow roundtrip", {

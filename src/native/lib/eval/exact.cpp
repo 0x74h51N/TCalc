@@ -264,27 +264,27 @@ std::optional<Value> log_of_power(
     // An empty exponent is zero, which latex_operands supplies and eval_row does not.
     if (lx.kind != LatexKind::Pow || lx.right.empty() || !base_matches(lx.left, base, OpId::Log))
         return std::nullopt;
-    // The identity holds only where a logarithm in this base exists, and the kernel is what
-    // decides that. log_b(1) runs the base guard against a value that cannot promote on its
-    // own, so an invalid base fails the probe exactly where the numeric path's real arm
-    // would; the probe's answer itself is discarded. lx.left is the base either way, since
-    // base_matches has already tied it to the logarithm's own.
-    //
-    // A base the probe rejects can still answer through the numeric path once the actual
-    // value promotes to complex (a negative base raised to an odd power, say, is itself
-    // negative, and the complex kernel never re-checks the base). So the probe's own error
-    // is not this rule's to raise: on failure it declines instead, the same as a structural
-    // mismatch would, and lets the ordinary evaluation of the whole row decide.
+    // The identity holds only at a base whose logarithm is real: at a negative or complex base
+    // k ln(b) can leave the principal value's strip, and i^{5} is i, whose log_{i} is 1 (#301).
+    // log_b(1) asks the kernel: base 0 and 1 throw, a negative or complex base answers a complex
+    // zero, and either way the row's ordinary evaluation decides, errors included. lx.left is
+    // the base, since base_matches has already tied it to the logarithm's own.
     try {
-        apply(
-            c,
-            OpId::Log,
-            std::vector<Value>{Value{std::int64_t{1}}, eval_row(lx.left, c, unit)},
-            unit);
+        if (!is_num_or_big(apply(
+                c,
+                OpId::Log,
+                std::vector<Value>{Value{std::int64_t{1}}, eval_row(lx.left, c, unit)},
+                unit)))
+            return std::nullopt;
     } catch (const CalculatorError &) {
         return std::nullopt;
     }
-    return eval_row(lx.right, c, unit);
+    // A complex k leaves the strip at a positive base too (10 ln 2 is past π), and a list is
+    // no exponent at all: the ordinary evaluation gives the principal value or pow's error.
+    Value k = eval_row(lx.right, c, unit);
+    if (!is_num_or_big(k))
+        return std::nullopt;
+    return k;
 }
 
 /// The forms gcd and lcm read from their tokens, since past 72 digits their value reaches the
