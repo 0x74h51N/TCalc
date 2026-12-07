@@ -5,6 +5,7 @@
  */
 
 #include "collection/collection.hpp"
+#include "value.hpp"
 
 #include <algorithm>
 #include <type_traits>
@@ -76,16 +77,8 @@ BigComplex i64_to_bigcomplex(std::int64_t n) {
     return BigComplex(BF(n), BF(0));
 }
 
-BigReal double_to_bigreal(double d) {
-    return BigReal(d);
-}
-
 Complex double_to_complex(double d) {
     return Complex(d, 0.0);
-}
-
-BigComplex double_to_bigcomplex(double d) {
-    return BigComplex(BF(d), BF(0));
 }
 
 Complex bigreal_to_complex(const BigReal &r) {
@@ -94,10 +87,6 @@ Complex bigreal_to_complex(const BigReal &r) {
 
 BigComplex bigreal_to_bigcomplex(const BigReal &r) {
     return BigComplex(bigreal_to_bf(r), BF(0));
-}
-
-BigComplex complex_to_bigcomplex(const Complex &c) {
-    return BigComplex(BF(c.real()), BF(c.imag()));
 }
 
 } // namespace
@@ -136,13 +125,13 @@ void promote_item(CollectionItem &it, ScalarArm target) {
                 case ScalarArm::Double:
                     return;
                 case ScalarArm::BigReal:
-                    it = double_to_bigreal(v);
+                    it = to_big(v);
                     return;
                 case ScalarArm::Complex:
                     it = double_to_complex(v);
                     return;
                 case ScalarArm::BigComplex:
-                    it = double_to_bigcomplex(v);
+                    it = to_big_complex(v);
                     return;
                 }
             } else if constexpr (std::is_same_v<T, BigReal>) {
@@ -166,7 +155,7 @@ void promote_item(CollectionItem &it, ScalarArm target) {
                 case ScalarArm::Complex:
                     return;
                 case ScalarArm::BigComplex:
-                    it = complex_to_bigcomplex(v);
+                    it = to_big_complex(v);
                     return;
                 }
             }
