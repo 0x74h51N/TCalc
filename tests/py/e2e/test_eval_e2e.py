@@ -704,6 +704,32 @@ def _eval(expr: str) -> object:
             (1.0928406470908163, -0.42078724841586035),
             id="log-of-power-negative-base-declines-to-numeric",
         ),
+        # A negative base takes its principal value whatever the value's sign (#301).
+        param(
+            "log_{-2}(8)",
+            "complex",
+            (0.1392609706362244, -0.6311808726237906),
+            id="log-negative-base-positive-value",
+        ),
+        param(
+            "log_{-2}(4)",
+            "complex",
+            (0.09284064709081626, -0.4207872484158604),
+            id="log-negative-base-even-power-value",
+        ),
+        param("log_{-1}(5)", "complex", (0.0, -0.5122999987267761), id="log-base-minus-one"),
+        param(
+            "log_{-π}(5)",
+            "complex",
+            (0.16479158134795802, -0.4522534335268495),
+            id="log-negative-double-base",
+        ),
+        param(
+            "log_{-10^{400}}(5)",
+            "BigComplex",
+            "0.001747404680629329-5.960294067108029e-06i",
+            id="log-negative-bigreal-base",
+        ),
         # gcd and lcm of a whole operand past int64 (#247)
         param("gcd(1e19,10)", "int", "10", id="gcd-double-past-2-63"),
         param("gcd(-1e19,5)", "int", "5", id="gcd-negative-double-past-2-63"),
