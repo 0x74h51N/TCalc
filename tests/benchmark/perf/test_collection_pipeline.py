@@ -21,10 +21,13 @@ from tests.benchmark.expressions import (
     COLLECTION_TOKENIZE_CALC_THRESHOLDS_MS,
     COLLECTION_TOKENIZE_SCALAR_THRESHOLDS_MS,
     make_calc_collection_expr,
+    make_constant_collection_expr,
     make_int_collection_expr,
+    make_past_2_53_collection_expr,
     make_pipeline_func,
     make_scalar_collection_expr,
     make_tokenize_func,
+    make_with_zero_collection_expr,
     make_zero_mean_collection_expr,
 )
 
@@ -104,16 +107,18 @@ def test_collection_e2e_calc(benchmark, name: str):
     )
 
 
-AGG_OPS = ("mean", "median", "max", "sum", "var")
-# The values a reducer meets: decimals (the double arm), integers (the Int64 arm), and
-# decimals summing to 0, whose zero result is checked again in BigReal. zero-mean stays on
-# the HOT tiers: the ASSIGN tiers reach 1,000,000 items.
+AGG_OPS = ("mean", "median", "min", "max", "sum", "var")
+# The values a reducer meets: decimals (the double arm), integers (the Int64 arm), lists
+# whose result is a double 0 (zero-mean: sum, mean, median; with-zero: min; constant: var),
+# and integers past 2^53 (var in BigReal).
 AGG_VALUES = {
     "decimal": make_scalar_collection_expr,
     "int": make_int_collection_expr,
     "zero-mean": make_zero_mean_collection_expr,
+    "with-zero": make_with_zero_collection_expr,
+    "constant": make_constant_collection_expr,
+    "past-2-53": make_past_2_53_collection_expr,
 }
-AGG_ASSIGN_VALUES = ("decimal", "int")
 
 
 def _agg_name(op: str, name: str, values: str) -> str:
@@ -148,7 +153,7 @@ def test_collection_aggregation_hot(benchmark, name: str, op: str, values: str):
 
 
 @pytest.mark.benchmark
-@pytest.mark.parametrize("values", AGG_ASSIGN_VALUES)
+@pytest.mark.parametrize("values", list(AGG_VALUES))
 @pytest.mark.parametrize("op", AGG_OPS)
 @pytest.mark.parametrize("name", AGG_ASSIGN_TIERS)
 def test_collection_aggregation_assign(benchmark, name: str, op: str, values: str):
