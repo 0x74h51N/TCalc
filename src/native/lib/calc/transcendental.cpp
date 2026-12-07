@@ -285,10 +285,10 @@ Calculator::Complex Calculator::log(Complex a) const {
 }
 
 Calculator::Complex Calculator::log(Complex a, Complex b) const {
-    // A complex base has no ordering, so there is no b != 1 shortcut to write here: only
-    // what the type can express is guarded, the same as the unary overload above.
     calc_detail::require_nonzero(a);
     calc_detail::require_nonzero(b);
+    // ln(b) is zero only at b = 1, the one base the division cannot take.
+    calc_detail::require(b != 1.0);
     return std::log(a) / std::log(b);
 }
 
@@ -331,10 +331,10 @@ BigComplex Calculator::log(const BigComplex &a) const {
 }
 
 BigComplex Calculator::log(const BigComplex &a, const BigComplex &b) const {
-    // Same reasoning as the Complex overload: no ordering on a complex base, so guard only
-    // what the type can express.
     calc_detail::require_nonzero(a);
     calc_detail::require_nonzero(b);
+    // ln(b) is zero only at b = 1, the one base the division cannot take.
+    calc_detail::require(b != 1);
     using boost::multiprecision::log;
     return log(a) / log(b);
 }
