@@ -919,6 +919,12 @@ void unit_eval(TestContext &ctx) {
              {OpId::Log,
               {Value{Rational(-1000000000000000001, 1000000000000000000)}, Value{Rational(-1)}}},
          .expected = Value{Complex(1.0, -3.1830988618379065e-19)}},
+        {.id = "log :: 1/4 at base -1/2",
+         .input = {OpId::Log, {Value{Rational(1, 4)}, Value{Rational(-1, 2)}}},
+         .expected = Value{Complex(0.09284064709081626, 0.4207872484158604)}},
+        {.id = "log :: -1/8 at base -1/2",
+         .input = {OpId::Log, {Value{Rational(-1, 8)}, Value{Rational(-1, 2)}}},
+         .expected = Value{Complex(1.0928406470908163, 0.4207872484158604)}},
     };
 
     for (const auto &tc : range_promotion_value_cases) {

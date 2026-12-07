@@ -740,6 +740,24 @@ def _eval(expr: str) -> object:
         ),
         param("log_{i}(i^{5})", "complex", (1.0, 0.0), id="log-of-power-complex-base"),
         param("log_{i}(i^{4})", "complex", (0.0, 0.0), id="log-of-power-complex-base-to-one"),
+        param(
+            "log_{-1/2}(1/4)",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-negative-fraction-base",
+        ),
+        param(
+            "log_{-0.5}(0.25)",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-negative-decimal-base",
+        ),
+        param(
+            "log_{-1/2}((-1/2)^{2})",
+            "complex",
+            (0.09284064709081626, 0.4207872484158604),
+            id="log-of-power-negative-fraction-base",
+        ),
         # gcd and lcm of a whole operand past int64 (#247)
         param("gcd(1e19,10)", "int", "10", id="gcd-double-past-2-63"),
         param("gcd(-1e19,5)", "int", "5", id="gcd-negative-double-past-2-63"),

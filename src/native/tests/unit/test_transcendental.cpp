@@ -475,6 +475,20 @@ void unit_transcendental(TestContext &ctx) {
          .fn = RAT_BIN_FN(log),
          .value = Rational(0),
          .base = Rational(2)},
+        // A negative base's log is complex, so the exact arm leaves it to the retry, never
+        // answering the exponent (#301).
+        {.id = "log of 1/4 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(1, 4),
+         .base = Rational(-1, 2)},
+        {.id = "log of 4 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(4),
+         .base = Rational(-1, 2)},
+        {.id = "log of 1 at base -1/2 is left to the retry",
+         .fn = RAT_BIN_FN(log),
+         .value = Rational(1),
+         .base = Rational(-1, 2)},
     };
 
     for (const auto &tc : log_reject_cases) {
