@@ -279,7 +279,12 @@ std::optional<Value> log_of_power(
     } catch (const CalculatorError &) {
         return std::nullopt;
     }
-    return eval_row(lx.right, c, unit);
+    // A complex k leaves the strip at a positive base too (10 ln 2 is past π), and a list is
+    // no exponent at all: the ordinary evaluation gives the principal value or pow's error.
+    Value k = eval_row(lx.right, c, unit);
+    if (!is_num_or_big(k))
+        return std::nullopt;
+    return k;
 }
 
 /// The forms gcd and lcm read from their tokens, since past 72 digits their value reaches the
