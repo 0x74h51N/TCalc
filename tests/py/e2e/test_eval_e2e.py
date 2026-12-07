@@ -808,6 +808,12 @@ def _eval(expr: str) -> object:
             id="reduction-guard-closed-form-in-int64",
         ),
         param("\\prod_{n=1}^{30} n", "BigReal", "2.65252859812191", id="reduction-guard-prod-big"),
+        param(
+            "\\sum_{n=1}^{5} 10^{20}*sin(nπ/2)",
+            "BigReal",
+            "1e+20",
+            id="closed-form-past-int64-periodic-trig-coefficient",
+        ),
         param("gcd(10^20+5,15)", "int", "15", id="gcd-bigreal-odd-past-int64"),
         param("gcd(3^40,3^39)", "int", "4052555153018976267", id="gcd-powers-of-three-past-int64"),
         param("gcd(2^62,4)", "int", "4", id="gcd-two-to-62"),
@@ -1336,6 +1342,36 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("var(9007199254740993,9007199254740995)", "2", id="var-int64-past-2-53"),
         param("varp(9007199254740993,9007199254740995)", "1", id="varp-int64-past-2-53"),
         param("var(9223372036854775807,9223372036854775805)", "2", id="var-int64-near-max"),
+        param(
+            "\\sum_{n=1}^{2} 9223372036854775807",
+            "18446744073709551614",
+            id="closed-form-past-int64-sum-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{2} 9223372036854775807",
+            "85070591730234615847396907784232501249",
+            id="closed-form-past-int64-prod-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{2} 3037000500",
+            "9223372037000250000",
+            id="closed-form-past-int64-prod-just-past",
+        ),
+        param(
+            "\\sum_{n=1}^{4294967296} n",
+            "9223372039002259456",
+            id="closed-form-past-int64-faulhaber",
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*4611686018427387904",
+            "27670116110564327424",
+            id="closed-form-past-int64-faulhaber-coefficient",
+        ),
+        param(
+            "\\prod_{n=1}^{3} 10^{20}*2^{n}",
+            "64" + "0" * 60,
+            id="closed-form-past-int64-geometric-coefficient",
+        ),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
