@@ -758,6 +758,13 @@ def _eval(expr: str) -> object:
             (0.09284064709081626, 0.4207872484158604),
             id="log-of-power-negative-fraction-base",
         ),
+        # A complex exponent leaves the principal strip at a positive base too: 10 ln 2 is past π.
+        param(
+            "log_{2}(2^{10i})",
+            "complex",
+            (0.0, 0.9352797163456124),
+            id="log-of-power-complex-exponent",
+        ),
         # gcd and lcm of a whole operand past int64 (#247)
         param("gcd(1e19,10)", "int", "10", id="gcd-double-past-2-63"),
         param("gcd(-1e19,5)", "int", "5", id="gcd-negative-double-past-2-63"),
@@ -999,6 +1006,11 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("log_{1}(1+0i)", "Math error", id="log-of-complex-one-base-one-raises"),
         param("log_{1+0i}(1)", "Math error", id="log-complex-base-one-of-one-raises"),
         param("log_{1+0i}(5)", "Math error", id="log-complex-base-one-raises"),
+        param(
+            "log_{2}(2^{[1,2]})",
+            "unsupported operand type for pow",
+            id="log-of-power-list-exponent-keeps-pow-error",
+        ),
         # fold_script claims a script for the operator before it, never for a name, so this
         # is the logarithm of a variable and not a base-two log left without a value.
         param("log y_{2}", "undefined variable y_2", id="log-of-subscripted-variable"),
