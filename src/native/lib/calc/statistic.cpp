@@ -16,8 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include <boost/multiprecision/cpp_int.hpp>
-
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/errors.hpp"
 #include "collection/collection.hpp"
@@ -34,11 +32,6 @@ constexpr int kPairMeanDivisor = 2;
 constexpr std::ptrdiff_t kMedianHalves = 2;
 /// A sample's variance needs two values to have one degree of freedom.
 constexpr std::size_t kMinSampleSize = 2;
-
-// cpp_int carries an __int128 total into BigReal exactly; a double would round it.
-BigReal big_of(__int128 total) {
-    return BigReal(boost::multiprecision::cpp_int(total));
-}
 
 // Neumaier (Kahan-Babuska-Neumaier) compensated sum: error ~2*eps, independent of
 // element count and magnitude spread (recovers low bits lost to cancellation).
@@ -88,6 +81,38 @@ template <typename F> double neumaier_sum_map(std::span<const CollectionItem> it
     return sum + c;
 }
 
+// The column lifted item by item, for the rare result a double cannot give: the wide arm
+// then reads every item as a scalar op would, not a double total already rounded.
+std::vector<CollectionItem> lifted(std::span<const CollectionItem> items, ScalarArm target) {
+    std::vector<CollectionItem> wide(items.begin(), items.end());
+    for (auto &it : wide)
+        promote_item(it, target);
+    return wide;
+}
+
+// A result part a double cannot give: inf, the nan of a compensated inf, subnormal, or a 0
+// whose total is not 0.
+bool escaped(double result, double total) {
+    return !std::isnormal(result) && total != 0;
+}
+bool escaped(const Complex &result, const Complex &total) {
+    return escaped(result.real(), total.real()) || escaped(result.imag(), total.imag());
+}
+
+// `reduce` run again on the column in T's wide arm. A zero there is an overflow whose terms
+// cancel (sum(1e308,1e308,-1e308,-1e308)), and it stays a T.
+template <typename T, typename Reduce>
+CollectionItem rerun_wide(std::span<const CollectionItem> items, const Reduce &reduce) {
+    using Wide = std::conditional_t<std::is_same_v<T, Complex>, BigComplex, BigReal>;
+    const auto wide =
+        lifted(items, std::is_same_v<T, Complex> ? ScalarArm::BigComplex : ScalarArm::BigReal);
+    const CollectionItem w =
+        reduce.template operator()<Wide>(std::span<const CollectionItem>(wide));
+    if (std::get<Wide>(w) == 0)
+        return T{};
+    return w;
+}
+
 template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     if constexpr (std::is_same_v<T, std::int64_t>) {
         const __int128 sum = static_cast<__int128>(a) + static_cast<__int128>(b);
@@ -95,7 +120,11 @@ template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     } else if constexpr (std::is_same_v<T, BigReal>) {
         return calc_detail::checked_div(a + b, BigReal(kPairMeanDivisor));
     } else {
-        return (a + b) / T(kPairMeanDivisor);
+        const T sum = a + b;
+        const T m = sum / T(kPairMeanDivisor);
+        if (!escaped(m, sum))
+            return m;
+        return mean_pair(tcalc::to_big(a), tcalc::to_big(b));
     }
 }
 
@@ -166,7 +195,12 @@ CollectionItem Calculator::mean_scalar(std::span<const CollectionItem> items) co
         return static_cast<double>(sum) / static_cast<double>(n);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
         const T sum = neumaier_sum<T>(items);
-        return sum / T(static_cast<double>(n));
+        const T m = sum / T(static_cast<double>(n));
+        if (!escaped(m, sum))
+            return m;
+        return rerun_wide<T>(items, [this]<typename W>(std::span<const CollectionItem> col) {
+            return mean_scalar<W>(col);
+        });
     } else if constexpr (std::is_same_v<T, BigReal>) {
         BigReal acc = std::get<BigReal>(items[0]);
         for (std::size_t i = 1; i < n; ++i)
@@ -232,10 +266,15 @@ CollectionItem Calculator::sum_scalar(std::span<const CollectionItem> items) con
             acc += std::get<std::int64_t>(it);
         if (acc > (std::numeric_limits<std::int64_t>::max)() ||
             acc < (std::numeric_limits<std::int64_t>::min)())
-            return big_of(acc);
+            return BigReal(acc);
         return static_cast<std::int64_t>(acc);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
-        return neumaier_sum<T>(items);
+        const T sum = neumaier_sum<T>(items);
+        if (!escaped(sum, sum))
+            return sum;
+        return rerun_wide<T>(items, [this]<typename W>(std::span<const CollectionItem> col) {
+            return sum_scalar<W>(col);
+        });
     } else {
         T acc = std::get<T>(items[0]);
         for (std::size_t i = 1; i < items.size(); ++i)
@@ -265,36 +304,46 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
         }
         return calc_detail::checked_div(ss, BigReal(static_cast<long long>(Sample ? n - 1 : n)));
     } else {
+        const std::size_t n = items.size();
+        if (Sample && n < kMinSampleSize)
+            throw CalculatorError("sample variance needs at least 2 elements");
+        const auto wide = [&] {
+            return variance_scalar<BigReal, Sample>(lifted(items, ScalarArm::BigReal));
+        };
         if constexpr (std::is_same_v<T, std::int64_t>) {
             // Past 2^53 the items' spread is lost to the double they pass through.
             const auto past_double = [](const CollectionItem &it) {
                 return !double_holds(std::get<std::int64_t>(it));
             };
-            if (std::ranges::any_of(items, past_double)) {
-                std::vector<CollectionItem> wide(items.begin(), items.end());
-                for (auto &it : wide)
-                    promote_item(it, ScalarArm::BigReal);
-                return variance_scalar<BigReal, Sample>(wide);
-            }
+            if (std::ranges::any_of(items, past_double))
+                return wide();
         }
-        const std::size_t n = items.size();
-        if (Sample && n < kMinSampleSize)
-            throw CalculatorError("sample variance needs at least 2 elements");
-        const auto as_double = [](const CollectionItem &it) {
-            return static_cast<double>(std::get<T>(it));
-        };
-        const double m = neumaier_sum_map(items, as_double) / static_cast<double>(n);
+        // Read in the pass that squares the deviations: a constant column's variance is 0
+        // whatever its mean rounds to.
+        const double total = neumaier_sum_map(
+            items, [](const CollectionItem &it) { return static_cast<double>(std::get<T>(it)); });
+        const double m = total / static_cast<double>(n);
+        const double first = static_cast<double>(std::get<T>(items[0]));
+        bool spread = false;
         const double ss = neumaier_sum_map(items, [&](const CollectionItem &it) {
-            const double d = as_double(it) - m;
+            const double x = static_cast<double>(std::get<T>(it));
+            spread |= x != first;
+            const double d = x - m;
             return d * d;
         });
-        return ss / static_cast<double>(Sample ? n - 1 : n);
+        const double v = ss / static_cast<double>(Sample ? n - 1 : n);
+        if (!spread)
+            return 0.0;
+        // Checked here: std's square root would carry a subnormal back into the normal range.
+        if (!std::isnormal(v))
+            return wide();
+        return v;
     }
 }
 
 template <typename T, bool Sample>
 CollectionItem Calculator::stddev_scalar(std::span<const CollectionItem> items) const {
-    // The arm is the variance's, not T's: an Int64 column past 2^53 answers in BigReal.
+    // The arm is the variance's, not T's: a widened variance answers in BigReal.
     const CollectionItem v = variance_scalar<T, Sample>(items);
     if (const auto *b = std::get_if<BigReal>(&v))
         return CollectionItem{this->sqrt(*b)};
