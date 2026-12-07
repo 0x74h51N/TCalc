@@ -310,19 +310,17 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
         const auto wide = [&] {
             return variance_scalar<BigReal, Sample>(lifted(items, ScalarArm::BigReal));
         };
-        if constexpr (std::is_same_v<T, std::int64_t>) {
-            // Past 2^53 the items' spread is lost to the double they pass through.
-            const auto past_double = [](const CollectionItem &it) {
-                return !double_holds(std::get<std::int64_t>(it));
-            };
-            if (std::ranges::any_of(items, past_double))
-                return wide();
-        }
-        // Read in the pass that squares the deviations: a constant column's variance is 0
-        // whatever its mean rounds to.
-        const double total = neumaier_sum_map(
-            items, [](const CollectionItem &it) { return static_cast<double>(std::get<T>(it)); });
+        // Read in the two passes the variance makes anyway: an Int64 past 2^53 loses its spread
+        // to the double, and a constant column's variance is 0 whatever its mean rounds to.
+        bool past_double = false;
+        const double total = neumaier_sum_map(items, [&](const CollectionItem &it) {
+            if constexpr (std::is_same_v<T, std::int64_t>)
+                past_double |= !double_holds(std::get<std::int64_t>(it));
+            return static_cast<double>(std::get<T>(it));
+        });
         const double m = total / static_cast<double>(n);
+        if (past_double)
+            return wide();
         const double first = static_cast<double>(std::get<T>(items[0]));
         bool spread = false;
         const double ss = neumaier_sum_map(items, [&](const CollectionItem &it) {
