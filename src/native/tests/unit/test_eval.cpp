@@ -903,6 +903,22 @@ void unit_eval(TestContext &ctx) {
         {.id = "log :: 4/3 at base 3",
          .input = {OpId::Log, {Value{Rational(4, 3)}, Value{Rational(3)}}},
          .expected = Value{0.2618595071429149}},
+        // A negative base too: a cast rounds a fraction near 1 to 1 and loses it (#301).
+        {.id = "log :: 1000000000000000001/1000000000000000000 at base -2",
+         .input =
+             {OpId::Log,
+              {Value{Rational(1000000000000000001, 1000000000000000000)}, Value{Rational(-2)}}},
+         .expected = Value{Complex(6.697037057542149e-20, -3.0353383827943707e-19)}},
+        {.id = "log :: 5 at base -1000000000000000001/1000000000000000000",
+         .input =
+             {OpId::Log,
+              {Value{Rational(5)}, Value{Rational(-1000000000000000001, 1000000000000000000)}}},
+         .expected = Value{Complex(1.6307015428667623e-19, -0.5122999987267761)}},
+        {.id = "log :: -1000000000000000001/1000000000000000000 at base -1",
+         .input =
+             {OpId::Log,
+              {Value{Rational(-1000000000000000001, 1000000000000000000)}, Value{Rational(-1)}}},
+         .expected = Value{Complex(1.0, -3.1830988618379065e-19)}},
     };
 
     for (const auto &tc : range_promotion_value_cases) {
