@@ -34,4 +34,11 @@ PYTHONPATH=src:scripts $V/python -m probes grade old-TEST.txt new-TEST.txt
 
 ### Performance against master
 
-`PYTHONPATH=$SRC $V/python -m pytest tests/benchmark/perf/test_collection_pipeline.py -k aggregation_assign -q -p no:cacheprovider --benchmark-json=...`, Release builds, both sides back to back, medians, 1,000,000 items: every op on every input x0.92 to x1.06 (`min` and `max`, whose code did not change, show the same band). `var` of an Int64 column past $2^{53}$: 11.1 ms to 154.6 ms (x13.9), the BigReal variance master did not run (its answer was wrong). A separate `double_holds` pass before the Int64 variance had cost x1.42; inside the mean's pass, x1.06.
+`PYTHONPATH=$SRC $V/python -m pytest tests/benchmark/perf/test_collection_pipeline.py -k aggregation_assign -q -p no:cacheprovider --benchmark-json=...`, Release builds, both sides back to back, medians, 1,000,000 items: every op on every input x0.92 to x1.06 (`min` and `max`, whose code did not change, show the same band). `var` of an Int64 column past $2^{53}$ in BigReal: 11.1 ms to 154.6 ms (x13.9); replaced on 2026-12-08, below.
+
+## 2026-12-08, the whole-branch review (#253, #242)
+
+- A wide rerun in 50 digits loses a term the compensated double sum kept: `sum(1,1e-308,-1)` gave `0.0` (master `1e-308`), `sum(1e200,1e308,1e308,-1e308,-1e308)` `0.0`. The rerun now sums the lifted column with Neumaier over BigReal or BigComplex parts. Compensating every BigReal list's `sum` and `mean` was measured and dropped: 100,000 items `[1.5e400,2.5e400,...]`, 1.5 ms to 6.5 ms (x4, a throwaway timing script beside the benchmark: the benchmark has no BigReal input and the probe frame times one op on scalars).
+- An Int64 variance read as double is wrong below $2^{53}$ too, where the items fit but the mean's half does not: `var(9007199254740992,9007199254740991)` is `1.0` on master, `0.5` exact; `var(4503599627370496,4503599627370497)` the same. The `double_holds` test on items missed it. Exact instead: `S` in `__int128`, each `n*x - S` in `__int128`, their squares in double over $n^2 (n - 1)$. It also ends the BigReal `0` of a constant column past $2^{53}$ and its x13.9.
+- 1,000,000 items, Release, master and branch back to back (`-k "aggregation_assign and sick"`): x0.86 to x1.14 (`median-int`, whose code did not change, x1.14); `var` past $2^{53}$ x1.12, `var` int x1.13.
+- `python -I` ignores `PYTHONPATH`: a timing run with it loads the installed module on both sides. Print `calc_native.__file__` before trusting a comparison.

@@ -30,7 +30,7 @@ A closed-form iterated op whose exact total passes int64, #253's comment: `value
 - A zero is the reducer's own answer: the kernel sees the column, so an ordinary 0 (a zero-mean list, a constant list's variance, a list holding 0) costs nothing, where `apply`'s zero test ran a whole column again in BigReal (measured below, x22 to x85).
 - A Point result needs nothing of its own: `reduce_points` runs the kernel on each column, so each part is read as a scalar result is.
 - Only the kernels whose arithmetic can leave the range read it: `sum`, `mean`, `median`'s mean of a pair, `var` and so `std`. `min`, `max` and `median` of an odd count select an item, and the item is the answer (`min(5e-324,1)` is the float `5e-324`, as on master and as `5e-324` typed alone).
-- An Int64 sum past int64 is the BigReal of its exact `__int128` total, read once; the loop does not run again. An Int64 variance with an item past $2^{53}$ runs its BigReal arm, since its sum of squares does not fit `__int128`.
+- An Int64 sum past int64 is the BigReal of its exact `__int128` total, read once; the loop does not run again. An Int64 variance is exact up to its squares and stays a double (after the review of 2026-12-08; it ran a BigReal arm before, see the Int64 column).
 - An Int64 mean or median past $2^{53}$ stays the double it is today: it is the nearest double, #322.
 - A closed form past int64 is a BigReal, as brute force gives.
 - A collection lifts a double to BigReal or BigComplex by its shortest decimal, as a scalar op does. Its own conversion reads the double's binary value, and a BigReal variance beside a double part would show it.
@@ -47,31 +47,31 @@ For the double side:
 For the Int64 side the check is in the kernel: a wrapped total is a valid int64, so nothing after the kernel can see it.
 
 - The sum reads the exact `__int128` total once in BigReal. Lifting the column and running the BigReal arm was rejected: it adds every item again when the total is already exact.
-- The variance runs its BigReal arm: $2^{63}$ squared is $2^{126}$, and two such squares pass `__int128`.
+- The variance keeps the total and each deviation exact: `S` in `__int128`, and each `n*x - S` there too ($n \cdot 2^{63} < 2^{127}$); only the squares go to double. Running the BigReal arm for an item past $2^{53}$ was built first and rejected: it cost x13.9 at 1,000,000 items, missed a mean of a half below $2^{53}$ (`var(9007199254740992,9007199254740991)` is `1.0` on master, `0.5` exact), and gave a constant column past $2^{53}$ a BigReal `0`.
 
 ## The design
 
 ### An Int64 column (`calc/statistic.cpp`)
 
 - `sum_scalar`: a total outside int64 is the BigReal of the total, built straight from the `__int128` (Boost.Multiprecision converts it exactly; checked 2026-12-07 on `(2^63 - 1) * 123457`, `1138689841553980056804799` both ways). Inside int64 the total stays the Int64.
-- `variance_scalar`: when an item is one a double does not hold (`double_holds`, `types.hpp`), the column is lifted to BigReal item by item with `promote_item` and `variance_scalar<BigReal, Sample>` runs. The test rides in the first pass the variance makes over the items anyway (its mean), not in a pass of its own. `stddev_scalar` takes the square root of the arm `variance_scalar` returned: today it reads `std::get<double>`, which a BigReal variance would throw on.
+- `variance_scalar<std::int64_t>`: the total `S` in `__int128` in a first pass, then the compensated sum of `double(n*x - S)^2` in a second, divided by $n^2 (n - 1)$ (or $n^3$ for the population). A constant column gives exactly 0, and no integer column underflows or overflows a double. `stddev_scalar` takes the square root of the arm `variance_scalar` returned (a double variance that widened is a BigReal).
 
-Under the bounds nothing changes, and the added work is one comparison of the sum's total and one `double_holds` per variance item, inside the existing pass.
+Under the bounds the sum is unchanged, and the variance makes the two passes it made before.
 
 ### A Double or Complex column (`calc/statistic.cpp`)
 
 - `escaped(result, total)`: a result part that is not a normal double (`std::isnormal`) while its total part is not 0. That is an inf, the nan the compensated sum makes when its running sum reaches inf, a subnormal, or a 0 out of a total that is not 0. A complex result is read part by part (`mean(2,5e-324i)` underflows only its imaginary part). For `sum` the result is its own total.
 - `lifted(items, target)` lifts the column item by item with `promote_item`, so the wide arm reads every item as a scalar op would, not a double total already rounded (`mean` of nine `5e-324` and eleven `0` is `2.25e-324`, not the `2.2e-324` of the rounded total lifted).
 - `rerun_wide<T>(items, reduce)` runs the kernel's wide arm on the lifted column. A zero there is an overflow whose terms cancel and stays a T: `sum(1e308,1e308,-1e308,-1e308)` is `0.0`.
-- `sum_scalar` and `mean_scalar` (double, Complex) test their result with `escaped` and call `rerun_wide`. `mean_pair` (double, for `median`) calls its own BigReal arm on the two items lifted with `to_big`: two items overflow only with one sign, so its wide result is never 0.
-- `variance_scalar` (double, Int64 under $2^{53}$): a column whose items are all equal (read in the pass that squares the deviations, each item against the first) has a variance of 0 whatever its mean rounds to, a double, so `var(1e308,1e308)` and `var(1.9e-200,1.9e-200,1.9e-200)` are `0.0`. Any other variance that is not a normal double runs the BigReal variance on the lifted column. The subnormal one is read here, because `std`'s square root would carry it back into the normal range (`std(2e-162,-2e-162)` was `3.1434555694052576e-162`, 11 % off).
+- `sum_scalar` and `mean_scalar` (double, Complex) test their result with `escaped` and call `rerun_wide` with a compensated wide sum (`neumaier_sum` over BigReal or BigComplex parts): a plain sum in 50 digits loses a term the double sum kept, so `sum(1,1e-308,-1)` would give 0 and `sum(1e200,1e308,1e308,-1e308,-1e308)` 0 instead of `1e+200`. A list that is BigReal already keeps its plain sum: compensating it cost x4 (100,000 items, 1.5 ms to 6.5 ms). `mean_pair` (double, for `median`) calls its own BigReal arm on the two items lifted with `to_big`: two items overflow only with one sign, so its wide result is never 0.
+- `variance_scalar` (double): a column whose items are all equal (read in the pass that squares the deviations, each item against the first) has a variance of 0 whatever its mean rounds to, a double, so `var(1e308,1e308)` and `var(1.9e-200,1.9e-200,1.9e-200)` are `0.0`. Any other variance that is not a normal double runs the BigReal variance on the lifted column. The subnormal one is read here, because `std`'s square root would carry it back into the normal range (`std(2e-162,-2e-162)` was `3.1434555694052576e-162`, 11 % off).
 - A zero out of a sum of doubles is no underflow: an addition of doubles cannot underflow (every double is a multiple of the smallest subnormal). A compensated sum can still cancel to 0 across many scales (`sum(1e40,1e20,1,-1e40,-1e20)` is `0.0`, on master too, where `1e40+1e20+1-1e40-1e20` written out is `-1e+20`): that is double arithmetic's precision, as for `+`, not the range.
 
 ### A collection's lift of a double (`collection/collection.cpp`)
 
 `promote_item` lifts a double with `double_to_bigreal` and `double_to_bigcomplex`, and a Complex with `complex_to_bigcomplex`. They build the value from the double's binary value (`BigReal(d)`, `BF(d)`), where `to_big` and `to_big_complex` (`value.hpp`) read its shortest decimal (`detail::shortest_decimal`): `[0.1,1e400]` shows `0.10000000000000000555` today, where the double `1e308` widened by `1e308*10` is `1e+309`. `promote_item` calls `to_big` and `to_big_complex` in their place, and the three helpers are deleted rather than left as one-line forwarders. The Int64 and BigReal lifts stay: they are exact already.
 
-This fix needs it: a point of Int64 parts reduced by `var` gives a BigReal part where an item passes $2^{53}$ and a double part elsewhere, and the point joins them into BigReal through `promote_item`. `varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2))` would show `0.22222222222222220989` in its second part, where it shows `0.2222222222222222` today (`(1e400,0.2222222222222222)` shows the join today).
+This fix needs it: the wide rerun lifts its column with `promote_item`, and a point whose one column widens joins its other parts into the wide arm the same way (`mean((5e-324,1),(0,1))` is `(2.5e-324, 1)`).
 
 ### A closed form (`eval/closed_forms.cpp`)
 
@@ -80,7 +80,7 @@ This fix needs it: a point of Int64 parts reduced by `var` gives a BigReal part 
 - The Faulhaber sum (`:1232`) and the constant-body product (`:1305`) return it: the cases below.
 - A coefficient past int64 is an operand of `apply` in the periodic trig sum (`:1123`) and the geometric product (`:1275`, `:1278`): today a double, so `\sum_{n=1}^{5} 10^{20}*sin(nπ/2)` and `\prod_{n=1}^{3} 10^{20}*2^{n}` are floats where the same sum or product written out term by term is a BigReal. After, the operand is a BigReal and `apply` gives what the written-out form gives.
 - The trig sum of a body that is not periodic (`trig_sum`, `\sum_{n=1}^{4} 10^{20}*sin(n)`) reads its coefficient as a double and runs in double: unchanged, a float 1 ulp from the term-by-term sum, a task of #275's multiprecision mode.
-- The exact geometric sum (`:871`) reads it under 62 bits only (`kExactPowerBits`), and the periodic trig sum (`:1109`) reads a count of whole periods, which the range keeps inside int64: unchanged.
+- The exact geometric sum (`:871`) and the periodic trig sum (`:1109`) reach it too, where their exact total passes int64: `\sum_{n=1}^{2} 10^{20}*2^{n}` is the BigReal `6e+20` (a double on master), as `+` gives it.
 - `to_rational` readers (`:982`, `:1177`) get no Rational from a double or from a BigReal: unchanged.
 
 ## Cases
@@ -96,11 +96,15 @@ sum(9223372036854775807,9223372036854775807) | BigReal 18446744073709551614 | -2
 sum(-9223372036854775807,-2) | BigReal -9223372036854775809 | 9,223,372,036,854,775,807
 sum(-9223372036854775807,-9223372036854775807) | BigReal -18446744073709551614 | 2
 sum((9223372036854775807,1),(1,1)) | (9223372036854775808, 2) | (-9223372036854775808, 2)
-var(9007199254740993,9007199254740995) | BigReal 2 | 8
-varp(9007199254740993,9007199254740995) | BigReal 1 | 4
-std(9007199254740993,9007199254740995) | BigReal 1.4142135623730950488 | 2.82842712474619
-var(9223372036854775807,9223372036854775805) | BigReal 2 | 0
-varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2)) | (2.6666666666666666667, 0.2222222222222222) | (4, 0.2222222222222222)
+var(9007199254740993,9007199254740995) | float 2.0 | 8
+varp(9007199254740993,9007199254740995) | float 1.0 | 4
+std(9007199254740993,9007199254740995) | float 1.4142135623730951 | 2.82842712474619
+var(9223372036854775807,9223372036854775805) | float 2.0 | 0
+varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2)) | (2.6666666666666665, 0.2222222222222222) | (4, 0.2222222222222222)
+var(9007199254740992,9007199254740991) | float 0.5 | 1.0
+varp(9007199254740992,9007199254740991) | float 0.25 | 0.5
+var(4503599627370496,4503599627370497) | float 0.5 | 1.0
+var(9007199254740993,9007199254740993) | float 0.0 | 0.0 (a BigReal 0 on the branch before the review)
 
 A closed form (the iterated op has no form without LaTeX):
 
@@ -151,11 +155,11 @@ mean((5e-324,1),(0,1)) | (2.5e-324, 1) | (0, 1)
 sum(1e-320,1e-320) | BigReal 2e-320 | 1.999977734365366e-320
 mean(1e-320,3e-320) | BigReal 2e-320 | 1.999977734365366e-320
 sum(1e-320i,1e-320i) | BigComplex 2e-320i, as 1e-320i+1e-320i | 1.999977734365366e-320i
-
-Changed by the decision that `min` and `max` follow the rule, as `5e-324*1` is a BigReal today:
-
-Input | Expected | Now
---- | --- | ---
+sum(1,1e-308,-1) | BigReal 1e-308 | 1e-308 (0 on the branch before the review)
+sum(1e-308,1,-1,1e-308) | BigReal 2e-308 | 2e-308
+mean(1,1e-307,-1,0,0,0,0,0,0,0) | BigReal 1e-308 | 1e-308
+sum(1e200,1e308,1e308,-1e308,-1e308) | BigReal 1e+200 | nan
+sum(1e-320i,1i,-1i) | BigComplex 1e-320i | 1e-320i
 
 A collection's lift of a double:
 
@@ -193,9 +197,9 @@ max(1e308,1.7e308) | float 1.7e+308
 Measured 2026-12-07, Release builds of master 79d182a and the branch, the aggregation benchmarks' medians (`--benchmark-json`), 1,000,000 items:
 
 - The first design, the rerun in `apply`, reran every ordinary zero in BigReal: `sum`, `mean`, `median` of a zero-mean list 5.5 ms to 234 ms, `var` of a constant list 11 ms to 252 ms.
-- A separate `double_holds` pass over an Int64 column before its variance: 11.6 ms to 16.5 ms. Inside the mean's pass: x1.06.
 - With the rerun in the kernels, the 1,000,000-item rows of every op on every input (decimal, int, zero-mean, with-zero, constant, past-2-53), both sides run back to back: x0.92 to x1.06, the band `min` and `max`, whose code did not change, show too.
-- An Int64 column past $2^{53}$ runs its variance in BigReal: 11.1 ms to 154.6 ms (x13.9). Master's answer there is wrong; this is the price of the right one, paid only by such a column.
+- The Int64 variance in BigReal for an item past $2^{53}$, the first design, cost 11.1 ms to 154.6 ms (x13.9). The exact Int64 variance: x1.12 on that list and x1.13 on an ordinary Int64 list (2026-12-08, back to back, a band of x0.86 to x1.14 that rows whose code did not change show too).
+- The compensated wide sum runs only in the rerun; a BigReal list's `sum` and `mean` stay at master's 1.5 ms for 100,000 items.
 
 ## Not in this spec
 
@@ -205,7 +209,7 @@ Measured 2026-12-07, Release builds of master 79d182a and the branch, the aggreg
 
 ## Tests
 
-- The value rows, red first, in `tests/py/e2e/test_eval_e2e.py`: an exact BigReal result in `test_bigreal_exact_results` (an exact `Decimal` comparison), an irrational one (`std`) in `test_bigreal_close_results`, a BigComplex result by its text, a Point and a list by the result line's text, the guards in the golden table, green before and after.
+- The value rows, red first, in `tests/py/e2e/test_eval_e2e.py`: an exact BigReal result in `test_bigreal_exact_held_digits` (an exact `Decimal` comparison of its held digits), an irrational one (`std`) in `test_bigreal_close_results`, a BigComplex result by its text, a Point and a list by the result line's text, the guards in the golden table, green before and after.
 - The closed-form rows go through the same tests; the iterated op is written in LaTeX there, as it has no other form.
 - Native unit tests where a layer is tested alone: the Int64 branches in `src/native/tests/unit/test_statistic.cpp`, a reduction past double's range and a zero through `apply` in `src/native/tests/unit/test_eval.cpp` (rows of `range_promotion_value_cases`), a double joining a BigReal in `src/native/tests/unit/test_collection.cpp` (its value, beside the existing row that reads only the arm).
 - Two native rows pin today's arm and change with the closed-form decision, in the commit of its fix: `closed_forms :: value_from_big_rational lattice` (`test_eval.cpp:2178`), where a value past int64 is a double, "the calc's overflow convention", and `closed form :: is cap-exempt` (`\sum_{n=1}^{54000000} (n^{2} - 3n)`, `Arm::Double`). Both become a BigReal, as `+` and the brute force loop give it.

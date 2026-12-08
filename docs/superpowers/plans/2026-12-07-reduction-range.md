@@ -4,7 +4,7 @@
 
 **Goal:** A reduction over Int64 values past int64, or over doubles past double's range, gives the right answer instead of a wrapped, nan, inf or zero one; a closed-form iterated op past int64 gives the exact BigReal brute force gives.
 
-**Architecture:** The Int64 sum and variance are fixed in their kernels (`calc/statistic.cpp`), since a wrapped total is invisible after them. The double side reuses `apply`'s range promotion (`promote_range` in `eval/eval.cpp`), taught to lift a collection and read a point. A collection lifts a double the way a scalar op does (`to_big`), and a closed form past int64 returns `cpp_rat_to_big`.
+**Architecture:** The Int64 sum and variance are fixed in their kernels (`calc/statistic.cpp`), since a wrapped total is invisible after them. The double side runs again in its kernel too (Task 5: `apply` was tried first and rejected), on the column lifted to BigReal or BigComplex; a point's parts come through `reduce_points` column by column. A collection lifts a double the way a scalar op does (`to_big`), and a closed form past int64 returns `cpp_rat_to_big`.
 
 **Tech Stack:** C++23 native core (Boost.Multiprecision `cpp_int`, `cpp_dec_float_50`), pybind11 binding, pytest e2e.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Branch `fix/reduction-range`, worktree `.claude/worktrees/fix+reduction-range`, base master 79d182a. Issues #253 and #242, milestone 22.
-- The worktree has no `.venv`: with `V=/home/0x74h51n/Repos/calculator/.venv/bin`, build with `make native-build PY=$V/python PYTHON=$V/python CLANG_FORMAT=$V/clang-format`, run Python tests with `PYTHONPATH=src $V/python -m pytest FILE -k IDS`, probes with `PYTHONPATH=src:scripts $V/python -m probes layers ...`, native tests with `src/native/build/native/native_tests --case ID`.
+- The worktree has no `.venv`: with `V` the `bin` of the main checkout's `.venv`, build with `make native-build PY=$V/python PYTHON=$V/python CLANG_FORMAT=$V/clang-format`, run Python tests with `PYTHONPATH=src $V/python -m pytest FILE -k IDS`, probes with `PYTHONPATH=src:scripts $V/python -m probes layers ...`, native tests with `src/native/build/native/native_tests --case ID`.
 - A bug gets its test first: each test commit is red before its fix commit and green after. Each test and each fix is its own commit, `type/scope: what` in lower case, short bullet body, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. No commit before the human agent has seen the diff and said so; `make cpp-format` and `make py-lint-fix` before each commit (with the same `PY`/`PYTHON`/`CLANG_FORMAT` overrides). Never run clang-tidy.
 - Operation cases are written without LaTeX; only the iterated `\sum` and `\prod` are LaTeX, as they have no other form.
 - No magic numbers in native code: a new numeric literal is a named `constexpr` with a one-line why.
@@ -29,7 +29,6 @@
 - An Int64 point list whose variance lands on two arms: the double part keeps its shortest decimal; Task 2 and Task 3 pin it.
 - An Int64 mean or median past $2^{53}$: unchanged, the double (#322); Task 1 pins it as a guard.
 
----
 
 ### Task 1: Guards and the benchmark inputs
 
@@ -58,7 +57,7 @@ Expected: PASS.
 
 - [ ] **Step 3: Add the benchmark inputs**
 
-`AGG_OPS = ("mean", "median", "max", "sum", "var")`. Both aggregation tests take a third parameter `values` over `("decimal", "int", "zero-mean")`, mapping to `make_scalar_collection_expr`, `make_int_collection_expr`, `make_zero_mean_collection_expr`; the benchmark `name` stays `f"{op}-{name}"` for `decimal` (so it lines up with master's names) and is `f"{op}-{name}-{values}"` otherwise. `zero-mean` runs on the hot tiers only (`simple`, `medium`, `complex`): its second run is a BigReal pass, and the assign tiers reach 1,000,000 items.
+`AGG_OPS = ("mean", "median", "max", "sum", "var")`. Both aggregation tests take a third parameter `values` over `("decimal", "int", "zero-mean")`, mapping to `make_scalar_collection_expr`, `make_int_collection_expr`, `make_zero_mean_collection_expr`; the benchmark `name` stays `f"{op}-{name}"` for `decimal` (so it lines up with master's names) and is `f"{op}-{name}-{values}"` otherwise. `zero-mean` runs on the hot tiers only (`simple`, `medium`, `complex`): its second run is a BigReal pass, and the assign tiers reach 1,000,000 items. (Task 5 runs every input on every tier, once the zero was the kernel's.)
 
 - [ ] **Step 4: Run the aggregation benchmarks once, quick**
 
@@ -108,7 +107,7 @@ Expected: PASS.
 
 **Interfaces:**
 - Consumes: Task 2's `promote_item`.
-- Produces: `BigReal big_of(__int128 total)` in `statistic.cpp`'s anonymous namespace, through `boost::multiprecision::cpp_int`.
+- Produces: `BigReal big_of(__int128 total)` in `statistic.cpp`'s anonymous namespace, through `boost::multiprecision::cpp_int` (Task 5 replaced it with `BigReal(acc)`, which Boost builds exactly).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -127,7 +126,7 @@ Expected: FAIL: `-9223372036854775808`, `8`, a `float` where a BigReal is assert
 - [ ] **Step 4: Implement**
 
 - `sum_scalar<std::int64_t>`: a total outside `[INT64_MIN, INT64_MAX]` returns `big_of(acc)`.
-- `variance_scalar<std::int64_t, Sample>`: when any item fails `double_holds`, copy the column, `promote_item(it, ScalarArm::BigReal)` on each, and return `variance_scalar<BigReal, Sample>` of the copy.
+- `variance_scalar<std::int64_t, Sample>`: when any item fails `double_holds`, copy the column, `promote_item(it, ScalarArm::BigReal)` on each, and return `variance_scalar<BigReal, Sample>` of the copy. (Task 8 replaced it with an exact Int64 variance in double.)
 - `stddev_scalar`: take the square root of whichever arm `variance_scalar` returned (`this->sqrt` for a BigReal, `std::sqrt` for a double), not by `T`.
 
 - [ ] **Step 5: Build, run, green; then the statistic suites**
@@ -147,7 +146,7 @@ Expected: PASS, the Task 1 guards included.
 - [ ] **Step 1: Write the failing tests**
 
 `test_bigreal_exact_held_digits` (ids `closed-form-past-int64-*`): `\\sum_{n=1}^{2} 9223372036854775807` `18446744073709551614`; `\\prod_{n=1}^{2} 9223372036854775807` `85070591730234615847396907784232501249`; `\\prod_{n=1}^{2} 3037000500` `9223372037000250000`; `\\sum_{n=1}^{4294967296} n` `9223372039002259456`; `\\sum_{n=1}^{3} n*4611686018427387904` `27670116110564327424`; `\\prod_{n=1}^{3} 10^{20}*2^{n}` `64` followed by 60 zeros.
-Golden: `\\sum_{n=1}^{4} 10^{20}*sin(n)` `BigReal` `"1.135085924385517"`.
+Golden: `\\sum_{n=1}^{5} 10^{20}*sin(nπ/2)` `BigReal` `"1e+20"` (the planned `\\sum_{n=1}^{4} 10^{20}*sin(n)` never reaches the conversion: a body that is not periodic runs in double, and its 1 ulp is #275).
 
 - [ ] **Step 2: Run, red**
 
@@ -252,3 +251,25 @@ Expected: every row but `var-*-past-2-53` within the noise band a row whose code
 - [ ] **Step 4: Write the findings entry**: dated 2026-12-07, why a reduction did not widen (`reduce()` rows hold only `Coll`, nan is not out of range, a Point result was not read), the two lifts of a double (binary value against shortest decimal, `[0.1,1e400]`), and the Step 2 and Step 3 results with their commands.
 
 - [ ] **Step 5: Commit** (`docs/superpowers: findings on reductions past the range`)
+
+### Task 8: The whole-branch review's fixes
+
+The review of 2026-12-07 (read-only, verified by probes on master and the branch) found two regressions of the branch and one answer wrong on master too. Each fix has rows red without it.
+
+**Files:**
+- Modify: `src/native/lib/calc/statistic.cpp` (`neumaier_add`, `neumaier_sum` over any real or complex part, the reruns of `sum_scalar` and `mean_scalar`, `variance_scalar<std::int64_t>`)
+- Test: `src/native/tests/unit/test_statistic.cpp`, `src/native/tests/unit/test_collection.cpp`, `src/native/tests/unit/test_eval.cpp`, `tests/py/e2e/test_eval_e2e.py`
+
+- [x] **Step 1: The failing tests**
+
+The wide rerun keeps what the compensated double sum kept, `test_bigreal_exact_held_digits`: `sum(1,1e-308,-1)` `1e-308`; `sum(1e-308,1,-1,1e-308)` `2e-308`; `mean(1,1e-307,-1,0,0,0,0,0,0,0)` `1e-308`; `sum(1e200,1e308,1e308,-1e308,-1e308)` `1e200`. Golden: `sum(1e-320i,1i,-1i)` BigComplex `"1e-320i"`.
+The Int64 variance is exact and a double, golden float: `var(9007199254740992,9007199254740991)` `0.5`, `varp(...)` `0.25`, `var(4503599627370496,4503599627370497)` `0.5`, `var(9007199254740993,9007199254740993)` `0.0`; the Task 3 rows past $2^{53}$ move from the BigReal tables to the golden float ones (`2.0`, `1.0`, `1.4142135623730951`, `2.0`), the point row to `(2.666666666666667, 0.2222222222222222)`. Native: a `DoubleReduceCase` table in `test_statistic.cpp` beside the BigReal one, which takes `sum :: past double max` and `sum :: a small term the wide rerun keeps`; the two reduction rows leave `range_promotion_value_cases` in `test_eval.cpp`.
+The double lift to BigComplex (`collection :: double joins big_complex by its shortest decimal`), red with the binary lift put back for one run. Guards whose claim is the type move to the golden table (`mean(1,2)`, `median(1,2)`, `var(1,2,3)`, `median(9007199254740993,9007199254740995,1)`); the zero guards read the double arm (`mean(0.5,-0.5)`, `mean((0.5,1),(-0.5,1))`).
+
+- [x] **Step 2: Implement**
+
+- `neumaier_add<R>` is one compensated step for `double`, `BigReal` or a `BigComplex` part; `neumaier_sum<T>` reads a complex one part by part.
+- The reruns of `sum_scalar` and `mean_scalar` sum the lifted column with `neumaier_sum<W>`; a list that is BigReal already keeps its plain sum (compensating it cost x4).
+- `variance_scalar<std::int64_t>`: `S` in `__int128`, then the compensated sum of `double(n*x - S)^2` over $n^2 (n - 1)$; `past_double` and the BigReal arm for Int64 go.
+
+- [x] **Step 3: Run**: native all but the two Release-only Pow stress cases; `test_eval_e2e.py`, `test_reductions_e2e.py`, `test_collection_bindings.py` 1189 passed; 1,000,000 items back to back, x0.86 to x1.14, `var` past $2^{53}$ x1.12 (was x13.9).
