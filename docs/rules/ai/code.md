@@ -8,7 +8,7 @@ Nothing new is written until what is already here has been tried: not a function
 
 **Something new is never a second copy of something old.** If the new function, class, signal, helper or mechanism does what an existing one already does, under a different name or in a slightly different shape, it is not written; the existing one is used or extended. Before adding, name the existing code closest to it and say concretely what it cannot do.
 
-Before writing, in this order:
+Before writing, run the SPOKE check ([Search Prior Options, Keep Existing](../../glossary.md#spoke)), in this order:
 
 1. Search for it. `grep -rn` over `src/` and `tests/` finds the function, the helper and the test in one pass.
 2. Read what you found, including its header comment.

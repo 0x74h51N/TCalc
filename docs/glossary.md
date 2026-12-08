@@ -162,6 +162,8 @@ $\color{#3b82f6}\textbf{Guard digits}$: The digits a BigReal keeps past the 50 i
 
 $\color{#3b82f6}\textbf{Half turn}$: An angle as a multiple of π, the unit the exact trig table works in: 30° is 1/6 of a half turn.
 
+$\color{#3b82f6}\textbf{Human agent}$: The human who directs an assistant's work and reviews the complete result (see [conduct](rules/ai/conduct.md)). Carbon-based, built from organic material, runs on coffee and occasionally on sleep. An emotional creature: rejoices at a green CI, swears at bad code and at every reinvented wheel, and merges by shooting the button with an arrow from 200 acres. Should read every diff, give the directives, and stop the next wheel before it rolls (see [SPOKE](#spoke)).
+
 $\color{#3b82f6}\textbf{Index}$: A cursor position in a field, counted in characters: 0 is before the first character, the text length is after the last.
 
 $\color{#3b82f6}\textbf{Inner slot}$: The one slot of a ParenWidget, between its paren glyphs, which are segments of it. It starts with the open glyph instead of a field, and its plain text includes the paren symbols.
@@ -407,6 +409,8 @@ $`\color{#3b82f6}\textbf{snapped\_whole}`$: Whether a BigReal is an integer at i
 $\color{#3b82f6}\textbf{Splice}$: Inserting segments into a slot at an index and merging the fields that meet at the merge points (\_splice). A paren glyph among them is not inserted; its symbol is written into the field before it. It returns the field at the left merge point, or at the right one when only that one merges.
 
 $\color{#3b82f6}\textbf{Split}$: Cutting a row of tokens into the parts the math nodes are built from. The structural split carves out a LatexSplit or a ParenSplit with the prefix and the suffix around it; the operand split fills an empty side of a LaTeX expression from its neighbour. It runs in the math nodes only, not in eval.
+
+<a id="spoke"></a>$\color{#3b82f6}\textbf{SPOKE}$: Search Prior Options, Keep Existing. The check run before new code is written: search for a helper, a Boost API or a std function that already does the job, and use it instead (see [code](rules/ai/code.md#use-what-exists-before-writing-anything-new)). Every wheel the human agent catches being reinvented is one SPOKE that was skipped.
 
 $\color{#3b82f6}\textbf{Sqrt}$: The LatexKind of a square root, with no degree field. The tokenizer writes its degree, 2, into its right side. It evaluates through OpId::Root.
 
