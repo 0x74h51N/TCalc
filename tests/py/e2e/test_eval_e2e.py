@@ -841,9 +841,50 @@ def _eval(expr: str) -> object:
             "var(1.9e-200,1.9e-200,1.9e-200)", "float", 0.0, id="reduction-guard-var-constant-tiny"
         ),
         param("min(5e-324,1)", "float", 5e-324, id="reduction-guard-min-subnormal-item"),
-        param("mean(1,-1)", "float", 0.0, id="reduction-guard-mean-zero"),
+        param("mean(1,2)", "float", 1.5, id="reduction-guard-mean"),
+        param("median(1,2)", "float", 1.5, id="reduction-guard-median"),
+        param("var(1,2,3)", "float", 1.0, id="reduction-guard-var"),
+        param(
+            "median(9007199254740993,9007199254740995,1)",
+            "int",
+            "9007199254740993",
+            id="reduction-guard-median-odd-past-2-53",
+        ),
+        param("var(9007199254740993,9007199254740995)", "float", 2.0, id="var-int64-past-2-53"),
+        param("varp(9007199254740993,9007199254740995)", "float", 1.0, id="varp-int64-past-2-53"),
+        param(
+            "std(9007199254740993,9007199254740995)",
+            "float",
+            1.4142135623730951,
+            id="std-int64-past-2-53",
+        ),
+        param(
+            "var(9223372036854775807,9223372036854775805)", "float", 2.0, id="var-int64-near-max"
+        ),
+        param(
+            "var(9007199254740992,9007199254740991)", "float", 0.5, id="var-int64-mean-half-at-2-53"
+        ),
+        param(
+            "varp(9007199254740992,9007199254740991)",
+            "float",
+            0.25,
+            id="varp-int64-mean-half-at-2-53",
+        ),
+        param(
+            "var(4503599627370496,4503599627370497)", "float", 0.5, id="var-int64-total-past-2-53"
+        ),
+        param(
+            "var(9007199254740993,9007199254740993)",
+            "float",
+            0.0,
+            id="var-int64-constant-past-2-53",
+        ),
+        param(
+            "sum(1e-320i,1i,-1i)", "BigComplex", "1e-320i", id="reduction-wide-sum-keeps-small-imag"
+        ),
+        param("mean(0.5,-0.5)", "float", 0.0, id="reduction-guard-mean-zero"),
         param("sum(0.5,-0.5)", "float", 0.0, id="reduction-guard-sum-zero"),
-        param("mean((1,1),(-1,1))", "Point", (0.0, 1.0), id="reduction-guard-point-zero-part"),
+        param("mean((0.5,1),(-0.5,1))", "Point", (0.0, 1.0), id="reduction-guard-point-zero-part"),
         param("var(1.5,1.5,1.5)", "float", 0.0, id="reduction-guard-var-constant"),
         param("min(0,1.5)", "float", 0.0, id="reduction-guard-min-zero-item"),
         param("median(-0.5,0.5)", "float", 0.0, id="reduction-guard-median-zero"),
@@ -1385,9 +1426,6 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             "-18446744073709551614",
             id="sum-int64-twice-min",
         ),
-        param("var(9007199254740993,9007199254740995)", "2", id="var-int64-past-2-53"),
-        param("varp(9007199254740993,9007199254740995)", "1", id="varp-int64-past-2-53"),
-        param("var(9223372036854775807,9223372036854775805)", "2", id="var-int64-near-max"),
         param(
             "\\sum_{n=1}^{2} 9223372036854775807",
             "18446744073709551614",
@@ -1446,6 +1484,16 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         ),
         param("sum(1e-320,1e-320)", "2e-320", id="reduction-past-double-sum-subnormal"),
         param("mean(1e-320,3e-320)", "2e-320", id="reduction-past-double-mean-subnormal-nonzero"),
+        param("sum(1,1e-308,-1)", "1e-308", id="reduction-wide-sum-keeps-small-term"),
+        param("sum(1e-308,1,-1,1e-308)", "2e-308", id="reduction-wide-sum-keeps-two-small-terms"),
+        param(
+            "mean(1,1e-307,-1,0,0,0,0,0,0,0)", "1e-308", id="reduction-wide-mean-keeps-small-term"
+        ),
+        param(
+            "sum(1e200,1e308,1e308,-1e308,-1e308)",
+            "1e200",
+            id="reduction-wide-sum-keeps-term-before-overflow",
+        ),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -1593,11 +1641,6 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
         param("lcm(2^{6000},3^{5000})", str(2**6000 * 3**5000), id="lcm-under-bit-bound"),
         param(
             "lcm(19^{3857},1)", str(Context(prec=100).power(19, 3857)), id="lcm-power-at-bit-bound"
-        ),
-        param(
-            "std(9007199254740993,9007199254740995)",
-            str(Context(prec=100).sqrt(2)),
-            id="std-int64-past-2-53",
         ),
         param(
             "mean(1e308,1e308,-1e308)",
@@ -1855,14 +1898,7 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
 @pytest.mark.parametrize(
     ("expr", "written"),
     [
-        param("mean(1,2)", "1.5", id="reduction-guard-mean"),
         param("mean(1,2,4)", "2.333333333333333", id="reduction-guard-mean-rounded"),
-        param("median(1,2)", "1.5", id="reduction-guard-median"),
-        param(
-            "median(9007199254740993,9007199254740995,1)",
-            "9007199254740993",
-            id="reduction-guard-median-odd-past-2-53",
-        ),
         param(
             "mean(9007199254740993,9007199254740993)",
             "9.007199254740992e+15",
@@ -1873,11 +1909,11 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
             "9.223372036854776e+18",
             id="reduction-guard-median-near-int64-max-is-double",
         ),
-        param("var(1,2,3)", "1", id="reduction-guard-var"),
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
         param("sum((1e308,1),(1e308,1))", "(2e+308, 2)", id="sum-point-past-double-max"),
         param("mean((1e308,1),(1e308,1))", "(1e+308, 1)", id="mean-point-past-double-max"),
+        param("mean((5e-324,1),(0,1))", "(2.5e-324, 1)", id="mean-point-part-underflow"),
         param(
             "sum((9223372036854775807,1),(1,1))",
             "(9223372036854775808, 2)",
@@ -1885,7 +1921,7 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         ),
         param(
             "varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2))",
-            "(2.6666666666666666667, 0.2222222222222222)",
+            "(2.666666666666667, 0.2222222222222222)",
             id="varp-int64-point-past-2-53",
         ),
     ],

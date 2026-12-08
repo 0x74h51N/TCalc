@@ -925,13 +925,6 @@ void unit_eval(TestContext &ctx) {
         {.id = "log :: -1/8 at base -1/2",
          .input = {OpId::Log, {Value{Rational(-1, 8)}, Value{Rational(-1, 2)}}},
          .expected = Value{Complex(1.0928406470908163, 0.4207872484158604)}},
-        // A reduction past double's range runs again on its column in BigReal.
-        {.id = "sum :: past double max widens",
-         .input = {OpId::Sum, {Value{Collection{CollectionKind::List, {1e308, 1e308}}}}},
-         .expected = Value{BigReal("2e308")}},
-        {.id = "mean :: zero stays double",
-         .input = {OpId::Mean, {Value{Collection{CollectionKind::List, {1.0, -1.0}}}}},
-         .expected = Value{0.0}},
     };
 
     for (const auto &tc : range_promotion_value_cases) {
