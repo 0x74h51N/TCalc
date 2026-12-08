@@ -137,6 +137,19 @@ CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, std::int64_t a, std::int
     return sum->coeff;
 }
 
+namespace {
+
+// Convert an exact CppRat to BigReal through checked_div so dyadic/decimal ratios stay exact.
+BigReal cpp_rat_to_big(const CppRat &r) {
+    const auto &den = boost::multiprecision::denominator(r);
+    if (den == 1) {
+        return BigReal(boost::multiprecision::numerator(r));
+    }
+    return tcalc::checked_div(BigReal(boost::multiprecision::numerator(r)), BigReal(den));
+}
+
+} // namespace
+
 Value value_from_big_rational(const CppRat &r) {
     const BigInt num = boost::multiprecision::numerator(r);
     const BigInt den = boost::multiprecision::denominator(r);
@@ -144,8 +157,8 @@ Value value_from_big_rational(const CppRat &r) {
     const BigInt kInt64Min = std::numeric_limits<std::int64_t>::min();
     if (num >= kInt64Min && num <= kInt64Max && den >= kInt64Min && den <= kInt64Max)
         return Value{Rational(num.convert_to<std::int64_t>(), den.convert_to<std::int64_t>())};
-    // No Rational->BigReal in this calc: overflow falls to double, matching brute.
-    return Value{r.convert_to<double>()};
+    // Past int64 the exact value lands in BigReal, where `+` and the brute force put it.
+    return Value{cpp_rat_to_big(r)};
 }
 
 namespace {
@@ -833,15 +846,6 @@ BigReal big_pow(BigReal base, std::int64_t e) {
         q >>= 1;
     }
     return neg ? tcalc::checked_div(BigReal(1), acc) : acc;
-}
-
-// Convert an exact CppRat to BigReal through checked_div so dyadic/decimal ratios stay exact.
-BigReal cpp_rat_to_big(const CppRat &r) {
-    const auto &den = boost::multiprecision::denominator(r);
-    if (den == 1) {
-        return BigReal(boost::multiprecision::numerator(r));
-    }
-    return tcalc::checked_div(BigReal(boost::multiprecision::numerator(r)), BigReal(den));
 }
 
 // Below this many bits the result plausibly fits int64, so the sum is computed exactly; past

@@ -2182,9 +2182,9 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, value_from_big_rational(CppRat(15)), Value{Rational(15)});
         // small fraction -> Rational
         EXPECT_EQ(ctx, value_from_big_rational(CppRat(1, 2)), Value{Rational(1, 2)});
-        // past int64 -> double (the calc's overflow convention, not BigReal)
+        // past int64 -> BigReal, exact, as `+` and the brute force give it
         const Value big = value_from_big_rational(CppRat("1000000000000000000000")); // 1e21 > int64
-        EXPECT_EQ(ctx, std::holds_alternative<double>(big), true);
+        EXPECT_EQ(ctx, big, Value{BigReal("1000000000000000000000")});
     });
 
     test_detail::with_case(ctx, "closed_forms :: faulhaber sums polynomials exactly", [&] {
@@ -2398,10 +2398,10 @@ void unit_eval(TestContext &ctx) {
     // the assertion is by alternative, not value.
     const std::vector<ArmCase> iterated_closed_arm_cases = {
         // Cap-exempt: 54M is far past kMaxIterations; the closed form is instant. The result
-        // overflows int64, so it comes back a double.
+        // overflows int64, so it comes back a BigReal, as the brute force's `+` would.
         {.id = "is cap-exempt",
          .input = "\\sum_{n=1}^{54000000} (n^{2} - 3n)",
-         .expected = Arm::Double},
+         .expected = Arm::Big},
         // The geometric closed form is O(log range): a 54M range that a brute loop could never
         // finish inside a test returns instantly, proving the geometric path handled it (not
         // the loop). 2^n overflows int64, and the geometric path uses BigReal (not double)

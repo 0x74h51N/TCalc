@@ -21,9 +21,14 @@ from tests.benchmark.expressions import (
     COLLECTION_TOKENIZE_CALC_THRESHOLDS_MS,
     COLLECTION_TOKENIZE_SCALAR_THRESHOLDS_MS,
     make_calc_collection_expr,
+    make_constant_collection_expr,
+    make_int_collection_expr,
+    make_past_2_53_collection_expr,
     make_pipeline_func,
     make_scalar_collection_expr,
     make_tokenize_func,
+    make_with_zero_collection_expr,
+    make_zero_mean_collection_expr,
 )
 
 from .conftest import run_benchmark
@@ -102,13 +107,30 @@ def test_collection_e2e_calc(benchmark, name: str):
     )
 
 
-AGG_OPS = ("mean", "median", "max")
+AGG_OPS = ("mean", "median", "min", "max", "sum", "var")
+# The values a reducer meets: decimals (the double arm), integers (the Int64 arm), lists
+# whose result is a double 0 (zero-mean: sum, mean, median; with-zero: min; constant: var),
+# and integers past 2^53 (var in BigReal).
+AGG_VALUES = {
+    "decimal": make_scalar_collection_expr,
+    "int": make_int_collection_expr,
+    "zero-mean": make_zero_mean_collection_expr,
+    "with-zero": make_with_zero_collection_expr,
+    "constant": make_constant_collection_expr,
+    "past-2-53": make_past_2_53_collection_expr,
+}
+
+
+def _agg_name(op: str, name: str, values: str) -> str:
+    # decimal keeps master's names, so the two runs line up row by row.
+    return f"{op}-{name}" if values == "decimal" else f"{op}-{name}-{values}"
 
 
 @pytest.mark.benchmark
+@pytest.mark.parametrize("values", list(AGG_VALUES))
 @pytest.mark.parametrize("op", AGG_OPS)
 @pytest.mark.parametrize("name", AGG_HOT_TIERS)
-def test_collection_aggregation_hot(benchmark, name: str, op: str):
+def test_collection_aggregation_hot(benchmark, name: str, op: str, values: str):
     import calc_native
 
     from tcalc.core.native_eval import evaluate_branch
@@ -117,23 +139,24 @@ def test_collection_aggregation_hot(benchmark, name: str, op: str):
     calc = calc_native.Calculator()
     unit = calc_native.AngleUnit.RAD
     # Inline: evaluate rebuilds the collection from tokens and reduces it each call.
-    branch = tokenize(f"{op}{make_scalar_collection_expr(COLLECTION_AGG_SIZES[name])}")
+    branch = tokenize(f"{op}{AGG_VALUES[values](COLLECTION_AGG_SIZES[name])}")
     rounds, warmup = COLLECTION_ROUNDS[name]
 
     run_benchmark(
         benchmark,
         lambda: evaluate_branch(branch, calc, unit),
         group="Collection Aggregation HOT",
-        name=f"{op}-{name}",
+        name=_agg_name(op, name, values),
         rounds=rounds,
         warmup_rounds=warmup,
     )
 
 
 @pytest.mark.benchmark
+@pytest.mark.parametrize("values", list(AGG_VALUES))
 @pytest.mark.parametrize("op", AGG_OPS)
 @pytest.mark.parametrize("name", AGG_ASSIGN_TIERS)
-def test_collection_aggregation_assign(benchmark, name: str, op: str):
+def test_collection_aggregation_assign(benchmark, name: str, op: str, values: str):
     import calc_native
 
     from tcalc.core.native_eval import evaluate_branch
@@ -144,9 +167,7 @@ def test_collection_aggregation_assign(benchmark, name: str, op: str):
     # Build the collection once into a variable (setup, outside the timed loop); the loop
     # reduces `op(A)`, which resolves the shared collection with no copy.
     calc_native.clear_vars()
-    evaluate_branch(
-        tokenize(f"A={make_scalar_collection_expr(COLLECTION_AGG_SIZES[name])}"), calc, unit
-    )
+    evaluate_branch(tokenize(f"A={AGG_VALUES[values](COLLECTION_AGG_SIZES[name])}"), calc, unit)
     branch = tokenize(f"{op}(A)")
     rounds, warmup = COLLECTION_ROUNDS[name]
 
@@ -154,7 +175,7 @@ def test_collection_aggregation_assign(benchmark, name: str, op: str):
         benchmark,
         lambda: evaluate_branch(branch, calc, unit),
         group="Collection Aggregation Assign Variable",
-        name=f"{op}-{name}",
+        name=_agg_name(op, name, values),
         rounds=rounds,
         warmup_rounds=warmup,
     )

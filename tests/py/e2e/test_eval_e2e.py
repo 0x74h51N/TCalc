@@ -794,6 +794,113 @@ def _eval(expr: str) -> object:
         param(
             "\\sum_{n=3^{40}/3^{39}}^{5} n", "Rational", "12", id="sum-bigreal-exact-lower-bound"
         ),
+        param("sum(1,2,3)", "int", "6", id="reduction-guard-sum-int64"),
+        param(
+            "sum(9223372036854775807,1,-1)",
+            "int",
+            "9223372036854775807",
+            id="reduction-guard-sum-int64-back-in-range",
+        ),
+        param(
+            "\\sum_{n=1}^{3} 9007199254740993",
+            "Rational",
+            "27021597764222979",
+            id="reduction-guard-closed-form-in-int64",
+        ),
+        param("\\prod_{n=1}^{30} n", "BigReal", "2.65252859812191", id="reduction-guard-prod-big"),
+        param(
+            "\\sum_{n=1}^{5} 10^{20}*sin(nπ/2)",
+            "BigReal",
+            "1e+20",
+            id="closed-form-past-int64-periodic-trig-coefficient",
+        ),
+        param("sum(1e308i,1e308i)", "BigComplex", "2e+308i", id="reduction-past-double-sum-imag"),
+        param(
+            "sum(1e308+1e308i,1e308)",
+            "BigComplex",
+            "2e+308+1e+308i",
+            id="reduction-past-double-sum-complex",
+        ),
+        param("mean(1e308i,1e308i)", "BigComplex", "1e+308i", id="reduction-past-double-mean-imag"),
+        param(
+            "mean(2,5e-324i)",
+            "BigComplex",
+            "1+2.5",
+            id="reduction-past-double-mean-imag-part-subnormal",
+        ),
+        param("sum(1e308,1e308,-1e308,-1e308)", "float", 0.0, id="reduction-overflow-back-to-zero"),
+        param("var(1e308,1e308)", "float", 0.0, id="reduction-overflow-var-zero"),
+        param("std(1e308,1e308)", "float", 0.0, id="reduction-overflow-std-zero"),
+        param(
+            "mean(1e308i,1e308i,-1e308i,-1e308i)",
+            "complex",
+            (0.0, 0.0),
+            id="reduction-overflow-mean-imag-zero",
+        ),
+        param(
+            "var(1.9e-200,1.9e-200,1.9e-200)", "float", 0.0, id="reduction-guard-var-constant-tiny"
+        ),
+        param("min(5e-324,1)", "float", 5e-324, id="reduction-guard-min-subnormal-item"),
+        param("mean(1,2)", "float", 1.5, id="reduction-guard-mean"),
+        param("median(1,2)", "float", 1.5, id="reduction-guard-median"),
+        param("var(1,2,3)", "float", 1.0, id="reduction-guard-var"),
+        param(
+            "median(9007199254740993,9007199254740995,1)",
+            "int",
+            "9007199254740993",
+            id="reduction-guard-median-odd-past-2-53",
+        ),
+        param("var(9007199254740993,9007199254740995)", "float", 2.0, id="var-int64-past-2-53"),
+        param("varp(9007199254740993,9007199254740995)", "float", 1.0, id="varp-int64-past-2-53"),
+        param(
+            "std(9007199254740993,9007199254740995)",
+            "float",
+            1.4142135623730951,
+            id="std-int64-past-2-53",
+        ),
+        param(
+            "var(9223372036854775807,9223372036854775805)", "float", 2.0, id="var-int64-near-max"
+        ),
+        param(
+            "var(9007199254740992,9007199254740991)", "float", 0.5, id="var-int64-mean-half-at-2-53"
+        ),
+        param(
+            "varp(9007199254740992,9007199254740991)",
+            "float",
+            0.25,
+            id="varp-int64-mean-half-at-2-53",
+        ),
+        param(
+            "var(4503599627370496,4503599627370497)", "float", 0.5, id="var-int64-total-past-2-53"
+        ),
+        param(
+            "var(9007199254740993,9007199254740993)",
+            "float",
+            0.0,
+            id="var-int64-constant-past-2-53",
+        ),
+        param(
+            "sum(1e-320i,1i,-1i)", "BigComplex", "1e-320i", id="reduction-wide-sum-keeps-small-imag"
+        ),
+        param("mean(0.5,-0.5)", "float", 0.0, id="reduction-guard-mean-zero"),
+        param("sum(0.5,-0.5)", "float", 0.0, id="reduction-guard-sum-zero"),
+        param("mean((0.5,1),(-0.5,1))", "Point", (0.0, 1.0), id="reduction-guard-point-zero-part"),
+        param("var(1.5,1.5,1.5)", "float", 0.0, id="reduction-guard-var-constant"),
+        param("min(0,1.5)", "float", 0.0, id="reduction-guard-min-zero-item"),
+        param("median(-0.5,0.5)", "float", 0.0, id="reduction-guard-median-zero"),
+        param("max(1e308,1.7e308)", "float", 1.7e308, id="reduction-guard-max-near-double-max"),
+        param(
+            "sum(1e-320i,1e-320i)",
+            "BigComplex",
+            "2e-320i",
+            id="reduction-past-double-sum-imag-subnormal",
+        ),
+        param(
+            "mean(5e-324i,0)",
+            "BigComplex",
+            "2.5e-324i",
+            id="reduction-past-double-mean-imag-subnormal",
+        ),
         param("gcd(10^20+5,15)", "int", "15", id="gcd-bigreal-odd-past-int64"),
         param("gcd(3^40,3^39)", "int", "4052555153018976267", id="gcd-powers-of-three-past-int64"),
         param("gcd(2^62,4)", "int", "4", id="gcd-two-to-62"),
@@ -1307,6 +1414,86 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
         param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
         param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
+        param("sum(9223372036854775807,1)", "9223372036854775808", id="sum-int64-past-max"),
+        param(
+            "sum(9223372036854775807,9223372036854775807)",
+            "18446744073709551614",
+            id="sum-int64-twice-max",
+        ),
+        param("sum(-9223372036854775807,-2)", "-9223372036854775809", id="sum-int64-past-min"),
+        param(
+            "sum(-9223372036854775807,-9223372036854775807)",
+            "-18446744073709551614",
+            id="sum-int64-twice-min",
+        ),
+        param(
+            "\\sum_{n=1}^{2} 9223372036854775807",
+            "18446744073709551614",
+            id="closed-form-past-int64-sum-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{2} 9223372036854775807",
+            "85070591730234615847396907784232501249",
+            id="closed-form-past-int64-prod-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{2} 3037000500",
+            "9223372037000250000",
+            id="closed-form-past-int64-prod-just-past",
+        ),
+        param(
+            "\\sum_{n=1}^{4294967296} n",
+            "9223372039002259456",
+            id="closed-form-past-int64-faulhaber",
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*4611686018427387904",
+            "27670116110564327424",
+            id="closed-form-past-int64-faulhaber-coefficient",
+        ),
+        param(
+            "\\prod_{n=1}^{3} 10^{20}*2^{n}",
+            "64" + "0" * 60,
+            id="closed-form-past-int64-geometric-coefficient",
+        ),
+        param("sum(1e308,1e308)", "2e308", id="reduction-past-double-sum"),
+        param("sum(-1e308,-1e308)", "-2e308", id="reduction-past-double-sum-negative"),
+        param("sum(1e308,1e308,-1e308)", "1e308", id="reduction-past-double-sum-back-in-range"),
+        param(
+            "sum(1.7976931348623157e308,1e292)",
+            "1.7976931348623158e308",
+            id="reduction-past-double-sum-just-past-max",
+        ),
+        param(
+            "sum(1e308,1e308,9223372036854775807)",
+            "2e308",
+            id="reduction-past-double-sum-with-int64",
+        ),
+        param("mean(1e308,1e308)", "1e308", id="reduction-past-double-mean"),
+        param("median(1.7e308,1.7e308)", "1.7e308", id="reduction-past-double-median-pair"),
+        param("median(1e308,1.7e308)", "1.35e308", id="reduction-past-double-median-mean-pair"),
+        param("var(1e200,-1e200)", "2e400", id="reduction-past-double-var"),
+        param("varp(1e200,-1e200)", "1e400", id="reduction-past-double-varp"),
+        param("var(1e-200,-1e-200)", "2e-400", id="reduction-past-double-var-underflow"),
+        param("mean(5e-324,0)", "2.5e-324", id="reduction-past-double-mean-subnormal"),
+        param("median(5e-324,0)", "2.5e-324", id="reduction-past-double-median-subnormal"),
+        param(
+            "mean(5e-324,5e-324,5e-324,5e-324,5e-324,5e-324,5e-324,5e-324,5e-324,0,0,0,0,0,0,0,0,0,0,0)",
+            "2.25e-324",
+            id="reduction-past-double-mean-subnormal-items-lifted",
+        ),
+        param("sum(1e-320,1e-320)", "2e-320", id="reduction-past-double-sum-subnormal"),
+        param("mean(1e-320,3e-320)", "2e-320", id="reduction-past-double-mean-subnormal-nonzero"),
+        param("sum(1,1e-308,-1)", "1e-308", id="reduction-wide-sum-keeps-small-term"),
+        param("sum(1e-308,1,-1,1e-308)", "2e-308", id="reduction-wide-sum-keeps-two-small-terms"),
+        param(
+            "mean(1,1e-307,-1,0,0,0,0,0,0,0)", "1e-308", id="reduction-wide-mean-keeps-small-term"
+        ),
+        param(
+            "sum(1e200,1e308,1e308,-1e308,-1e308)",
+            "1e200",
+            id="reduction-wide-sum-keeps-term-before-overflow",
+        ),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -1454,6 +1641,26 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
         param("lcm(2^{6000},3^{5000})", str(2**6000 * 3**5000), id="lcm-under-bit-bound"),
         param(
             "lcm(19^{3857},1)", str(Context(prec=100).power(19, 3857)), id="lcm-power-at-bit-bound"
+        ),
+        param(
+            "mean(1e308,1e308,-1e308)",
+            str(Context(prec=100).divide(10**308, 3)),
+            id="reduction-past-double-mean-thirds",
+        ),
+        param(
+            "std(1e200,-1e200)",
+            str(Context(prec=100).sqrt(Decimal("2e400"))),
+            id="reduction-past-double-std",
+        ),
+        param(
+            "std(1e-200,-1e-200)",
+            str(Context(prec=100).sqrt(Decimal("2e-400"))),
+            id="reduction-past-double-std-underflow",
+        ),
+        param(
+            "std(2e-162,-2e-162)",
+            str(Context(prec=100).sqrt(Decimal("8e-324"))),
+            id="reduction-past-double-std-subnormal-variance",
         ),
     ],
 )
@@ -1684,6 +1891,45 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
     held = Decimal(calc_native.decimal_text(out, 75))
     assert held != held.to_integral_value()
     assert Decimal(format_result(out)) == Decimal(shown)
+
+
+# The golden table compares a collection's items with `==`, which a BigReal item has no
+# overload for; the result line's text reads every item of a list or a point.
+@pytest.mark.parametrize(
+    ("expr", "written"),
+    [
+        param("mean(1,2,4)", "2.333333333333333", id="reduction-guard-mean-rounded"),
+        param(
+            "mean(9007199254740993,9007199254740993)",
+            "9.007199254740992e+15",
+            id="reduction-guard-mean-past-2-53-is-double",
+        ),
+        param(
+            "median(9223372036854775807,9223372036854775805)",
+            "9.223372036854776e+18",
+            id="reduction-guard-median-near-int64-max-is-double",
+        ),
+        param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
+        param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
+        param("sum((1e308,1),(1e308,1))", "(2e+308, 2)", id="sum-point-past-double-max"),
+        param("mean((1e308,1),(1e308,1))", "(1e+308, 1)", id="mean-point-past-double-max"),
+        param("mean((5e-324,1),(0,1))", "(2.5e-324, 1)", id="mean-point-part-underflow"),
+        param(
+            "sum((9223372036854775807,1),(1,1))",
+            "(9223372036854775808, 2)",
+            id="sum-int64-point-past-max",
+        ),
+        param(
+            "varp((9007199254740993,1),(9007199254740995,2),(9007199254740997,2))",
+            "(2.666666666666667, 0.2222222222222222)",
+            id="varp-int64-point-past-2-53",
+        ),
+    ],
+)
+def test_reduction_result_text(expr: str, written: str) -> None:
+    from tcalc.ui.controller.utils import format_result
+
+    assert format_result(_eval(expr)) == written
 
 
 @dataclass(frozen=True)

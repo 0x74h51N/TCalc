@@ -71,6 +71,8 @@ _ITERATED_BODIES = {
     "sick": "(n+1)^{10}(n-1)^{10}",
 }
 _ITERATED_CLOSED_RANGE = 1_000_000
+# The first integer a double cannot hold.
+_PAST_EXACT_INT = 2**53 + 1
 _ITERATED_BRUTE_RANGE = 20_000
 ITERATED_SUM_CLOSED_EXPRESSIONS = {
     tier: f"\\sum_{{n=1}}^{{{_ITERATED_CLOSED_RANGE}}} {body}"
@@ -468,6 +470,31 @@ COLLECTION_E2E_SCALAR_THRESHOLDS_MS = {
 def make_scalar_collection_expr(n: int) -> str:
     """List of n decimal scalars: '[0.5,1.5,...]' (decimals -> double arm)."""
     return "[" + ",".join(f"{i + 0.5}" for i in range(n)) + "]"
+
+
+def make_int_collection_expr(n: int) -> str:
+    """List of n integers: '[0,1,...]' (integers -> Int64 arm)."""
+    return "[" + ",".join(str(i) for i in range(n)) + "]"
+
+
+def make_with_zero_collection_expr(n: int) -> str:
+    """List of n decimals starting at 0.0: '[0.0,1.5,...]' (min is 0, double arm)."""
+    return "[0.0" + "".join(f",{i + 0.5}" for i in range(1, n)) + "]"
+
+
+def make_constant_collection_expr(n: int) -> str:
+    """List of n equal decimals: '[1.5,1.5,...]' (var is 0, double arm)."""
+    return "[" + ",".join(["1.5"] * n) + "]"
+
+
+def make_past_2_53_collection_expr(n: int) -> str:
+    """List of n integers from 2^53 + 1: Int64 items a double cannot hold."""
+    return "[" + ",".join(str(_PAST_EXACT_INT + i) for i in range(n)) + "]"
+
+
+def make_zero_mean_collection_expr(n: int) -> str:
+    """List of n decimals in +-(i+0.5) pairs, whose sum is exactly 0 (double arm)."""
+    return "[" + ",".join(f"{(-1) ** i * (i // 2 + 0.5)}" for i in range(n)) + "]"
 
 
 def make_calc_collection_expr(n: int) -> str:

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -34,35 +35,34 @@ constexpr std::size_t kMinSampleSize = 2;
 
 // Neumaier (Kahan-Babuska-Neumaier) compensated sum: error ~2*eps, independent of
 // element count and magnitude spread (recovers low bits lost to cancellation).
-// double scalar; complex componentwise.
+// double; a complex one part by part. The wide rerun uses it too: in 50 digits a plain sum
+// would lose a term the double sum kept (sum(1,1e-308,-1)).
+template <typename R> void neumaier_add(R &sum, R &c, const R &v) {
+    using std::abs;
+    const R t = sum + v;
+    c += (abs(sum) >= abs(v)) ? R((sum - t) + v) : R((v - t) + sum);
+    sum = t;
+}
+
 template <typename T> T neumaier_sum(std::span<const CollectionItem> items) {
-    if constexpr (std::is_same_v<T, Complex>) {
-        const Complex first = std::get<Complex>(items[0]);
-        double sr = first.real();
-        double si = first.imag();
-        double cr = 0.0;
-        double ci = 0.0;
+    const T &first = std::get<T>(items[0]);
+    if constexpr (std::is_same_v<T, Complex> || std::is_same_v<T, BigComplex>) {
+        using R = std::decay_t<decltype(first.real())>;
+        R sr = first.real();
+        R si = first.imag();
+        R cr = 0;
+        R ci = 0;
         for (std::size_t i = 1; i < items.size(); ++i) {
-            const Complex v = std::get<Complex>(items[i]);
-            const double vr = v.real();
-            const double tr = sr + vr;
-            cr += (std::abs(sr) >= std::abs(vr)) ? (sr - tr) + vr : (vr - tr) + sr;
-            sr = tr;
-            const double vi = v.imag();
-            const double ti = si + vi;
-            ci += (std::abs(si) >= std::abs(vi)) ? (si - ti) + vi : (vi - ti) + si;
-            si = ti;
+            const T &v = std::get<T>(items[i]);
+            neumaier_add(sr, cr, R(v.real()));
+            neumaier_add(si, ci, R(v.imag()));
         }
-        return Complex(sr + cr, si + ci);
+        return T(sr + cr, si + ci);
     } else {
-        double sum = std::get<double>(items[0]);
-        double c = 0.0;
-        for (std::size_t i = 1; i < items.size(); ++i) {
-            const double v = std::get<double>(items[i]);
-            const double t = sum + v;
-            c += (std::abs(sum) >= std::abs(v)) ? (sum - t) + v : (v - t) + sum;
-            sum = t;
-        }
+        T sum = first;
+        T c = 0;
+        for (std::size_t i = 1; i < items.size(); ++i)
+            neumaier_add(sum, c, std::get<T>(items[i]));
         return sum + c;
     }
 }
@@ -71,13 +71,40 @@ template <typename T> T neumaier_sum(std::span<const CollectionItem> items) {
 template <typename F> double neumaier_sum_map(std::span<const CollectionItem> items, const F &f) {
     double sum = f(items[0]);
     double c = 0.0;
-    for (std::size_t i = 1; i < items.size(); ++i) {
-        const double v = f(items[i]);
-        const double t = sum + v;
-        c += (std::abs(sum) >= std::abs(v)) ? (sum - t) + v : (v - t) + sum;
-        sum = t;
-    }
+    for (std::size_t i = 1; i < items.size(); ++i)
+        neumaier_add(sum, c, f(items[i]));
     return sum + c;
+}
+
+// The column lifted item by item, for the rare result a double cannot give: the wide arm
+// then reads every item as a scalar op would, not a double total already rounded.
+std::vector<CollectionItem> lifted(std::span<const CollectionItem> items, ScalarArm target) {
+    std::vector<CollectionItem> wide(items.begin(), items.end());
+    for (auto &it : wide)
+        promote_item(it, target);
+    return wide;
+}
+
+// A result part a double cannot give: inf, the nan of a compensated inf, subnormal, or a 0
+// whose total is not 0.
+bool escaped(double result, double total) {
+    return !std::isnormal(result) && total != 0;
+}
+bool escaped(const Complex &result, const Complex &total) {
+    return escaped(result.real(), total.real()) || escaped(result.imag(), total.imag());
+}
+
+// `reduce` run again on the column in T's wide arm. A zero there is an overflow whose terms
+// cancel (sum(1e308,1e308,-1e308,-1e308)), and it stays a T.
+template <typename T, typename Reduce>
+CollectionItem rerun_wide(std::span<const CollectionItem> items, const Reduce &reduce) {
+    using Wide = std::conditional_t<std::is_same_v<T, Complex>, BigComplex, BigReal>;
+    const auto wide =
+        lifted(items, std::is_same_v<T, Complex> ? ScalarArm::BigComplex : ScalarArm::BigReal);
+    CollectionItem w = reduce.template operator()<Wide>(std::span<const CollectionItem>(wide));
+    if (std::get<Wide>(w) == 0)
+        return T{};
+    return w;
 }
 
 template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
@@ -87,7 +114,11 @@ template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     } else if constexpr (std::is_same_v<T, BigReal>) {
         return calc_detail::checked_div(a + b, BigReal(kPairMeanDivisor));
     } else {
-        return (a + b) / T(kPairMeanDivisor);
+        const T sum = a + b;
+        const T m = sum / T(kPairMeanDivisor);
+        if (!escaped(m, sum))
+            return m;
+        return mean_pair(tcalc::to_big(a), tcalc::to_big(b));
     }
 }
 
@@ -158,7 +189,12 @@ CollectionItem Calculator::mean_scalar(std::span<const CollectionItem> items) co
         return static_cast<double>(sum) / static_cast<double>(n);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
         const T sum = neumaier_sum<T>(items);
-        return sum / T(static_cast<double>(n));
+        const T m = sum / T(static_cast<double>(n));
+        if (!escaped(m, sum))
+            return m;
+        return rerun_wide<T>(items, [n]<typename W>(std::span<const CollectionItem> col) {
+            return CollectionItem{neumaier_sum<W>(col) / W(static_cast<long long>(n))};
+        });
     } else if constexpr (std::is_same_v<T, BigReal>) {
         BigReal acc = std::get<BigReal>(items[0]);
         for (std::size_t i = 1; i < n; ++i)
@@ -222,9 +258,17 @@ CollectionItem Calculator::sum_scalar(std::span<const CollectionItem> items) con
         __int128 acc = 0;
         for (const auto &it : items)
             acc += std::get<std::int64_t>(it);
+        if (acc > (std::numeric_limits<std::int64_t>::max)() ||
+            acc < (std::numeric_limits<std::int64_t>::min)())
+            return BigReal(acc);
         return static_cast<std::int64_t>(acc);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
-        return neumaier_sum<T>(items);
+        const T sum = neumaier_sum<T>(items);
+        if (!escaped(sum, sum))
+            return sum;
+        return rerun_wide<T>(items, []<typename W>(std::span<const CollectionItem> col) {
+            return CollectionItem{neumaier_sum<W>(col)};
+        });
     } else {
         T acc = std::get<T>(items[0]);
         for (std::size_t i = 1; i < items.size(); ++i)
@@ -253,30 +297,59 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
             ss += d * d;
         }
         return calc_detail::checked_div(ss, BigReal(static_cast<long long>(Sample ? n - 1 : n)));
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+        const std::size_t n = items.size();
+        if (Sample && n < kMinSampleSize)
+            throw CalculatorError("sample variance needs at least 2 elements");
+        // Exact up to the squares: the total and each n*x - total are integers __int128 holds
+        // (n * 2^63 < 2^127), so a mean of half (var(2^53, 2^53 - 1)) is not rounded away.
+        __int128 total = 0;
+        for (const auto &it : items)
+            total += std::get<std::int64_t>(it);
+        const auto count = static_cast<__int128>(n);
+        const double ss = neumaier_sum_map(items, [&](const CollectionItem &it) {
+            const auto d = static_cast<double>(count * std::get<std::int64_t>(it) - total);
+            return d * d;
+        });
+        const auto dn = static_cast<double>(n);
+        return ss / (dn * dn * static_cast<double>(Sample ? n - 1 : n));
     } else {
         const std::size_t n = items.size();
         if (Sample && n < kMinSampleSize)
             throw CalculatorError("sample variance needs at least 2 elements");
-        const auto as_double = [](const CollectionItem &it) {
-            return static_cast<double>(std::get<T>(it));
+        const auto wide = [&] {
+            return variance_scalar<BigReal, Sample>(lifted(items, ScalarArm::BigReal));
         };
-        const double m = neumaier_sum_map(items, as_double) / static_cast<double>(n);
+        // A constant column's variance is 0 whatever its mean rounds to; read in the pass that
+        // squares the deviations.
+        const double total =
+            neumaier_sum_map(items, [](const CollectionItem &it) { return std::get<double>(it); });
+        const double m = total / static_cast<double>(n);
+        const double first = std::get<double>(items[0]);
+        bool spread = false;
         const double ss = neumaier_sum_map(items, [&](const CollectionItem &it) {
-            const double d = as_double(it) - m;
+            const double x = std::get<double>(it);
+            spread |= x != first;
+            const double d = x - m;
             return d * d;
         });
-        return ss / static_cast<double>(Sample ? n - 1 : n);
+        const double v = ss / static_cast<double>(Sample ? n - 1 : n);
+        if (!spread)
+            return 0.0;
+        // Checked here: std's square root would carry a subnormal back into the normal range.
+        if (!std::isnormal(v))
+            return wide();
+        return v;
     }
 }
 
 template <typename T, bool Sample>
 CollectionItem Calculator::stddev_scalar(std::span<const CollectionItem> items) const {
+    // The arm is the variance's, not T's: a double variance that widened answers in BigReal.
     const CollectionItem v = variance_scalar<T, Sample>(items);
-    if constexpr (std::is_same_v<T, BigReal>) {
-        return CollectionItem{this->sqrt(std::get<BigReal>(v))};
-    } else {
-        return CollectionItem{std::sqrt(std::get<double>(v))};
-    }
+    if (const auto *b = std::get_if<BigReal>(&v))
+        return CollectionItem{this->sqrt(*b)};
+    return CollectionItem{std::sqrt(std::get<double>(v))};
 }
 
 CollectionItem Calculator::mean(const Collection &a) const {
