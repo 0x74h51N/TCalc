@@ -101,8 +101,7 @@ CollectionItem rerun_wide(std::span<const CollectionItem> items, const Reduce &r
     using Wide = std::conditional_t<std::is_same_v<T, Complex>, BigComplex, BigReal>;
     const auto wide =
         lifted(items, std::is_same_v<T, Complex> ? ScalarArm::BigComplex : ScalarArm::BigReal);
-    const CollectionItem w =
-        reduce.template operator()<Wide>(std::span<const CollectionItem>(wide));
+    CollectionItem w = reduce.template operator()<Wide>(std::span<const CollectionItem>(wide));
     if (std::get<Wide>(w) == 0)
         return T{};
     return w;
