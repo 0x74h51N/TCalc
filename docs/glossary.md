@@ -244,6 +244,8 @@ $\color{#3b82f6}\textbf{Merge point}$: A place where a splice puts two fields si
 
 $\color{#3b82f6}\textbf{Min}$: A reduction: the smallest item of a Collection. Not defined for complex values.
 
+$\color{#3b82f6}\textbf{Multiprecision}$: The evaluator's sexy precision mode (#275), which the user turns on and off. **Off**, the default, runs at double speed, and a result a double holds is at most one ulp from the exact value. It is not bound to double: a result past double's range, or an integer past int64, goes to BigReal (50 significant digits, magnitudes up to about $10^{2.88 \times 10^{17}}$), with its last digits not guaranteed, and what it cannot compute it reports as "needs multiprecision mode". **On** pays for an extended precision path on every call (long double, double-double, Newton, a BigReal recheck near a midpoint): a double result is correctly rounded, and a result a double cannot carry in full keeps all 50 BigReal digits. An exact result stays exact in both. Name inspired by Boost's Multiprecision library ([src](https://github.com/boostorg/multiprecision)).
+
 $\color{#3b82f6}\textbf{Neumaier summation}$: Compensated summation, Arnold Neumaier (1974); also Kahan-Babuška-Neumaier. Correct whichever operand is larger. TCalc's summation (neumaier_sum in statistic.cpp).
 
 $\color{#3b82f6}\textbf{Newton}$: Newton's method, also Newton-Raphson: finds a root of f by repeating z = z - f(z) / f'(z) from a starting guess. The complex root runs it on z^n - x from the pow guess, in a BigComplex, through Boost's complex_newton.
