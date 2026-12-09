@@ -832,6 +832,16 @@ void unit_eval(TestContext &ctx) {
         // The reciprocal of int64 min does not fit int64 (#249): the retry gives the exact
         // decimal value in BigReal (#303). A root near 1 is 1 in double; the digits past it are
         // #231.
+        // Negating the exponent int64 min froze a Release build's squaring loop.
+        {.id = "pow(1, int64 min) is 1",
+         .input = {OpId::Pow, {Value{Rational(1)}, Value{Rational(kI64Min)}}},
+         .expected = Value{Rational(1)}},
+        {.id = "pow(-1, int64 min) is 1",
+         .input = {OpId::Pow, {Value{Rational(-1)}, Value{Rational(kI64Min)}}},
+         .expected = Value{Rational(1)}},
+        {.id = "pow(-1, -int64 max) is -1",
+         .input = {OpId::Pow, {Value{Rational(-1)}, Value{Rational(-kI64Max)}}},
+         .expected = Value{Rational(-1)}},
         {.id = "pow(int64 min, -1) is exact in BigReal",
          .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
          .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
