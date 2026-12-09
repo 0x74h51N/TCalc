@@ -202,14 +202,13 @@ Rational Calculator::pow(const Rational &base, const Rational &exp) const {
         calc_detail::math_error();
 
     bool neg_exp = e < 0;
-    if (neg_exp) {
+    if (neg_exp)
         calc_detail::require_nonzero(base.frac);
-        e = -e;
-    }
 
     boost::rational<std::int64_t> result(1);
     boost::rational<std::int64_t> b = base.frac;
-    long long rem = e;
+    // Only a base of 1 or -1 gets past the estimate at int64 min, whose negation is undefined.
+    std::uint64_t rem = calc_detail::magnitude(e);
 
     while (rem > 0) {
         if (rem & 1)
