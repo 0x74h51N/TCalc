@@ -1090,6 +1090,12 @@ inline Arm power_retry_arm(const Rational &exp) {
 inline Value exact_power(const Calculator &c, const Rational &x, const Rational &y) {
     if (x.numerator() < 0 && !calc_detail::odd_integer(y.denominator()))
         return Value{c.principal_power(x, y)};
+    // A rational root the exact kernel refused only for its power past int64 (#263): that power
+    // is the one a whole exponent's retry takes in BigReal. The bound comes first: the kernel
+    // refuses every irrational root too, on each term of a brute sum.
+    if (calc_detail::rational_pow_overflows(x, y.numerator(), y.denominator()))
+        if (const auto root = calc_detail::exact_rational_root(x, y.denominator()))
+            return Value{c.pow(to_big(*root), BigReal(y.numerator()))};
     return Value{c.real_power(x, y)};
 }
 
