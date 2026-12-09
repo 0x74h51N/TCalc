@@ -420,14 +420,27 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     if (args.size() == 1 && ops::second_default_of(id) != 0)
         args.push_back(Value{static_cast<std::int64_t>(ops::second_default_of(id))});
 
+    // An exact base's rational root whose power is past int64 (#263) is that power in BigReal,
+    // taken before the kernel refuses it: the refusal and its retry cost twice the power.
+    if (args.size() > 1 && ops::has_trait(id, ops::Trait::RootExponent))
+        if (const auto x = to_rational(args[0]))
+            if (const auto *e = std::get_if<Rational>(&args[1]);
+                e != nullptr && !calc_detail::whole(*e) &&
+                calc_detail::rational_pow_overflows(*x, e->numerator(), e->denominator()))
+                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator()))
+                    return Value{c.pow(to_big(*root), BigReal(e->numerator()))};
+
     // TODO(#230): real first. A negative base under p/q with an odd q has the real value
     // root(x^p, q), the exact arm's own definition, and it is taken here because lifting
     // the exponent loses q. An even q has no real value and is promoted to its principal
     // complex power below; a complex number set skips this and promotes every q. A root's
-    // fractional degree loses its numerator the same way, so it becomes that power first.
+    // fractional degree loses its numerator the same way, so it becomes that power first,
+    // over an exact base too, where the power above reads it.
     // A BigReal base takes the root too: Boost's pow on the lifted exponent misses an exact
     // root in its 50th digit, where the root kernel lands on it (#288).
-    if (args.size() > 1 && (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0])))
+    if (args.size() > 1 &&
+        (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0]) ||
+         (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args[0]))))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
             // A degree whose reciprocal is past int64 takes the ordinary path instead, where
