@@ -436,28 +436,23 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
                 if (const auto inv =
                         calc_detail::narrow(calc_detail::WideRational(1) / calc_detail::widen(*e)))
                     return apply(c, OpId::Pow, {args[0], Value{*inv}}, unit);
-            // A negative exact base raises its rational root, or else is its magnitude's power
-            // signed by p: an irrational root rooted first as a double grows its error with p.
-            // A negation past int64 (#249) roots first below. An Int64 base (intdiv, min) is the
-            // same exact base.
-            if (const auto *i = std::get_if<std::int64_t>(&args[0]))
-                args[0] = Value{Rational(*i)};
-            if (const auto *x = std::get_if<Rational>(&args[0]);
-                x != nullptr && ops::has_trait(id, ops::Trait::RootExponent) &&
-                calc_detail::odd_integer(e->denominator())) {
-                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator()))
-                    return apply(c, id, {Value{*root}, Value{Rational(e->numerator())}}, unit);
-                if (const auto magnitude = calc_detail::narrow(-calc_detail::widen(*x))) {
-                    const Value power = apply(c, id, {Value{*magnitude}, args[1]}, unit);
-                    return calc_detail::odd_integer(e->numerator())
-                               ? apply(c, OpId::Negate, {power}, unit)
-                               : power;
-                }
-            }
             // The root goes first: p/q is in lowest terms, so a rational power has a rational
             // q-th root, while a p-th power past BigReal's digits rounds before it is rooted.
             if (ops::has_trait(id, ops::Trait::RootExponent) &&
                 (!negative_real(args[0]) || calc_detail::odd_integer(e->denominator()))) {
+                // An exact base's irrational root rooted as a double grows its error with p, so
+                // it is the magnitude's power, signed; a rational one is raised here, since
+                // promote_big would lift the magnitude's power past its exact root.
+                if (const auto x = to_rational(args[0])) {
+                    if (const auto root = calc_detail::exact_rational_root(*x, e->denominator()))
+                        return apply(c, id, {Value{*root}, Value{e->numerator()}}, unit);
+                    if (x->numerator() != (std::numeric_limits<std::int64_t>::min)()) {
+                        Value power = apply(c, id, {Value{Rational(-x->frac)}, args[1]}, unit);
+                        if (calc_detail::odd_integer(e->numerator()))
+                            power = apply(c, OpId::Negate, {power}, unit);
+                        return power;
+                    }
+                }
                 const Value root = apply(c, OpId::Root, {args[0], Value{e->denominator()}}, unit);
                 return apply(c, id, {root, Value{e->numerator()}}, unit);
             }
