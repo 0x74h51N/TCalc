@@ -529,6 +529,40 @@ def _eval(expr: str) -> object:
             (0.9999999999999999993236395, -1.021836474025966376e-18),
             id="root-negative-degree-third-recip-i64-min",
         ),
+        param(
+            "\\root{-9223372036854775807-1}{-3}",
+            "Rational",
+            "-1/2097152",
+            id="latex-root-degree-minus-three-i64-min",
+        ),
+        param(
+            "\\root{1}{-9223372036854775807-1}", "float", 1.0, id="latex-root-of-one-degree-i64-min"
+        ),
+        param("(0.5)⌄(-9223372036854775807)", "float", 1.0, id="root-of-half-degree-minus-i64-max"),
+        param(
+            "\\root{0.5}{-9223372036854775807}",
+            "float",
+            1.0,
+            id="latex-root-of-half-degree-minus-i64-max",
+        ),
+        param(
+            "\\root{8}{(-9223372036854775807-1)/3}",
+            "float",
+            1.0,
+            id="latex-root-degree-third-i64-min",
+        ),
+        param(
+            "\\root{-9223372036854775807-1}{-1}",
+            "float",
+            -1.0842021724855044e-19,
+            id="latex-root-degree-minus-one-i64-min",
+        ),
+        param(
+            "(-9223372036854775807-1)^{\\frac{-1}{3}}",
+            "Rational",
+            "-1/2097152",
+            id="pow-frac-minus-third-i64-min",
+        ),
         param("ln(10^{-400})", "BigReal", "-921.0340371976183", id="ln-tiny-positive-stays-real"),
         param("sqrt(10^{-400})", "BigReal", "1e-200", id="sqrt-tiny-positive-stays-real"),
         # ----------------------------
@@ -570,6 +604,66 @@ def _eval(expr: str) -> object:
             id="pow-negative-base-decimal-third",
         ),
         param("(-2)^{2/3}", "float", 1.5874010519681995, id="pow-negative-base-two-thirds"),
+        param(
+            "(-10)^{1000/3}",
+            "BigReal",
+            "2.154434690031884e+333",
+            id="pow-negative-base-odd-q-past-double",
+        ),
+        param(
+            "(-10)^{1001/3}",
+            "BigReal",
+            "-4.641588833612779e+333",
+            id="pow-negative-base-odd-q-odd-p-past-double",
+        ),
+        param(
+            "(-1/3)^{2000/3}",
+            "BigReal",
+            "8.301632811185657e-319",
+            id="pow-negative-fraction-odd-q-below-double",
+        ),
+        param("(-8)⌄3", "Rational", "-2", id="root-negative-base-cube"),
+        param("\\root{-8}{3}", "Rational", "-2", id="latex-root-negative-base-cube"),
+        param("(-8)^{\\frac{1}{3}}", "Rational", "-2", id="pow-frac-negative-base-third"),
+        param("\\root{-2}{3}", "float", -1.2599210498948732, id="latex-root-negative-base-third"),
+        param(
+            "(-2)^{1.1}",
+            "complex",
+            (-2.0386342710747225, -0.66239242808759126),
+            id="pow-negative-base-decimal-exponent",
+        ),
+        param(
+            "(-2)^{11/10}",
+            "complex",
+            (-2.0386342710747225, -0.66239242808759126),
+            id="pow-negative-base-eleven-tenths",
+        ),
+        param(
+            "(-2)^{\\frac{11}{10}}",
+            "complex",
+            (-2.0386342710747225, -0.66239242808759126),
+            id="pow-frac-negative-base-eleven-tenths",
+        ),
+        param(
+            "(-2)^{1.0000000000001}",
+            "complex",
+            (-2.0000000000001386, -6.283185307180022e-13),
+            id="pow-negative-base-near-one",
+        ),
+        # The rational root's power is past int64 only above this one (#263).
+        param("8^{61/3}", "Rational", "2305843009213693952", id="pow-exact-root-inside-i64"),
+        param("\\root{8}{3/61}", "Rational", "2305843009213693952", id="latex-root-inside-i64"),
+        param(
+            "(8)⌄(3/61)", "Rational", "2305843009213693952", id="root-fractional-degree-inside-i64"
+        ),
+        # An irrational root keeps the corrected double power, past int64 too.
+        param("10^{100/3}", "float", 2.1544346900318836e33, id="pow-irrational-root-past-i64"),
+        param(
+            "\\root{10}{3/100}", "float", 2.1544346900318836e33, id="latex-root-irrational-past-i64"
+        ),
+        param(
+            "(10)⌄(3/100)", "float", 2.1544346900318836e33, id="root-fractional-degree-irrational"
+        ),
         param("(-10^{400})^{0.5}", "BigComplex", "0+1e+200i", id="pow-huge-negative-base-half"),
         param("(-4+0i)^{0.5}", "complex", (0.0, 2.0), id="pow-complex-negative-base-half"),
         # ----------------------------
@@ -1219,6 +1313,13 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             "1",
             id="pow-denominator-past-i64-cancels",
         ),
+        # A fractional exponent with a rational root takes the whole exponent's path (#263).
+        param("27^{-41/3}-3^{-41}", "0", id="pow-exact-root-denominator-past-i64-diff"),
+        param("(8/27)^{70/3}-(2/3)^{70}", "0", id="pow-exact-root-fraction-past-i64-diff"),
+        param("(-8)^{3001/3}+2^{3001}", "0", id="pow-negative-base-rational-root-past-double-diff"),
+        param("8^{3001/3}-2^{3001}", "0", id="pow-rational-root-past-double-diff"),
+        param("(8)⌄(3/3001)-2^{3001}", "0", id="root-rational-root-past-double-diff"),
+        param("(9/4)^{81/2}-(3/2)^{81}", "0", id="pow-exact-root-fraction-numerator-past-i64-diff"),
         param(
             "intdiv(-9223372036854775807-1,-1)-9223372036854775808",
             "0",
@@ -1407,6 +1508,64 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("(10^{40})^{1/2}", "100000000000000000000", id="root-power-square"),
         param("\\root{3^{60}}{3/2}", "12157665459056928801", id="fractional-degree"),
         param("mod(\\root{3^{60}}{3/2},3)", "0", id="fractional-degree-mod"),
+        # An exact base whose root is rational and whose power is past int64 (#263).
+        param("27^{41/3}", "36472996377170786403", id="pow-exact-root-past-i64"),
+        param("27^{40/3}", "12157665459056928801", id="pow-exact-root-past-i64-40"),
+        param("8^{70/3}", "1180591620717411303424", id="pow-exact-root-past-i64-two"),
+        param("4^{65/2}", "36893488147419103232", id="pow-exact-square-root-past-i64"),
+        param("4^{32.5}", "36893488147419103232", id="pow-exact-root-decimal-exponent"),
+        param("0.25^{-65/2}", "36893488147419103232", id="pow-exact-root-negative-exponent"),
+        param("1000000^{19/6}", "10000000000000000000", id="pow-exact-sixth-root-past-i64"),
+        param(
+            "(1/8)^{70/3}",
+            "8.470329472543003390683225006796419620513916015625e-22",
+            id="pow-exact-root-denominator-past-i64",
+        ),
+        param("(27)⌄(3/41)", "36472996377170786403", id="root-fractional-degree-past-i64"),
+        param("(4)⌄(2/65)", "36893488147419103232", id="root-fractional-degree-square-past-i64"),
+        param("(8)⌄(3/70)", "1180591620717411303424", id="root-fractional-degree-two-past-i64"),
+        param(
+            "4052555153018976267^{4/3}",
+            "6461081889226673298932241",
+            id="pow-exact-root-of-base-past-2-53",
+        ),
+        param("(3037000500)⌄(1/2)", "9223372037000250000", id="root-half-degree-past-i64"),
+        param(
+            "\\root{27}{3/41}", "36472996377170786403", id="latex-root-fractional-degree-past-i64"
+        ),
+        param("\\root{4}{2/65}", "36893488147419103232", id="latex-root-square-degree-past-i64"),
+        param("\\root{8}{3/70}", "1180591620717411303424", id="latex-root-degree-two-past-i64"),
+        param(
+            "(1/8)⌄(3/70)",
+            "8.470329472543003390683225006796419620513916015625e-22",
+            id="root-degree-denominator-past-i64",
+        ),
+        param(
+            "\\root{1/8}{3/70}",
+            "8.470329472543003390683225006796419620513916015625e-22",
+            id="latex-root-degree-denominator-past-i64",
+        ),
+        param("(1000000)⌄(6/19)", "10000000000000000000", id="root-sixth-past-i64"),
+        param("\\root{1000000}{6/19}", "10000000000000000000", id="latex-root-sixth-past-i64"),
+        param("27^{\\frac{41}{3}}", "36472996377170786403", id="pow-frac-exact-root-past-i64"),
+        param(
+            "\\root{27}{\\frac{3}{41}}",
+            "36472996377170786403",
+            id="latex-root-frac-degree-past-i64",
+        ),
+        param("8^{62/3}", "4611686018427387904", id="pow-exact-root-at-i64-bound"),
+        param("(8)⌄(3/62)", "4611686018427387904", id="root-at-i64-bound"),
+        param("\\root{8}{3/62}", "4611686018427387904", id="latex-root-at-i64-bound"),
+        param("(-27)^{41/3}", "-36472996377170786403", id="pow-negative-exact-root-past-i64"),
+        param("\\root{-27}{3/41}", "-36472996377170786403", id="latex-root-negative-past-i64"),
+        param("(-27)⌄(3/41)", "-36472996377170786403", id="root-negative-degree-past-i64"),
+        param("(-8)^{70/3}", "1180591620717411303424", id="pow-negative-even-power-past-i64"),
+        param("(2^{90})⌄3", "1073741824", id="root-power-cube-degree"),
+        param("(3^{60})⌄60", "3", id="root-power-sixtieth-degree"),
+        param("\\root{2^{90}}{3}", "1073741824", id="latex-root-power-cube"),
+        param("\\root{3^{60}}{60}", "3", id="latex-root-power-sixtieth"),
+        param("(3^{60})^{\\frac{1}{60}}", "3", id="pow-frac-root-power-sixtieth"),
+        param("(2^{90})^{\\frac{1}{3}}", "1073741824", id="pow-frac-root-power-cube"),
         param("intdiv(\\sqrt{3^{42}},1)", "10460353203", id="sqrt-noise-intdiv"),
         param("mod(\\sqrt{3^{42}},3)", "0", id="sqrt-noise-mod"),
         param("(\\sqrt{3^{42}}/3^{20})!", "6", id="sqrt-noise-factorial"),
@@ -2018,6 +2177,29 @@ ROOT_CASES = [
         1,
         "pow-negative-base-near-three",
     ),
+    # Real first: an odd denominator's irrational root is not raised as a double, its error
+    # grows with the numerator.
+    RootCase("(-2)^{70/3}", 10568983.798516532, 1, "pow-negative-base-odd-q-large-p"),
+    RootCase("(-2)^{71/3}", -13316085.163748855, 1, "pow-negative-base-odd-q-odd-p"),
+    RootCase("(-17)^{8711/675}", -7571312841329545.0, 1, "pow-negative-base-large-odd-q"),
+    RootCase("(-10)^{22/7}", 1389.4954943731377, 1, "pow-negative-base-seventh"),
+    RootCase("(-3)^{5/3}", -6.240251469155712, 1, "pow-negative-base-five-thirds"),
+    RootCase("(-2)⌄(3/70)", 10568983.798516532, 1, "root-negative-base-fractional-degree"),
+    RootCase("min(-2,-1)^{70/3}", 10568983.798516532, 1, "pow-negative-int64-base-odd-q"),
+    RootCase(
+        "intdiv(-34,2)^{8711/675}", -7571312841329545.0, 1, "pow-negative-int64-base-large-odd-q"
+    ),
+    RootCase(
+        "\\root{-2}{3/70}", 10568983.798516532, 1, "latex-root-negative-base-fractional-degree"
+    ),
+    RootCase(
+        "(-2)^{3001/3}", -1.3500162493375152e301, 1, "pow-negative-base-odd-q-near-double-max"
+    ),
+    RootCase(
+        "(-2)^{-3001/3}", -7.407318248878291e-302, 1, "pow-negative-base-odd-q-near-double-min"
+    ),
+    RootCase("(-7/5)^{10/3}", 3.0696824570713526, 1, "pow-negative-fraction-odd-q"),
+    RootCase("(-3)^{0.6}", -1.9331820449317627, 1, "pow-negative-base-typed-decimal"),
     RootCase("(-2)^(3/2)", complex(0.0, -2.8284271247461903), 1, "pow-three-halves-axis"),
     RootCase("(-1/2)^(3/2)", complex(0.0, -0.3535533905932738), 1, "pow-half-three-halves-axis"),
     RootCase("(-2)^(7/4)", complex(2.378414230005442, -2.378414230005442), 1, "pow-seven-quarters"),
@@ -2063,12 +2245,10 @@ ROOT_CASES = [
     RootCase("10^(22/7)", 1389.4954943731377, 1, "pow-ten-twenty-two-sevenths"),
     RootCase("⏨(22/7)", 1389.4954943731377, 1, "pow10-twenty-two-sevenths"),
     RootCase("⏨(331897/1242)", 1.6898894438436359e267, 1, "pow10-large"),
-    RootCase("27^(41/3)", 3.647299637717079e19, 1, "pow-27-past-int64"),
     RootCase("3^(1/3)", 1.4422495703074083, 1, "pow-cube-root-three"),
     RootCase("2^(1/10)", 1.0717734625362931, 1, "pow-tenth-root-two"),
     RootCase("⏨(-1/2)", 0.31622776601683794, 1, "pow10-minus-half"),
     RootCase("(17)⌄(3)", 2.571281590658235, 1, "root-cube-17"),
-    RootCase("(3037000500)⌄(1/2)", 9.22337203700025e18, 1, "root-half-degree-stays-double"),
     RootCase("(-2)^(1/9007199254740993)", -1.0, 1, "pow-parity-past-2-53"),
     RootCase("(-2)⌄(9007199254740993)", -1.0, 1, "root-parity-past-2-53"),
     RootCase("(-2)^(-1/9007199254740993)", -0.9999999999999999, 1, "pow-minus-parity-past-2-53"),

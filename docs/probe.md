@@ -163,7 +163,7 @@ input    layer          type  value
 2sin 30  shunting_yard  str   2  30  sin  ·
 ```
 
-What `tokens` and `promote` do not show (the assignment peel, the real-first rewrite of a root) is in [probe-tools.md](superpowers/findings/probe-tools.md).
+What `tokens` and `promote` do not show (the assignment peel, the real-first rewrite of a root, the past-int64 power before it) is in [probe-tools.md](superpowers/findings/probe-tools.md).
 
 ## native_tests --case
 
