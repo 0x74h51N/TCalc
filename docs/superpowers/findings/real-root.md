@@ -9,7 +9,7 @@
 - `(1e300)⌄3` is `float 9.999999999999872e+99`, shown `9.9999999999998719e+99`; the correctly rounded root of the double `1e300` is `1e+100`, 66 ulps away.
 - `123456789⌄9` is `7.926057519414247`, one ulp under the correctly rounded `7.926057519414248`.
 - `(8*10^300)⌄3-2*10^100` is `BigReal 5.701408897878931e+52`, exact `0` (relative `2.85e-48`, inside the 50 digits).
-- `M^(-1/3)` with M `-9223372036854775807-1` is a BigReal `2.9e-63` off `-4.76837158203125e-7`: the real-first rewrite builds `M⁻¹` in BigReal and roots it with the BigReal kernel (#249).
+- `M^(-1/3)` with M `-9223372036854775807-1` was a BigReal `2.9e-63` off `-4.76837158203125e-7`: the real-first rewrite built `M⁻¹` in BigReal and rooted it with the BigReal kernel (#249). Since be41fd4 (2026-11-30) it is `Rational -1/2097152`, exact: `scripts/native_probe eval '(-9223372036854775807-1)^{-1/3}+1/2097152'` gives `Rational 0/1` on master 18b0898.
 
 ## Candidates (2026-11-19)
 
