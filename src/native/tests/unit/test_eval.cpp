@@ -788,11 +788,9 @@ void unit_eval(TestContext &ctx) {
          .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1)}}},
          .expected = Value{BigReal("-1.08420217248550443400745280086994171142578125e-19")}},
         // The root of int64 min fits before its reciprocal is taken.
-        // TODO(BigReal root): root(BigReal, BigReal) is pow(x, 1/y) with 1/3 rounded, so this
-        // is 2.9e-63 off (2026-11-19); the row comes back once that arm roots an integer degree.
-        // {.id = "pow(int64 min, -1/3) is exact in BigReal",
-        //  .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1, 3)}}},
-        //  .expected = Value{BigReal("-4.76837158203125e-7")}},
+        {.id = "pow(int64 min, -1/3) is exact",
+         .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(-1, 3)}}},
+         .expected = Value{Rational(-1, 2097152)}},
         {.id = "root(int64 min, -3) is exact",
          .input = {OpId::Root, {Value{Rational(kI64Min)}, Value{Rational(-3)}}},
          .expected = Value{Rational(-1, 2097152)}},
