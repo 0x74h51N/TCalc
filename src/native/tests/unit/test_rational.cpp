@@ -257,6 +257,14 @@ void unit_rational(TestContext &ctx) {
         EXPECT_TRUE(ctx, !calc_detail::rational_pow_overflows(Rational(1, 2), 61));
     });
 
+    // The cube root of 8, raised to 62 and 61: read off 8, before any root is taken.
+    test_detail::with_case(ctx, "pow_overflows :: root of 8 to 62/3 overflows", [&] {
+        EXPECT_TRUE(ctx, calc_detail::rational_pow_overflows(Rational(8), 62, 3));
+    });
+    test_detail::with_case(ctx, "pow_overflows :: root of 8 to 61/3 fits", [&] {
+        EXPECT_TRUE(ctx, !calc_detail::rational_pow_overflows(Rational(8), 61, 3));
+    });
+
     // -----------------------------------------------------------------------
     // add / sub / mul / div overflow
     //
