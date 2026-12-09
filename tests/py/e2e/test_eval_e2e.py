@@ -1317,6 +1317,8 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("27^{-41/3}-3^{-41}", "0", id="pow-exact-root-denominator-past-i64-diff"),
         param("(8/27)^{70/3}-(2/3)^{70}", "0", id="pow-exact-root-fraction-past-i64-diff"),
         param("(-8)^{3001/3}+2^{3001}", "0", id="pow-negative-base-rational-root-past-double-diff"),
+        param("8^{3001/3}-2^{3001}", "0", id="pow-rational-root-past-double-diff"),
+        param("(8)⌄(3/3001)-2^{3001}", "0", id="root-rational-root-past-double-diff"),
         param("(9/4)^{81/2}-(3/2)^{81}", "0", id="pow-exact-root-fraction-numerator-past-i64-diff"),
         param(
             "intdiv(-9223372036854775807-1,-1)-9223372036854775808",
