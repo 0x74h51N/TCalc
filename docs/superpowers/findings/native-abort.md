@@ -46,3 +46,7 @@ Run through the app path under `timeout -s KILL 8`: `nPr(9223372036854775807,922
 `make py-smoke`: 10,880 cases (every op of `op_table()` with a method, and the LaTeX forms, over the spec's 20 operand texts) on the app's path with the 500 ms budget, 16 workers, about 10 s. Before the pins: 17 failed, 16 `ValueError('bad rational: non-zero singular denominator')` (#249: `^`, `⁻¹`, `⌄` and `\root` with INT64_MIN) and `nPr(9223372036854775807,9223372036854775807)` frozen (#248). No abort: the gcd and lcm aborts were fixed by 60e8f38. `nCr` of the same pair returns within the limit.
 
 A frozen case is caught in the worker by `faulthandler.dump_traceback_later(exit=True)`, whose C thread fires while a native call holds the GIL and exits with 1; an abort ends the worker with a negative return code.
+
+## A Release build freezes on an INT64_MIN exponent (2026-12-09, master 18b0898, Release)
+
+`make native-test NATIVE_BUILD_TYPE=Release`: `smoke stress :: ops :: ^ :: i64 1, i64 MIN` and `i64 -1, i64 MIN` are reported `freeze`; Debug passes. `scripts/native_probe kernel ^ rat:1/1 rat:-9223372036854775808/1` does not return. `Calculator::pow(const Rational &, const Rational &)` (`calc/arithmetic.cpp`) negates the exponent with `e = -e`; at INT64_MIN that is undefined, and the optimized loop `while (rem > 0)` no longer ends. Seen on master without the #263 change. Fixed on fix/fractional-power-past-int64: the loop counts down `calc_detail::magnitude(e)`, unsigned; `make native-test NATIVE_BUILD_TYPE=Release` passes.
