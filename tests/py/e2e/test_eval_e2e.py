@@ -570,6 +570,24 @@ def _eval(expr: str) -> object:
             id="pow-negative-base-decimal-third",
         ),
         param("(-2)^{2/3}", "float", 1.5874010519681995, id="pow-negative-base-two-thirds"),
+        param(
+            "(-10)^{1000/3}",
+            "BigReal",
+            "2.154434690031884e+333",
+            id="pow-negative-base-odd-q-past-double",
+        ),
+        param(
+            "(-10)^{1001/3}",
+            "BigReal",
+            "-4.641588833612779e+333",
+            id="pow-negative-base-odd-q-odd-p-past-double",
+        ),
+        param(
+            "(-1/3)^{2000/3}",
+            "BigReal",
+            "8.301632811185657e-319",
+            id="pow-negative-fraction-odd-q-below-double",
+        ),
         # The rational root's power is past int64 only above this one (#263).
         param("8^{61/3}", "Rational", "2305843009213693952", id="pow-exact-root-inside-i64"),
         param("\\root{8}{3/61}", "Rational", "2305843009213693952", id="latex-root-inside-i64"),
@@ -1236,6 +1254,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         # A fractional exponent with a rational root takes the whole exponent's path (#263).
         param("27^{-41/3}-3^{-41}", "0", id="pow-exact-root-denominator-past-i64-diff"),
         param("(8/27)^{70/3}-(2/3)^{70}", "0", id="pow-exact-root-fraction-past-i64-diff"),
+        param("(-8)^{3001/3}+2^{3001}", "0", id="pow-negative-base-rational-root-past-double-diff"),
         param("(9/4)^{81/2}-(3/2)^{81}", "0", id="pow-exact-root-fraction-numerator-past-i64-diff"),
         param(
             "intdiv(-9223372036854775807-1,-1)-9223372036854775808",
@@ -2088,6 +2107,29 @@ ROOT_CASES = [
         1,
         "pow-negative-base-near-three",
     ),
+    # Real first: an odd denominator's irrational root is not raised as a double, its error
+    # grows with the numerator.
+    RootCase("(-2)^{70/3}", 10568983.798516532, 1, "pow-negative-base-odd-q-large-p"),
+    RootCase("(-2)^{71/3}", -13316085.163748855, 1, "pow-negative-base-odd-q-odd-p"),
+    RootCase("(-17)^{8711/675}", -7571312841329545.0, 1, "pow-negative-base-large-odd-q"),
+    RootCase("(-10)^{22/7}", 1389.4954943731377, 1, "pow-negative-base-seventh"),
+    RootCase("(-3)^{5/3}", -6.240251469155712, 1, "pow-negative-base-five-thirds"),
+    RootCase("(-2)⌄(3/70)", 10568983.798516532, 1, "root-negative-base-fractional-degree"),
+    RootCase("min(-2,-1)^{70/3}", 10568983.798516532, 1, "pow-negative-int64-base-odd-q"),
+    RootCase(
+        "intdiv(-34,2)^{8711/675}", -7571312841329545.0, 1, "pow-negative-int64-base-large-odd-q"
+    ),
+    RootCase(
+        "\\root{-2}{3/70}", 10568983.798516532, 1, "latex-root-negative-base-fractional-degree"
+    ),
+    RootCase(
+        "(-2)^{3001/3}", -1.3500162493375152e301, 1, "pow-negative-base-odd-q-near-double-max"
+    ),
+    RootCase(
+        "(-2)^{-3001/3}", -7.407318248878291e-302, 1, "pow-negative-base-odd-q-near-double-min"
+    ),
+    RootCase("(-7/5)^{10/3}", 3.0696824570713526, 1, "pow-negative-fraction-odd-q"),
+    RootCase("(-3)^{0.6}", -1.9331820449317627, 1, "pow-negative-base-typed-decimal"),
     RootCase("(-2)^(3/2)", complex(0.0, -2.8284271247461903), 1, "pow-three-halves-axis"),
     RootCase("(-1/2)^(3/2)", complex(0.0, -0.3535533905932738), 1, "pow-half-three-halves-axis"),
     RootCase("(-2)^(7/4)", complex(2.378414230005442, -2.378414230005442), 1, "pow-seven-quarters"),
