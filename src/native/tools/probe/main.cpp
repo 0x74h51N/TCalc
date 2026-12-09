@@ -561,7 +561,7 @@ constexpr std::array kCommands{
     Command{
         "promote",
         "apply's promotion steps, the operands after each (a root or power's real-first rewrite "
-        "runs before them and is not shown): OP KIND:VALUE...",
+        "and its past-int64 power run before them and are not shown): OP KIND:VALUE...",
         "native_probe promote sqrt dbl:-4",
         kTyped,
         run_promote},
