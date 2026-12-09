@@ -1463,6 +1463,11 @@ void unit_eval(TestContext &ctx) {
          .input = {OpId::Pow, {Value{Rational(-17)}, Value{Rational(8711, 675)}}},
          .expected = Value{-7571312841329545.0},
          .tol = 0},
+        // int64 min has no magnitude in int64, so its irrational root is taken first.
+        {.id = "pow :: int64 min at an irrational odd root roots first",
+         .input = {OpId::Pow, {Value{Rational(kI64Min)}, Value{Rational(2, 5)}}},
+         .expected = Value{38543920.841259874},
+         .tol = 0},
         {.id = "root :: a fractional degree is the magnitude's power",
          .input = {OpId::Root, {Value{Rational(-2)}, Value{Rational(3, 70)}}},
          .expected = Value{10568983.798516532},
