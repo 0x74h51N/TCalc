@@ -202,8 +202,6 @@ Rational Calculator::pow(const Rational &base, const Rational &exp) const {
         calc_detail::math_error();
 
     bool neg_exp = e < 0;
-    if (neg_exp)
-        calc_detail::require_nonzero(base.frac);
 
     boost::rational<std::int64_t> result(1);
     boost::rational<std::int64_t> b = base.frac;
