@@ -198,8 +198,7 @@ inline bool nonneg_or_zero(long long n, long long k) {
 /// Safe bits for signed int64 overflow estimation.
 inline constexpr double kInt64SafeBits = 62.0;
 
-/// Check whether base^exp would overflow int64 for Rational pow; with a degree, whether the
-/// degree-th root of base raised to exp would, read off base before any root is taken.
+/// Whether base^exp, or base's degree-th root to exp, would overflow int64 for Rational pow.
 inline bool rational_pow_overflows(const Rational &base, long long exp, long long degree = 1) {
     const double abs_exp = std::fabs(static_cast<double>(exp));
     // The bound is scaled, not the exponent divided: 8 at 62/3 sits on it exactly, as 2^62 does.
