@@ -532,6 +532,13 @@ inline constexpr std::size_t kMaxIntBits = 16384;
 /// (2^{265} loses its last 7 digits).
 inline constexpr int kExactBigDigits = 72;
 
+/// |x| of a finite, whole x, read from the digits BigReal holds.
+boost::multiprecision::cpp_int whole_of(const BigReal &x);
+/// |x| at or past 10^kExactBigDigits (an infinity too), where x may be a rounded integer.
+bool past_exact_digits(const BigReal &x);
+/// The same line for an integer built exactly, where BigReal would round it.
+bool past_exact_digits(const boost::multiprecision::cpp_int &n);
+
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
 /// A whole magnitude: an Int64, a whole double, or a whole BigReal below 10^72, from where a

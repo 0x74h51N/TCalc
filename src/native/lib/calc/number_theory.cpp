@@ -27,20 +27,6 @@ namespace {
 namespace mp = boost::multiprecision;
 using BigInt = mp::cpp_int;
 
-/// x finite and whole. The digits come from the text: BigReal arithmetic scaling by 10^k
-/// rounds, the text does not.
-BigInt whole_of(const BigReal &x) {
-    std::string text = BigReal(abs(x)).str(0, std::ios_base::scientific);
-    const auto e = text.find('e');
-    const auto exponent = std::stoll(text.substr(e + 1));
-    text.erase(e);
-    std::erase(text, '.');
-    while (text.size() > 1 && text.back() == '0')
-        text.pop_back();
-    const auto ten = exponent - (static_cast<std::int64_t>(text.size()) - 1);
-    return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
-}
-
 /// The magnitude arm 1 folds of a double: a near-integer below 2^53 rounded, as int_like takes
 /// it (denorm_min is 0).
 std::optional<std::uint64_t> small_magnitude(double d) {
@@ -126,6 +112,29 @@ namespace {
 const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
 } // namespace
 
+/// The digits come from the text: BigReal arithmetic scaling by 10^k rounds, the text does not.
+BigInt whole_of(const BigReal &x) {
+    std::string text = BigReal(abs(x)).str(0, std::ios_base::scientific);
+    const auto e = text.find('e');
+    const auto exponent = std::stoll(text.substr(e + 1));
+    text.erase(e);
+    std::erase(text, '.');
+    while (text.size() > 1 && text.back() == '0')
+        text.pop_back();
+    const auto ten = exponent - (static_cast<std::int64_t>(text.size()) - 1);
+    return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
+}
+
+bool past_exact_digits(const BigReal &x) {
+    static const BigReal kRoundedFrom = mp::pow(BigReal(kDecimalBase), kExactBigDigits);
+    return BigReal(abs(x)) >= kRoundedFrom;
+}
+
+bool past_exact_digits(const BigInt &n) {
+    static const BigInt kRoundedFrom = mp::pow(BigInt(kDecimalBase), kExactBigDigits);
+    return mp::abs(n) >= kRoundedFrom;
+}
+
 std::uint64_t magnitude(std::int64_t v) {
     return v < 0 ? 0 - static_cast<std::uint64_t>(v) : static_cast<std::uint64_t>(v);
 }
@@ -146,8 +155,7 @@ BigInt whole_operand(double d, const char *name) {
 /// Past 10^72 (an infinity too) the integer may be a rounded one: its gcd is the multiprecision
 /// mode's (#275).
 BigInt whole_operand(const BigReal &b, const char *name) {
-    static const BigReal kRoundedFrom = mp::pow(BigReal(kDecimalBase), kExactBigDigits);
-    if (BigReal(abs(b)) >= kRoundedFrom)
+    if (past_exact_digits(b))
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
     const BigReal n = snap_integer(b);
     if (!whole(n))
