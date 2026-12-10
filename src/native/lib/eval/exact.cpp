@@ -23,6 +23,7 @@
 #include "eval/internal/closed_forms.hpp"
 #include "eval/internal/helpers.hpp"
 #include "eval/pub/eval.hpp"
+#include "eval/pub/literal.hpp"
 #include "parser/internal/helpers.hpp"
 #include "parser/pub/consts.hpp"
 #include "types.hpp"
@@ -287,12 +288,11 @@ std::optional<Value> log_of_power(
     return k;
 }
 
-/// The forms gcd and lcm read from their tokens, since past 72 digits their value reaches the
-/// kernel rounded (#247).
+/// The forms gcd, lcm and mod read from their tokens, since past 72 digits their value reaches
+/// the kernel rounded (#247, #291).
 enum class IntForm : std::uint8_t { Power, Factorial };
 
-/// A power or a factorial argument without its parens and a leading minus, which the
-/// magnitude gcd and lcm read drops.
+/// A power or a factorial argument without its parens and its leading minus.
 struct IntRow {
     IntForm form;
     std::span<const Token> row;
@@ -502,6 +502,105 @@ std::optional<Value> fold_rule(
     return to_value(calc_detail::item_of(acc));
 }
 
+/// A Number token too short, with no exponent, to name an integer past 10^72.
+bool short_number(const Token &t) {
+    const std::string &text = std::get<parser::NumberToken>(t.data).value;
+    return text.size() <= static_cast<std::size_t>(calc_detail::kExactBigDigits) &&
+           text.find_first_of("eE") == std::string::npos;
+}
+
+/// A lone literal BigReal holds whole (9e400): its integer, read from the held value with its
+/// digits counted on the text, whose exponent is never parsed (#333).
+std::optional<BigInt> held_literal(std::span<const Token> row) {
+    const auto [inner, negative] = unsigned_row(row);
+    if (inner.size() != 1 || inner[0].kind != TokenKind::Number || short_number(inner[0]))
+        return std::nullopt;
+    const std::string &text = std::get<parser::NumberToken>(inner[0].data).value;
+    // 1e1000000000 would build a billion-digit integer; gcd builds none past this either.
+    static const BigReal kBuiltBelow =
+        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits));
+    const Value value = literal_value(text);
+    const auto *b = std::get_if<BigReal>(&value);
+    if (b == nullptr || !calc_detail::whole(*b) || boost::multiprecision::abs(*b) >= kBuiltBelow ||
+        tcalc::detail::significant_digits(text) > calc_detail::kExactBigDigits)
+        return std::nullopt;
+    const BigInt n = calc_detail::whole_of(*b);
+    return negative ? BigInt(-n) : n;
+}
+
+/// The divisor as an exact rational: an integer or a fraction, a literal BigReal holds whole
+/// (3e400), or a whole BigReal below 10^72 (3^{100}), whose sign the remainder never reads.
+std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) {
+    if (const auto r = to_rational(d))
+        return CppRat(BigInt(r->numerator()), BigInt(r->denominator()));
+    if (const auto n = held_literal(row))
+        return CppRat(*n);
+    if (const auto *b = std::get_if<BigReal>(&d)) {
+        const BigReal n = calc_detail::snap_integer(*b);
+        if (calc_detail::whole(n) && !calc_detail::past_exact_digits(n))
+            return CppRat(calc_detail::whole_of(n));
+    }
+    return std::nullopt;
+}
+
+/// m^e mod p/q, truncated toward zero and signed as m^e, without building m^e.
+CppRat huge_mod(const HugePower &a, const CppRat &y) {
+    const auto [p, q] = calc_detail::rational_parts(y);
+    const BigInt modulus = boost::multiprecision::abs(p);
+    BigInt rest = boost::multiprecision::powm(BigInt(a.base), BigInt(a.exponent), modulus) *
+                  (q % modulus) % modulus;
+    return CppRat(a.negative ? BigInt(-rest) : rest, q);
+}
+
+/// mod whose dividend its tokens name: past 10^72 the remainder is taken exactly, since it is
+/// made of the digits BigReal would lose (#291); below, the value takes master's path.
+std::optional<Value> mod_rule(
+    OpId id,
+    std::span<const parser::ParenElement> args,
+    const Calculator &c,
+    Calculator::AngleUnit unit) {
+    // mod(2^{3}) is the call's arity error, mod(2^{3},) its empty element.
+    if (args.size() != ops::kBinaryOperands)
+        return std::nullopt;
+    const auto top = parser::element_tokens(args[0]);
+    const auto bottom = parser::element_tokens(args[1]);
+    if (top.empty() || bottom.empty())
+        return std::nullopt;
+    // A lone short number, a letter or a constant is what most calls and a loop pass: it leaves
+    // before any reader runs (20 ns of mod(30,7) without this, findings).
+    if (top.size() == 1 && top[0].kind != TokenKind::Latex && top[0].kind != TokenKind::Paren &&
+        (top[0].kind != TokenKind::Number || short_number(top[0])))
+        return std::nullopt;
+    Arg dividend;
+    if (auto literal = held_literal(top))
+        dividend = std::move(*literal);
+    else if (const auto shape = int_row(top))
+        dividend = read_int_row(*shape, c, unit);
+    else
+        return std::nullopt;
+    // A power that is no integer (2.5^{3}) has no value here; the call takes it.
+    if (std::holds_alternative<NotInteger>(dividend))
+        return std::nullopt;
+    Value divisor = eval_row(bottom, c, unit);
+    // mod(2^{3},[1,2]) is the call's own error.
+    if (std::holds_alternative<Collection>(divisor))
+        return std::nullopt;
+
+    const auto *n = std::get_if<BigInt>(&dividend);
+    if (n != nullptr && !calc_detail::past_exact_digits(*n))
+        return apply(c, id, args_of(value_from_big_rational(CppRat(*n)), std::move(divisor)), unit);
+    if (auto *v = std::get_if<Value>(&dividend))
+        return apply(c, id, args_of(std::move(*v), std::move(divisor)), unit);
+    // mod(2^{300},π): the remainder is made of digits the divisor does not hold.
+    const auto y = exact_divisor(divisor, bottom);
+    if (!y)
+        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
+    calc_detail::require(*y != 0);
+    const CppRat rest = n != nullptr ? calc_detail::trunc_div_exact(CppRat(*n), *y).rem
+                                     : huge_mod(std::get<HugePower>(dividend), *y);
+    return Value{cpp_rat_to_big(rest)};
+}
+
 struct ExactRow {
     OpId id;
     TokenRule from_tokens;
@@ -523,6 +622,7 @@ constexpr std::array kExactRows{
     ExactRow{OpId::Sqrt, exp_const_power<1, kSquare>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Cbrt, exp_const_power<1, kCube>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Log, nullptr, nullptr, log_of_power, nullptr},
+    ExactRow{OpId::Mod, nullptr, nullptr, nullptr, mod_rule},
     ExactRow{
         OpId::Gcd,
         nullptr,
