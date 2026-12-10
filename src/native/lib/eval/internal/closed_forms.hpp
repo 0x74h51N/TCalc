@@ -44,6 +44,9 @@ inline constexpr std::int64_t kMaxIterations = 1'000'000;
 /// promotion; overflowing Rational arithmetic already falls to double).
 Value value_from_big_rational(const CppRat &r);
 
+/// An exact CppRat as a BigReal, through checked_div so dyadic and decimal ratios stay exact.
+BigReal cpp_rat_to_big(const CppRat &r);
+
 /// Sum_{n=a}^{b} p(n) for polynomial p with coefficients [c0..cd] (low degree first).
 std::optional<Scalar>
 faulhaber_sum(const std::vector<Scalar> &coeffs, std::int64_t a, std::int64_t b);

@@ -137,9 +137,6 @@ CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, std::int64_t a, std::int
     return sum->coeff;
 }
 
-namespace {
-
-// Convert an exact CppRat to BigReal through checked_div so dyadic/decimal ratios stay exact.
 BigReal cpp_rat_to_big(const CppRat &r) {
     const auto &den = boost::multiprecision::denominator(r);
     if (den == 1) {
@@ -147,8 +144,6 @@ BigReal cpp_rat_to_big(const CppRat &r) {
     }
     return tcalc::checked_div(BigReal(boost::multiprecision::numerator(r)), BigReal(den));
 }
-
-} // namespace
 
 Value value_from_big_rational(const CppRat &r) {
     const BigInt num = boost::multiprecision::numerator(r);
