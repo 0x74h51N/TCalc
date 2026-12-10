@@ -420,6 +420,13 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     if (args.size() == 1 && ops::second_default_of(id) != 0)
         args.push_back(Value{static_cast<std::int64_t>(ops::second_default_of(id))});
 
+    // Read as it arrived: coerce lifts a double to BigReal by its shortest text, and
+    // mod(1e100,1e400) is master's 1e+100. What the tokens prove exact the exact layer has answered
+    // (#291, #260).
+    if (ops::has_trait(id, ops::Trait::ReadsLowDigits))
+        if (const auto *b = std::get_if<BigReal>(&args[0]); b && calc_detail::past_exact_digits(*b))
+            throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
+
     // An exact base's rational root whose power is past int64 (#263) is that power in BigReal,
     // taken before the kernel refuses it: the refusal and its retry cost twice the power.
     if (args.size() > 1 && ops::has_trait(id, ops::Trait::RootExponent))
