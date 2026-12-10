@@ -1458,6 +1458,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         ),
         param("mod(2^{70},7)", "2", id="mod-power-under-the-line-keeps-bigreal"),
         param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
+        param("mod(1e100,1e400)", "1e100", id="mod-double-past-the-line-keeps-its-arm"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -1859,6 +1860,16 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
             "std(2e-162,-2e-162)",
             str(Context(prec=100).sqrt(Decimal("8e-324"))),
             id="reduction-past-double-std-subnormal-variance",
+        ),
+        param(
+            "intdiv(2^{300},999999937)",
+            str(2**300 // 999999937),
+            id="intdiv-past-bigreal-digits-within-held-digits",
+        ),
+        param(
+            "intdiv(10^{100}+1,3)",
+            str((10**100 + 1) // 3),
+            id="intdiv-rounded-dividend-within-held-digits",
         ),
     ],
 )
@@ -2627,6 +2638,16 @@ class TestRational:
                 "(9007199255125041)^(900719925570883/455875633794574)",
                 id="pow-base-past-2-53-two-ulps",
             ),
+            param("mod(10^{100}+1,3)", id="mod-sum-past-bigreal-digits"),
+            param("mod(10^{80}+1,10^{40}+9)", id="mod-sum-past-bigreal-digits-wide-divisor"),
+            param("mod(-(10^{80}+1),3)", id="mod-negative-sum-past-bigreal-digits"),
+            param("mod(10^{80}/7,3)", id="mod-fraction-past-bigreal-digits"),
+            param("mod(10^{72}+1,7)", id="mod-at-the-line-plus-one"),
+            param("mod(1" + "0" * 84 + "1,7)", id="mod-literal-past-held-digits"),
+            param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
+            param("sin(10^{100}+1)", id="sin-sum-past-bigreal-digits"),
+            param("sin(3*10^{80})", id="sin-product-past-bigreal-digits"),
+            param("∠(3*10^{80})", id="polar-product-past-bigreal-digits"),
         ],
     )
     def test_raises_needs_multiprecision(self, expr: str) -> None:
