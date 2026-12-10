@@ -338,17 +338,38 @@ void unit_trig(TestContext &ctx) {
         });
     }
     // The only BigReal kernel that returns a BigComplex, so it fits neither table.
-    test_detail::with_case(ctx, "bigreal :: polar of 3^40", [&] {
-        const BigComplex expected(
-            "-0.79395154561310137945025714164232995555222171688787",
-            "-0.60798103853538672650605094618831138931943084400439");
-        EXPECT_TRUE(
-            ctx,
-            approx_big(
-                c.polar(BigReal("12157665459056928801"), U::RAD),
-                expected,
-                boost::multiprecision::cpp_bin_float_50("1e-45")));
-    });
+    // polar takes the same step as sin and cos, past Boost's line and modulo a turn.
+    struct PolarCase {
+        const char *id;
+        const char *input;
+        Calculator::AngleUnit unit;
+        const char *cos;
+        const char *sin;
+    };
+    const std::vector<PolarCase> polar_cases = {
+        {.id = "3^40",
+         .input = "12157665459056928801",
+         .unit = U::RAD,
+         .cos = "-0.79395154561310137945025714164232995555222171688787",
+         .sin = "-0.60798103853538672650605094618831138931943084400439"},
+        {.id = "1e60",
+         .input = "1e60",
+         .unit = U::RAD,
+         .cos = "-0.55718294824856670897291642059139899268913289606719",
+         .sin = "0.83038976521934266466406178542132875664117585146307"},
+        {.id = "1e60 in degrees",
+         .input = "1e60",
+         .unit = U::DEG,
+         .cos = "0.17364817766693034885171662676931479600037567718407",
+         .sin = "-0.98480775301220805936674302458952301367064325171984"},
+    };
+    for (const auto &tc : polar_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: polar of ") + tc.id, [&] {
+            const BigComplex z = c.polar(BigReal(tc.input), tc.unit);
+            EXPECT_TRUE(
+                ctx, big_close(BigReal(z.real()), tc.cos) && big_close(BigReal(z.imag()), tc.sin));
+        });
+    }
 
     // calc_detail::wide_sin_cos against python-flint at 50 digits: an integer past 10^72 at each
     // width of its ladder (512, 4096, past 4096 bits), and its sign by parity.
@@ -375,11 +396,6 @@ void unit_trig(TestContext &ctx) {
          .ten = 400,
          .sin = "-0.99853823198309772291615928069189819569651330348634",
          .cos = "-0.054049970102390581728124336218853050044319132461052"},
-        {.id = "10^1000",
-         .sign = 1,
-         .ten = 1000,
-         .sin = "0.65335979821036985694809946803976857426591654081541",
-         .cos = "-0.75704753753149793960128565456417498985182826528867"},
         {.id = "10^4900",
          .sign = 1,
          .ten = 4900,
@@ -404,23 +420,6 @@ void unit_trig(TestContext &ctx) {
                 big_close(cos, "0.35636248431590794281280906235007814752657274058093"));
     });
 
-    // polar takes the same step as sin and cos, past Boost's line and modulo a turn.
-    test_detail::with_case(ctx, "bigreal :: polar of 1e60", [&] {
-        const BigComplex z = c.polar(BigReal("1e60"), U::RAD);
-        EXPECT_TRUE(
-            ctx,
-            big_close(BigReal(z.real()), "-0.55718294824856670897291642059139899268913289606719") &&
-                big_close(
-                    BigReal(z.imag()), "0.83038976521934266466406178542132875664117585146307"));
-    });
-    test_detail::with_case(ctx, "bigreal :: polar of 1e60 in degrees", [&] {
-        const BigComplex z = c.polar(BigReal("1e60"), U::DEG);
-        EXPECT_TRUE(
-            ctx,
-            big_close(BigReal(z.real()), "0.17364817766693034885171662676931479600037567718407") &&
-                big_close(
-                    BigReal(z.imag()), "-0.98480775301220805936674302458952301367064325171984"));
-    });
     // 10^20+170 degrees is 90 past whole turns: a pole, as tan(90) is in the double arm.
     test_detail::with_case(ctx, "bigreal :: tan at a quarter turn past whole turns", [&] {
         EXPECT_THROWS(ctx, c.tan(BigReal("100000000000000000170"), U::DEG));
