@@ -200,7 +200,7 @@ Value widen_escaped(
     Arm wide_arm,
     Value (*lift)(const Value &),
     Calculator::AngleUnit unit) {
-    // A zero sine of a double of at least 1 is a whole number of half turns in degrees or grads,
+    // A zero sine of a double of at least 1 is a whole number of turns in degrees or grads,
     // never an underflow: rerun from its shortest text it would read another number.
     const auto *d = std::get_if<double>(&args[0]);
     const bool exact_zero =
@@ -426,13 +426,6 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     if (args.size() == 1 && ops::second_default_of(id) != 0)
         args.push_back(Value{static_cast<std::int64_t>(ops::second_default_of(id))});
 
-    // Read as it arrived: coerce lifts a double to BigReal by its shortest text, and
-    // mod(1e100,1e400) is master's 1e+100. What the tokens prove exact the exact layer has answered
-    // (#291, #260).
-    if (ops::has_trait(id, ops::Trait::ReadsLowDigits))
-        if (const auto *b = std::get_if<BigReal>(&args[0]); b && calc_detail::past_exact_digits(*b))
-            throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-
     // An exact base's rational root whose power is past int64 (#263) is that power in BigReal,
     // taken before the kernel refuses it: the refusal and its retry cost twice the power.
     if (args.size() > 1 && ops::has_trait(id, ops::Trait::RootExponent))
@@ -501,7 +494,15 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // no exact arm, and that downcast is the moment the rule can first see the value. An
     // op that does have an exact arm keeps its Rational here and gets first refusal on it,
     // which is what leaves `\root{-8}{3}` an exact -2 instead of a complex root.
+    // Read as it arrived, since coerce lifts a double to BigReal by its shortest text
+    // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
+    // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
+    // #260).
+    const bool reads_big =
+        ops::has_trait(id, ops::Trait::ReadsLowDigits) && std::holds_alternative<BigReal>(args[0]);
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
+    if (reads_big && calc_detail::past_exact_digits(std::get<BigReal>(dispatch_args[0])))
+        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     if (promote_complex(id, dispatch_args))
         dispatch_args = coerce(id, dispatch_args);
 

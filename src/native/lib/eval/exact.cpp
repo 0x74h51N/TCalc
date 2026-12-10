@@ -357,7 +357,7 @@ struct HugePower {
     bool negative;
 };
 
-/// A gcd or lcm argument: the exact integer its tokens name, or the value it evaluated to.
+/// A gcd, lcm or mod argument: the exact integer its tokens name, or the value it evaluated to.
 using Arg = std::variant<BigInt, Value, NotInteger, HugePower>;
 
 /// A power from its evaluated base and exponent.
@@ -381,7 +381,7 @@ Arg power_arg(Value base, Value exponent, const Calculator &c, Calculator::Angle
         // would become 0^{0}. Their value is exact.
         if (m >= 2) {
             const auto e64 = static_cast<std::uint64_t>(*e);
-            const bool negative = *b < 0 && e64 % 2 == 1;
+            const bool negative = *b < 0 && calc_detail::odd_integer(*e);
             // m^e has e*log2(m) bits past its msb, so the msb bound the others read is this.
             if (static_cast<double>(e64) * std::log2(static_cast<double>(m)) >=
                 static_cast<double>(calc_detail::kMaxIntBits + 1))
@@ -528,27 +528,32 @@ std::optional<BigInt> held_literal(std::span<const Token> row) {
     return negative ? BigInt(-n) : n;
 }
 
-/// The divisor as an exact rational: an integer or a fraction, a literal BigReal holds whole
-/// (3e400), or a whole BigReal below 10^72 (3^{100}), whose sign the remainder never reads.
+/// The divisor as an exact rational: an integer or a fraction, a whole double below 2^53 (2e0),
+/// a whole BigReal below 10^72 (3^{100}), or a literal BigReal holds whole (3e400), whose sign
+/// the remainder never reads.
 std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) {
     if (const auto r = to_rational(d))
         return CppRat(BigInt(r->numerator()), BigInt(r->denominator()));
-    if (const auto n = held_literal(row))
-        return CppRat(*n);
-    if (const auto *b = std::get_if<BigReal>(&d)) {
-        const BigReal n = calc_detail::snap_integer(*b);
-        if (calc_detail::whole(n) && !calc_detail::past_exact_digits(n))
-            return CppRat(calc_detail::whole_of(n));
-    }
-    return std::nullopt;
+    if (const auto *x = std::get_if<double>(&d);
+        x != nullptr && calc_detail::whole(*x) &&
+        std::fabs(*x) < static_cast<double>(kExactIntLimit))
+        return CppRat(static_cast<std::int64_t>(*x));
+    const auto *b = std::get_if<BigReal>(&d);
+    if (b == nullptr)
+        return std::nullopt;
+    if (calc_detail::past_exact_digits(*b))
+        return held_literal(row);
+    const BigReal n = calc_detail::snap_integer(*b);
+    if (!calc_detail::whole(n))
+        return std::nullopt;
+    return CppRat(calc_detail::whole_of(n));
 }
 
 /// m^e mod p/q, truncated toward zero and signed as m^e, without building m^e.
-CppRat huge_mod(const HugePower &a, const CppRat &y) {
-    const auto [p, q] = calc_detail::rational_parts(y);
+CppRat huge_mod(const HugePower &a, const BigInt &p, const BigInt &q) {
     const BigInt modulus = boost::multiprecision::abs(p);
-    BigInt rest = boost::multiprecision::powm(BigInt(a.base), BigInt(a.exponent), modulus) *
-                  (q % modulus) % modulus;
+    BigInt rest =
+        boost::multiprecision::powm(BigInt(a.base), a.exponent, modulus) * (q % modulus) % modulus;
     return CppRat(a.negative ? BigInt(-rest) : rest, q);
 }
 
@@ -582,8 +587,8 @@ std::optional<Value> mod_rule(
     if (std::holds_alternative<NotInteger>(dividend))
         return std::nullopt;
     Value divisor = eval_row(bottom, c, unit);
-    // mod(2^{3},[1,2]) is the call's own error.
-    if (std::holds_alternative<Collection>(divisor))
+    // mod(2^{3},[1,2]) and mod(2^{300},i) are the call's own errors.
+    if (!is_num_or_big(divisor))
         return std::nullopt;
 
     const auto *n = std::get_if<BigInt>(&dividend);
@@ -596,8 +601,13 @@ std::optional<Value> mod_rule(
     if (!y)
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     calc_detail::require(*y != 0);
-    const CppRat rest = n != nullptr ? calc_detail::trunc_div_exact(CppRat(*n), *y).rem
-                                     : huge_mod(std::get<HugePower>(dividend), *y);
+    const auto [p, q] = calc_detail::rational_parts(*y);
+    const CppRat rest =
+        n != nullptr ? CppRat(*n * q % p, q) : huge_mod(std::get<HugePower>(dividend), p, q);
+    // As wide as a held divisor (mod(1e400,3e400)), the remainder is item_of's to round: BigReal
+    // of a cpp_int puts noise in the guard digits.
+    if (const BigInt &r = boost::multiprecision::numerator(rest); calc_detail::past_exact_digits(r))
+        return to_value(calc_detail::item_of(r));
     return Value{cpp_rat_to_big(rest)};
 }
 
