@@ -730,6 +730,8 @@ def _eval(expr: str) -> object:
         param("mod(7/2,-1/3)", "Rational", "1/6", id="mod-negative-divisor"),
         param("mod(-7/2,-1/3)", "Rational", "-1/6", id="mod-negative-both"),
         param("mod(3,1/2)", "Rational", "0", id="mod-exact-zero"),
+        param("mod(2^{5},1e1)", "float", 2.0, id="mod-small-power-by-double"),
+        param("mod(-(2^{-1}),3)", "Rational", "-1/2", id="mod-negated-power-value"),
         param("mod(0,1/3)", "Rational", "0", id="mod-zero-dividend"),
         param("mod(9223372036854775807,1/2)", "Rational", "0", id="mod-quotient-past-i64"),
         param("mod(10^{18}+1/3,7)", "Rational", "4/3", id="mod-fraction-past-2-53"),
@@ -1180,6 +1182,10 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         # The log inverse walks the logarithm before answering and throws away the value, so an
         # operand the logarithm rejects still raises here instead of short-circuiting to it.
         param("e^{ln(0)}", "Math Error", id="log-inverse-keeps-ln-of-zero-error"),
+        param("mod(2^{3},[1,2])", "not defined for a list or point", id="mod-power-by-list"),
+        param("mod(2.5^{3},[1,2])", "not defined for a list or point", id="mod-value-by-list"),
+        param("mod(2^{3},)", "empty element", id="mod-power-by-empty"),
+        param("mod(2^{3})", "takes 2 arguments", id="mod-power-alone"),
         param(
             "e^{ln([1,2])}",
             "not defined for a list or point",
@@ -1419,6 +1425,39 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             id="lcm-primes-hand-over-diff",
         ),
         param("e^{-10^{20}}", "0", id="e-neg-huge"),
+        param("mod(5,10^{80})", "5", id="mod-small-dividend-wide-divisor"),
+        param("mod(30!+1,31)", "0", id="mod-sum-under-exact-digits"),
+        param("mod(10^{72}-1,7)", "0", id="mod-just-under-the-line"),
+        param("mod(10^{71}+5,3)", "0", id="mod-sum-past-int64-under-the-line"),
+        # A dividend past 10^72 read from its tokens: a power, a factorial or a literal held whole.
+        param("mod(10^{81},7)", "6", id="mod-power-of-ten-past-the-line"),
+        param("mod(10^{81},-7)", "6", id="mod-power-past-the-line-negative-divisor"),
+        param("mod(2^{300},999999937)", "868378523", id="mod-power-of-two-past-the-line"),
+        param("mod(-(2^{300}),999999937)", "-868378523", id="mod-negated-power-past-the-line"),
+        param("mod((-2)^{301},999999937)", "-736757109", id="mod-negative-base-odd-power"),
+        param("mod(8^{4000/3},3)", "1", id="mod-power-at-a-root-exponent"),
+        param("mod(10^{1000000},7)", "4", id="mod-power-past-bit-bound"),
+        param("mod(-(10^{1000000}),7)", "-4", id="mod-negated-power-past-bit-bound"),
+        param("mod(2^{1000000},2.5)", "1", id="mod-power-past-bit-bound-by-fraction"),
+        param("mod(100!,101)", "100", id="mod-factorial-past-the-line"),
+        param("mod(60!,61)", "60", id="mod-factorial-just-past-the-line"),
+        param("mod(2^{300},1/3)", "0", id="mod-power-by-fraction"),
+        param("mod(2^{300},2.5)", "1", id="mod-power-by-decimal"),
+        param("mod(10^{72},7)", "1", id="mod-power-at-the-line"),
+        param("\\sum_{n=1}^{3} mod(10^{n+80},7)", "15", id="mod-power-in-an-iterated-body"),
+        param("mod(1e400,7)", "4", id="mod-literal-held-whole"),
+        param(
+            "mod(2^{300},3^{100})-246601654656616169594743387163586554207851467166",
+            "0",
+            id="mod-power-by-power-diff",
+        ),
+        param(
+            "mod(-(2^{300}),3^{100})+246601654656616169594743387163586554207851467166",
+            "0",
+            id="mod-negated-power-by-power-diff",
+        ),
+        param("mod(2^{70},7)", "2", id="mod-power-under-the-line-keeps-bigreal"),
+        param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -2563,6 +2602,7 @@ class TestRational:
             param("(5)⌄(0)", id="root-zero-degree"),
             param("0^(-1/2)", id="zero-to-neg-fraction"),
             param("0⌄(-2)", id="zero-root-neg-degree"),
+            param("mod(2^{300},0)", id="mod-power-by-zero"),
         ],
     )
     def test_raises_math_error(self, expr: str) -> None:
