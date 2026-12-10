@@ -125,16 +125,6 @@ BigInt whole_of(const BigReal &x) {
     return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
 }
 
-bool past_exact_digits(const BigReal &x) {
-    static const BigReal kRoundedFrom = mp::pow(BigReal(kDecimalBase), kExactBigDigits);
-    return BigReal(abs(x)) >= kRoundedFrom;
-}
-
-bool past_exact_digits(const BigInt &n) {
-    static const BigInt kRoundedFrom = mp::pow(BigInt(kDecimalBase), kExactBigDigits);
-    return mp::abs(n) >= kRoundedFrom;
-}
-
 std::uint64_t magnitude(std::int64_t v) {
     return v < 0 ? 0 - static_cast<std::uint64_t>(v) : static_cast<std::uint64_t>(v);
 }

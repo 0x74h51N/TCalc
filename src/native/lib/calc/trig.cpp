@@ -79,10 +79,10 @@ inline double reduce_turn(double x, Calculator::AngleUnit unit) noexcept {
 // The same for a BigReal: Boost's fmod rounds the quotient of 10^60 by 360, mod's exact
 // remainder does not. Below a turn there is nothing to reduce.
 inline BigReal reduce_turn(const BigReal &x, Calculator::AngleUnit unit) {
-    const BigReal turn(turn_of(unit));
-    if (turn == 0 || boost::multiprecision::abs(x) < turn)
+    const double turn = turn_of(unit);
+    if (turn == 0.0 || boost::multiprecision::abs(x) < turn)
         return x;
-    return calc_detail::trunc_div(x, turn).rem;
+    return calc_detail::trunc_div(x, BigReal(turn)).rem;
 }
 
 // An odd quarter turn in degrees or grads, where tan has a pole. Comparing exactly is sound here
@@ -546,7 +546,7 @@ template <class W> HalfTurns<BigReal> reduced_sin_cos(const W &x) {
     const W half = boost::math::constants::half_pi<W>();
     const W turns = mp::trunc(x / half);
     const BigReal rest(W(x - turns * half));
-    const auto quadrant = static_cast<std::int64_t>(mp::cpp_int(turns) % kQuadrants);
+    const auto quadrant = static_cast<std::int64_t>(mp::fmod(turns, W(kQuadrants)));
     return from_quadrant(quadrant, BigReal(mp::sin(rest)), BigReal(mp::cos(rest)));
 }
 

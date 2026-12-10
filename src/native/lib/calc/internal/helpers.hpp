@@ -503,20 +503,6 @@ inline std::optional<Rational> narrow(const WideRational &w) {
     return Rational(static_cast<std::int64_t>(num), static_cast<std::int64_t>(den));
 }
 
-inline std::pair<boost::multiprecision::int256_t, boost::multiprecision::int256_t>
-rational_parts(const WideRational &r) {
-    return {r.numerator(), r.denominator()};
-}
-
-/// Truncated division of two exact rationals, int256 or cpp_rational: the integer division of
-/// the quotient's parts truncates toward zero, as the double and BigReal arms do.
-template <class R> DivRem<R> trunc_div_exact(const R &x, const R &y) {
-    const auto [num, den] = rational_parts(R(x / y));
-    R quot(num / den);
-    R rem = x - y * quot;
-    return {std::move(quot), std::move(rem)};
-}
-
 /// Truncated division of exact operands: an exact quotient has no noise to snap or fix up.
 inline DivRem<WideRational> trunc_div(const Rational &a, const Rational &b) {
     // Two integers divide in int64, which skips int256's gcd reductions; int64 min by -1 is the
@@ -526,7 +512,13 @@ inline DivRem<WideRational> trunc_div(const Rational &a, const Rational &b) {
         return {
             WideRational(a.numerator() / b.numerator()),
             WideRational(a.numerator() % b.numerator())};
-    return trunc_div_exact(widen(a), widen(b));
+    const WideRational x = widen(a);
+    const WideRational y = widen(b);
+    const WideRational q = x / y;
+    // int256 division truncates toward zero, as the double and BigReal arms do.
+    WideRational quot(q.numerator() / q.denominator());
+    WideRational rem = x - y * quot;
+    return {std::move(quot), std::move(rem)};
 }
 
 /// gcd and lcm past int64 (number_theory.cpp, #247) fold whole magnitudes in cpp_int.
@@ -545,10 +537,12 @@ inline constexpr int kExactBigDigits = 72;
 
 /// |x| of a finite, whole x, read from the digits BigReal holds.
 boost::multiprecision::cpp_int whole_of(const BigReal &x);
-/// |x| at or past 10^kExactBigDigits (an infinity too), where x may be a rounded integer.
-bool past_exact_digits(const BigReal &x);
-/// The same line for an integer built exactly, where BigReal would round it.
-bool past_exact_digits(const boost::multiprecision::cpp_int &n);
+/// |x| at or past 10^kExactBigDigits (an infinity too): a BigReal there may be a rounded integer,
+/// an integer built exactly is one BigReal would round.
+template <class T> bool past_exact_digits(const T &x) {
+    static const T kRoundedFrom = boost::multiprecision::pow(T(kDecimalBase), kExactBigDigits);
+    return T(boost::multiprecision::abs(x)) >= kRoundedFrom;
+}
 
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
