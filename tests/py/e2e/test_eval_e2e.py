@@ -3051,6 +3051,16 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
+        # A double that is whole turns: its zero is exact, not an underflow to rerun in BigReal.
+        param(
+            "sin(360*2e0^{250})",
+            calc_native.AngleUnit.DEG,
+            0.0,
+            id="sin-deg-double-whole-turns-past-boost-line",
+        ),
+        param(
+            "sin(360*2e0^{100})", calc_native.AngleUnit.DEG, 0.0, id="sin-deg-double-whole-turns"
+        ),
     ],
 )
 def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expected: float) -> None:
@@ -3083,6 +3093,7 @@ def test_trig_deg_through_variable(lines, exact: bool, expected) -> None:
     ("expr", "unit"),
     [
         param("tan(90)", calc_native.AngleUnit.DEG, id="tan-pole-deg"),
+        param("tan(10^{20}+170)", calc_native.AngleUnit.DEG, id="tan-pole-deg-bigreal"),
         param(r"tan(\frac{π}{2})", calc_native.AngleUnit.RAD, id="tan-pole-rad"),
     ],
 )
