@@ -271,6 +271,19 @@ template <class T, class I> QuarterFold<T> fold_to_quarter(I p, const I &q) {
         .eps = boost::math::constants::pi<T>() * (static_cast<T>(near) / static_cast<T>(two_q))};
 }
 
+/// sin and cos past a quadrant's start, from the sine s and cosine k of the rest.
+template <class T> HalfTurns<T> from_quadrant(std::int64_t quadrant, const T &s, const T &k) {
+    return {
+        .sin = quadrant == 0   ? s
+               : quadrant == 1 ? k
+               : quadrant == 2 ? T(-s)
+                               : T(-k),
+        .cos = quadrant == 0   ? k
+               : quadrant == 1 ? T(-s)
+               : quadrant == 2 ? T(-k)
+                               : s};
+}
+
 /// sin and cos of pi*t from its quarter-turn fold. int64 is the path taken and int256_t the
 /// fallback where the fold would overflow int64, because a wide-rational route measured 3.3x
 /// an int64 one.
@@ -286,16 +299,14 @@ template <class T> HalfTurns<T> fold_half_turns(const Rational &t) {
     // upper_half swap is the same identity applied a second time, at the finer pi/4 boundary.
     const T s = upper_half ? c0 : s0;
     const T k = upper_half ? s0 : c0;
-    return {
-        .sin = quadrant == 0   ? s
-               : quadrant == 1 ? k
-               : quadrant == 2 ? -s
-                               : -k,
-        .cos = quadrant == 0   ? k
-               : quadrant == 1 ? -s
-               : quadrant == 2 ? -k
-                               : s};
+    return from_quadrant(quadrant, s, k);
 }
+
+/// sin and cos of a radian argument past Boost's line (#260), reduced modulo pi/2 in a binary
+/// type wide enough for its integer part, the rest in BigReal. An integer is read whole; a
+/// BigReal below 10^72 is held whole.
+HalfTurns<BigReal> wide_sin_cos(const boost::multiprecision::cpp_int &n);
+HalfTurns<BigReal> wide_sin_cos(const BigReal &x);
 
 /// floor(m^(1/q)) for m >= 2, q >= 2, over exact big integers. Only a floor estimate; the
 /// caller is what verifies r^q == m. Boost has an exact integer square root but no general

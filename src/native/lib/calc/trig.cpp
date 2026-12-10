@@ -487,3 +487,52 @@ BigComplex Calculator::atanh(const BigComplex &a) const {
         return big_complex(atanh(BigReal(1) / x), asin(BigReal(1), AngleUnit::RAD));
     return kahan_atanh(a);
 }
+
+namespace calc_detail {
+
+namespace {
+
+namespace mp = boost::multiprecision;
+
+/// The rest past the integer part: 50 digits of the result and guard.
+constexpr unsigned kTrigFractionBits = 256;
+/// The widths, measured per reduction (findings): 12 us at 512 bits, which holds a BigReal below
+/// 10^72; about 40 us at 4096; about 300 us at the widest, where gcd stops building integers.
+constexpr unsigned kNarrowBits = 512;
+constexpr unsigned kMidBits = 4096;
+constexpr unsigned kWideBits = static_cast<unsigned>(kMaxIntBits) + kTrigFractionBits;
+/// A whole turn holds four quadrants.
+constexpr int kQuadrants = 4;
+
+template <unsigned Bits> using Wide = mp::number<mp::cpp_bin_float<Bits, mp::digit_base_2>>;
+
+/// sin and cos of x >= 0: its quarter turns counted in its own width, the rest in BigReal.
+template <class W> HalfTurns<BigReal> reduced_sin_cos(const W &x) {
+    const W half = boost::math::constants::half_pi<W>();
+    const W turns = mp::trunc(x / half);
+    const BigReal rest(W(x - turns * half));
+    const auto quadrant = static_cast<std::int64_t>(mp::cpp_int(turns) % kQuadrants);
+    return from_quadrant(quadrant, BigReal(mp::sin(rest)), BigReal(mp::cos(rest)));
+}
+
+} // namespace
+
+HalfTurns<BigReal> wide_sin_cos(const mp::cpp_int &n) {
+    const mp::cpp_int m = mp::abs(n);
+    const auto bits = mp::msb(m) + 1 + kTrigFractionBits;
+    HalfTurns<BigReal> r = bits <= kNarrowBits ? reduced_sin_cos(Wide<kNarrowBits>(m))
+                           : bits <= kMidBits  ? reduced_sin_cos(Wide<kMidBits>(m))
+                                               : reduced_sin_cos(Wide<kWideBits>(m));
+    if (n < 0)
+        r.sin = -r.sin;
+    return r;
+}
+
+HalfTurns<BigReal> wide_sin_cos(const BigReal &x) {
+    HalfTurns<BigReal> r = reduced_sin_cos(Wide<kNarrowBits>(mp::abs(x)));
+    if (x < 0)
+        r.sin = -r.sin;
+    return r;
+}
+
+} // namespace calc_detail
