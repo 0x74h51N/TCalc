@@ -27,10 +27,6 @@ namespace {
 namespace mp = boost::multiprecision;
 using BigInt = mp::cpp_int;
 
-/// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and gcd of a
-/// rounded integer is a wrong number, not a rounded one (2^{265} loses its last 7 digits).
-constexpr int kExactBigDigits = 72;
-
 /// x finite and whole. The digits come from the text: BigReal arithmetic scaling by 10^k
 /// rounds, the text does not.
 BigInt whole_of(const BigReal &x) {

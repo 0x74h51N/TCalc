@@ -519,6 +519,11 @@ using BigStep = boost::multiprecision::cpp_int (*)(
 /// 1 ms, most of it Boost's division in each gcd step.
 inline constexpr std::size_t kMaxIntBits = 16384;
 
+/// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
+/// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
+/// (2^{265} loses its last 7 digits).
+inline constexpr int kExactBigDigits = 72;
+
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
 /// A whole magnitude: an Int64, a whole double, or a whole BigReal below 10^72, from where a
