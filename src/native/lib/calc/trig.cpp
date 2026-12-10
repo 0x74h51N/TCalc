@@ -76,6 +76,35 @@ inline double reduce_turn(double x, Calculator::AngleUnit unit) noexcept {
     return turn == 0.0 ? x : std::fmod(x, turn);
 }
 
+// The same for a BigReal: Boost's fmod rounds the quotient of 10^60 by 360, mod's exact
+// remainder does not. Below a turn there is nothing to reduce.
+inline BigReal reduce_turn(const BigReal &x, Calculator::AngleUnit unit) {
+    const BigReal turn(turn_of(unit));
+    if (turn == 0 || boost::multiprecision::abs(x) < turn)
+        return x;
+    return calc_detail::trunc_div(x, turn).rem;
+}
+
+// An odd quarter turn in degrees or grads, where tan has a pole. Comparing exactly is sound here
+// and only here: the quarter turn is exact in both types, so a value either is one or is not.
+template <class T> bool at_tan_pole(const T &r, Calculator::AngleUnit unit) {
+    using boost::multiprecision::fmod;
+    using std::fmod;
+    const double half = turn_of(unit) / 2.0;
+    if (half == 0.0)
+        return false;
+    const T m = fmod(r, T(half));
+    const T quarter(half / 2.0);
+    return m == quarter || m == -quarter;
+}
+
+// Boost's sine counts the half turns in 50 digits and is 0 or 1 past about pi/2 / eps (#260);
+// from 1 / eps the wide reduction takes over.
+inline bool past_boost_line(const BigReal &r) {
+    static const BigReal kLine = BigReal(1) / std::numeric_limits<BigReal>::epsilon();
+    return boost::multiprecision::abs(r) >= kLine;
+}
+
 template <typename T> inline T to_radians(T x, Calculator::AngleUnit unit) noexcept {
     return x * radians_factor(unit);
 }
@@ -263,8 +292,11 @@ Calculator::Complex Calculator::polar(Complex a, AngleUnit unit) const {
 }
 
 BigComplex Calculator::polar(const BigReal &a, AngleUnit unit) const {
-    const BigReal t = to_radians(a, unit);
-    return big_complex(boost::multiprecision::cos(t), boost::multiprecision::sin(t));
+    const BigReal t = to_radians(reduce_turn(a, unit), unit);
+    if (!past_boost_line(t))
+        return big_complex(boost::multiprecision::cos(t), boost::multiprecision::sin(t));
+    const auto [sin, cos] = calc_detail::wide_sin_cos(t);
+    return big_complex(cos, sin);
 }
 
 BigComplex Calculator::polar(const BigComplex &a, AngleUnit unit) const {
@@ -280,16 +312,8 @@ double Calculator::cos(double a, AngleUnit unit) const {
 }
 double Calculator::tan(double a, AngleUnit unit) const {
     const double r = reduce_turn(a, unit);
-    const double half = turn_of(unit) / 2.0;
-    if (half != 0.0) {
-        // An odd quarter turn is a pole. Comparing exactly is sound here and only here: in
-        // degrees and grads the quarter turn is an exact double, so a value either is one or is
-        // not, and there is no epsilon to choose.
-        const double m = std::fmod(r, half);
-        const double quarter = half / 2.0; // a quarter turn, the pole
-        if (m == quarter || m == -quarter)
-            calc_detail::math_error();
-    }
+    if (at_tan_pole(r, unit))
+        calc_detail::math_error();
     return std::tan(to_radians(r, unit));
 }
 
@@ -304,13 +328,24 @@ Calculator::Complex Calculator::tan(Complex a, AngleUnit unit) const {
 }
 
 BigReal Calculator::sin(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::sin(to_radians(a, unit));
+    const BigReal r = to_radians(reduce_turn(a, unit), unit);
+    return past_boost_line(r) ? calc_detail::wide_sin_cos(r).sin
+                              : BigReal(boost::multiprecision::sin(r));
 }
 BigReal Calculator::cos(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::cos(to_radians(a, unit));
+    const BigReal r = to_radians(reduce_turn(a, unit), unit);
+    return past_boost_line(r) ? calc_detail::wide_sin_cos(r).cos
+                              : BigReal(boost::multiprecision::cos(r));
 }
 BigReal Calculator::tan(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::tan(to_radians(a, unit));
+    const BigReal x = reduce_turn(a, unit);
+    if (at_tan_pole(x, unit))
+        calc_detail::math_error();
+    const BigReal r = to_radians(x, unit);
+    if (!past_boost_line(r))
+        return boost::multiprecision::tan(r);
+    const auto [sin, cos] = calc_detail::wide_sin_cos(r);
+    return sin / cos;
 }
 
 BigComplex Calculator::sin(const BigComplex &a, AngleUnit unit) const {
