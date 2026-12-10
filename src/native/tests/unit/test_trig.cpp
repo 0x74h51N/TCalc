@@ -1,3 +1,4 @@
+#include "calc/internal/helpers.hpp"
 #include "calc/pub/calculator.hpp"
 #include "internal/test_helpers.hpp"
 
@@ -321,6 +322,60 @@ void unit_trig(TestContext &ctx) {
                 c.polar(BigReal("12157665459056928801"), U::RAD),
                 expected,
                 boost::multiprecision::cpp_bin_float_50("1e-45")));
+    });
+
+    // calc_detail::wide_sin_cos against python-flint at 50 digits: an integer past 10^72 at each
+    // width of its ladder (512, 4096, past 4096 bits), and its sign by parity.
+    struct WideCase {
+        const char *id;
+        int sign;
+        unsigned ten;
+        const char *sin;
+        const char *cos;
+    };
+    const std::vector<WideCase> wide_cases = {
+        {.id = "10^75",
+         .sign = 1,
+         .ten = 75,
+         .sin = "0.98915122516842896728603477898107725702195701083192",
+         .cos = "0.14690082963617304342776407256130049604717259289688"},
+        {.id = "-10^75",
+         .sign = -1,
+         .ten = 75,
+         .sin = "-0.98915122516842896728603477898107725702195701083192",
+         .cos = "0.14690082963617304342776407256130049604717259289688"},
+        {.id = "10^400",
+         .sign = 1,
+         .ten = 400,
+         .sin = "-0.99853823198309772291615928069189819569651330348634",
+         .cos = "-0.054049970102390581728124336218853050044319132461052"},
+        {.id = "10^1000",
+         .sign = 1,
+         .ten = 1000,
+         .sin = "0.65335979821036985694809946803976857426591654081541",
+         .cos = "-0.75704753753149793960128565456417498985182826528867"},
+        {.id = "10^4900",
+         .sign = 1,
+         .ten = 4900,
+         .sin = "-0.60217379350574447641480121407209634915029920367512",
+         .cos = "0.79836503080664862712645413595666062123702842751217"},
+    };
+    for (const auto &tc : wide_cases) {
+        test_detail::with_case(ctx, std::string("wide_sin_cos :: ") + tc.id, [&] {
+            using BigInt = boost::multiprecision::cpp_int;
+            const auto [sin, cos] =
+                calc_detail::wide_sin_cos(tc.sign * boost::multiprecision::pow(BigInt(10), tc.ten));
+            EXPECT_TRUE(ctx, big_close(sin, tc.sin) && big_close(cos, tc.cos));
+        });
+    }
+    // The BigReal overload, a held value with a fraction: a signature of its own.
+    test_detail::with_case(ctx, "wide_sin_cos :: held 10^60/7", [&] {
+        const auto [sin, cos] = calc_detail::wide_sin_cos(BigReal(
+            "142857142857142857142857142857142857142857142857142857142857.1428571428571428"));
+        EXPECT_TRUE(
+            ctx,
+            big_close(sin, "0.93434778309374409596004202601444174395337467295334") &&
+                big_close(cos, "0.35636248431590794281280906235007814752657274058093"));
     });
 
     // BigComplex kernels against python-flint at 50 digits, each part within its own
