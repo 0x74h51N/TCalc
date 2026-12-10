@@ -296,24 +296,31 @@ enum class IntForm : std::uint8_t { Power, Factorial };
 struct IntRow {
     IntForm form;
     std::span<const Token> row;
+    bool negative;
 };
 
 bool is_op(const Token &t, OpId id) {
     return t.kind == TokenKind::Op && std::get<parser::OpToken>(t.data).op_id == id;
 }
 
+/// The row without its parens and a leading minus, and whether it had the minus.
+std::pair<std::span<const Token>, bool> unsigned_row(std::span<const Token> row) {
+    row = unwrap_paren(row);
+    if (row.empty() || !is_op(row[0], OpId::Negate))
+        return {row, false};
+    return {unwrap_paren(row.subspan(1)), true};
+}
+
 /// A power with an empty side is not one: its side defaults to 0 (2^{} is 1).
 std::optional<IntRow> int_row(std::span<const Token> row) {
-    row = unwrap_paren(row);
-    if (!row.empty() && is_op(row[0], OpId::Negate))
-        row = unwrap_paren(row.subspan(1));
-    if (row.size() == 1 && row[0].kind == TokenKind::Latex) {
-        const auto &lx = std::get<parser::LatexToken>(row[0].data);
+    const auto [inner, negative] = unsigned_row(row);
+    if (inner.size() == 1 && inner[0].kind == TokenKind::Latex) {
+        const auto &lx = std::get<parser::LatexToken>(inner[0].data);
         if (lx.kind == LatexKind::Pow && !lx.left.empty() && !lx.right.empty())
-            return IntRow{IntForm::Power, row};
+            return IntRow{IntForm::Power, inner, negative};
     }
-    if (row.size() == 2 && is_op(row[1], OpId::Fact))
-        return IntRow{IntForm::Factorial, row};
+    if (inner.size() == 2 && is_op(inner[1], OpId::Fact))
+        return IntRow{IntForm::Factorial, inner, negative};
     return std::nullopt;
 }
 
@@ -343,10 +350,11 @@ std::optional<BigInt> exact_factorial(const Value &x) {
 /// A power or a factorial whose base, exponent or n shows it is no integer, at any precision.
 struct NotInteger {};
 
-/// m^e past kMaxIntBits, never built: gcd reads it modulo the other arguments.
+/// m^e past kMaxIntBits, never built: gcd and mod read it modulo another number.
 struct HugePower {
     std::uint64_t base;
     std::uint64_t exponent;
+    bool negative;
 };
 
 /// A gcd or lcm argument: the exact integer its tokens name, or the value it evaluated to.
@@ -373,14 +381,27 @@ Arg power_arg(Value base, Value exponent, const Calculator &c, Calculator::Angle
         // would become 0^{0}. Their value is exact.
         if (m >= 2) {
             const auto e64 = static_cast<std::uint64_t>(*e);
+            const bool negative = *b < 0 && e64 % 2 == 1;
             // m^e has e*log2(m) bits past its msb, so the msb bound the others read is this.
             if (static_cast<double>(e64) * std::log2(static_cast<double>(m)) >=
                 static_cast<double>(calc_detail::kMaxIntBits + 1))
-                return HugePower{m, e64};
-            return BigInt(boost::multiprecision::pow(BigInt(m), static_cast<unsigned>(e64)));
+                return HugePower{m, e64, negative};
+            BigInt power = boost::multiprecision::pow(BigInt(m), static_cast<unsigned>(e64));
+            return negative ? BigInt(-power) : power;
         }
     }
     return apply(c, OpId::Pow, std::vector<Value>{std::move(base), std::move(exponent)}, unit);
+}
+
+/// The row's own minus, on whichever arm it read; a NotInteger has no sign to keep.
+Arg negated(Arg arg, const Calculator &c, Calculator::AngleUnit unit) {
+    if (auto *n = std::get_if<BigInt>(&arg))
+        *n = -*n;
+    else if (auto *h = std::get_if<HugePower>(&arg))
+        h->negative = !h->negative;
+    else if (auto *v = std::get_if<Value>(&arg))
+        *v = apply(c, OpId::Negate, std::vector<Value>{std::move(*v)}, unit);
+    return arg;
 }
 
 /// Each operand row is evaluated once: the exact integer is built from the base and exponent,
@@ -410,6 +431,8 @@ Arg read_int_row(const IntRow &r, const Calculator &c, Calculator::AngleUnit uni
         break;
     }
     }
+    if (r.negative)
+        return negated(std::move(arg), c, unit);
     return arg;
 }
 
@@ -463,7 +486,7 @@ std::optional<Value> fold_rule(
             [&](const auto &a) {
                 using T = std::decay_t<decltype(a)>;
                 if constexpr (std::is_same_v<T, BigInt>)
-                    fold(a);
+                    fold(boost::multiprecision::abs(a));
                 else if constexpr (std::is_same_v<T, Value>)
                     fold(calc_detail::int_operand(a, name.c_str()));
                 else if constexpr (std::is_same_v<T, NotInteger>)
