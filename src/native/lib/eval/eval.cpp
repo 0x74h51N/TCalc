@@ -200,13 +200,13 @@ Value widen_escaped(
     Arm wide_arm,
     Value (*lift)(const Value &),
     Calculator::AngleUnit unit) {
-    // A zero sine of a double of at least 1 is a whole number of turns in degrees or grads,
-    // never an underflow: rerun from its shortest text it would read another number.
-    const auto *d = std::get_if<double>(&args[0]);
-    const bool exact_zero =
-        ops::has_trait(id, ops::Trait::ExactZero) ||
-        (ops::has_trait(id, ops::Trait::ReadsLowDigits) && d != nullptr && std::fabs(*d) >= 1.0);
-    if (!escaped_double_range(narrow, args, exact_zero))
+    // An op reading the low digits of a double of at least 1 has read them all: a zero sine is a
+    // whole number of turns, fmod is exact below DBL_MIN too, and a rerun from the shortest text
+    // would read another number (mod(1e100,3e-308)).
+    if (const auto *d = std::get_if<double>(&args[0]);
+        d != nullptr && std::fabs(*d) >= 1.0 && ops::has_trait(id, ops::Trait::ReadsLowDigits))
+        return result;
+    if (!escaped_double_range(narrow, args, ops::has_trait(id, ops::Trait::ExactZero)))
         return result;
     if (!has_arm(ops::arms_of(id), wide_arm))
         return result;
