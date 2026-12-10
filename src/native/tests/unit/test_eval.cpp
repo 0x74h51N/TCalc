@@ -521,6 +521,29 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, std::get<Rational>(r), Rational(1, 3));
     });
 
+    // A BigReal past 10^72 may be a rounded integer, and mod and trig read the digits it lost.
+    test_detail::with_case(ctx, "apply :: mod of a BigReal past exact digits", [&] {
+        const Calculator c;
+        EXPECT_THROWS(
+            ctx,
+            apply(
+                c,
+                OpId::Mod,
+                {Value{BigReal("1e72")}, Value{std::int64_t{7}}},
+                Calculator::AngleUnit::RAD));
+    });
+    test_detail::with_case(ctx, "apply :: sin of a BigReal past exact digits", [&] {
+        const Calculator c;
+        EXPECT_THROWS(
+            ctx, apply(c, OpId::Sin, {Value{BigReal("1e72")}}, Calculator::AngleUnit::RAD));
+    });
+    test_detail::with_case(ctx, "apply :: mod of a double keeps its arm past exact digits", [&] {
+        const Calculator c;
+        const Value r = apply(
+            c, OpId::Mod, {Value{1e100}, Value{BigReal("1e400")}}, Calculator::AngleUnit::RAD);
+        EXPECT_EQ(ctx, arm_of(r), Arm::Big);
+    });
+
     TEST_CASE(ctx, "apply :: sqrt(-1) comes back Complex", {
         const Calculator c;
         const Value r = apply(c, OpId::Sqrt, {Value{std::int64_t{-1}}}, Calculator::AngleUnit::RAD);
