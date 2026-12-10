@@ -200,7 +200,13 @@ Value widen_escaped(
     Arm wide_arm,
     Value (*lift)(const Value &),
     Calculator::AngleUnit unit) {
-    if (!escaped_double_range(narrow, args, ops::has_trait(id, ops::Trait::ExactZero)))
+    // A zero sine of a double of at least 1 is a whole number of half turns in degrees or grads,
+    // never an underflow: rerun from its shortest text it would read another number.
+    const auto *d = std::get_if<double>(&args[0]);
+    const bool exact_zero =
+        ops::has_trait(id, ops::Trait::ExactZero) ||
+        (ops::has_trait(id, ops::Trait::ReadsLowDigits) && d != nullptr && std::fabs(*d) >= 1.0);
+    if (!escaped_double_range(narrow, args, exact_zero))
         return result;
     if (!has_arm(ops::arms_of(id), wide_arm))
         return result;
