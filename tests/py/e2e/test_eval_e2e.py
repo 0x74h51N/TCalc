@@ -339,6 +339,11 @@ def _eval(expr: str) -> object:
         param("mod(93e0,3)", "float", 0.0, id="mod-exact-division-stays-float"),
         param("mod(93e0,31)", "float", 0.0, id="mod-exact-division-large-divisor"),
         param("mod(92e0,3)", "float", 2.0, id="mod-remainder-stays-float"),
+        # fmod of two doubles is exact in the subnormal band too: a rerun would read other numbers.
+        param("mod(1e0,1e-308)", "float", 3.198766609527795e-309, id="mod-subnormal-stays-float"),
+        param(
+            "mod(1e100,3e-308)", "float", 4.54991815026174e-309, id="mod-wide-quotient-stays-float"
+        ),
         param("ln(1)", "float", 0.0, id="ln-one-stays-float"),
         param("ln(2)-ln(2)", "float", 0.0, id="equal-transcendentals-stay-float"),
         # ----------------------------
@@ -1447,6 +1452,8 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("mod(10^{72},7)", "1", id="mod-power-at-the-line"),
         param("\\sum_{n=1}^{3} mod(10^{n+80},7)", "15", id="mod-power-in-an-iterated-body"),
         param("mod(1e400,7)", "4", id="mod-literal-held-whole"),
+        param("mod(10^{71},1/10)", "0", id="mod-exact-quotient-past-the-line"),
+        param("mod(1,1e-400)", "0", id="mod-exact-quotient-of-literals-past-the-line"),
         param("mod(1e400,3e400)-1e400", "0", id="mod-literal-by-wider-literal-diff"),
         param("mod(-1e400,3e400)+1e400", "0", id="mod-negative-literal-by-wider-literal-diff"),
         param("mod(2^{300},2e0)", "0", id="mod-power-by-whole-double"),
@@ -2641,6 +2648,7 @@ class TestRational:
             param("mod(10^{72}+1,7)", id="mod-at-the-line-plus-one"),
             param("mod(1" + "0" * 84 + "1,7)", id="mod-literal-past-held-digits"),
             param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
+            param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{100}+1)", id="sin-sum-past-bigreal-digits"),
             param("∠(3*10^{80})", id="polar-product-past-bigreal-digits"),
         ],
