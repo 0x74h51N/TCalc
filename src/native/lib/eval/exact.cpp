@@ -23,7 +23,6 @@
 #include "eval/internal/closed_forms.hpp"
 #include "eval/internal/helpers.hpp"
 #include "eval/pub/eval.hpp"
-#include "eval/pub/literal.hpp"
 #include "parser/internal/helpers.hpp"
 #include "parser/pub/consts.hpp"
 #include "types.hpp"
@@ -509,23 +508,29 @@ bool short_number(const Token &t) {
            text.find_first_of("eE") == std::string::npos;
 }
 
-/// A lone literal BigReal holds whole (9e400): its integer, read from the held value with its
-/// digits counted on the text, whose exponent is never parsed (#333).
-std::optional<BigInt> held_literal(std::span<const Token> row) {
-    const auto [inner, negative] = unsigned_row(row);
+/// The text of a lone literal, its minus and parens aside, long enough to name an integer past
+/// 10^72; null for any other row.
+const std::string *long_literal(std::span<const Token> row) {
+    const auto inner = unsigned_row(row).first;
     if (inner.size() != 1 || inner[0].kind != TokenKind::Number || short_number(inner[0]))
-        return std::nullopt;
-    const std::string &text = std::get<parser::NumberToken>(inner[0].data).value;
+        return nullptr;
+    return &std::get<parser::NumberToken>(inner[0].data).value;
+}
+
+/// The integer of a lone literal BigReal holds whole (9e400), from the row's value, with its
+/// digits counted on the text, whose exponent is never parsed (#333).
+std::optional<BigInt> held_literal(std::span<const Token> row, const Value &value) {
     // 1e1000000000 would build a billion-digit integer; gcd builds none past this either.
     static const BigReal kBuiltBelow =
         boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits));
-    const Value value = literal_value(text);
+    const std::string *text = long_literal(row);
     const auto *b = std::get_if<BigReal>(&value);
-    if (b == nullptr || !calc_detail::whole(*b) || boost::multiprecision::abs(*b) >= kBuiltBelow ||
-        tcalc::detail::significant_digits(text) > calc_detail::kExactBigDigits)
+    if (text == nullptr || b == nullptr || !calc_detail::whole(*b) ||
+        boost::multiprecision::abs(*b) >= kBuiltBelow ||
+        tcalc::detail::significant_digits(*text) > calc_detail::kExactBigDigits)
         return std::nullopt;
     const BigInt n = calc_detail::whole_of(*b);
-    return negative ? BigInt(-n) : n;
+    return *b < 0 ? BigInt(-n) : n;
 }
 
 /// The divisor as an exact rational: an integer or a fraction, a whole double below 2^53 (2e0),
@@ -542,7 +547,7 @@ std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) 
     if (b == nullptr)
         return std::nullopt;
     if (calc_detail::past_exact_digits(*b))
-        return held_literal(row);
+        return held_literal(row, d);
     const BigReal n = calc_detail::snap_integer(*b);
     if (!calc_detail::whole(n))
         return std::nullopt;
@@ -576,17 +581,21 @@ std::optional<Value> mod_rule(
     if (top.size() == 1 && top[0].kind != TokenKind::Latex && top[0].kind != TokenKind::Paren &&
         (top[0].kind != TokenKind::Number || short_number(top[0])))
         return std::nullopt;
+    // A literal is read once: held whole it is the integer, else its value takes master's path.
     Arg dividend;
-    if (auto literal = held_literal(top))
-        dividend = std::move(*literal);
-    else if (const auto shape = int_row(top))
+    if (const auto shape = int_row(top)) {
         dividend = read_int_row(*shape, c, unit);
-    else
+    } else if (long_literal(top) != nullptr) {
+        Value value = eval_element(args[0], c, unit);
+        const auto n = held_literal(top, value);
+        dividend = n ? Arg{*n} : Arg{std::move(value)};
+    } else {
         return std::nullopt;
+    }
     // A power that is no integer (2.5^{3}) has no value here; the call takes it.
     if (std::holds_alternative<NotInteger>(dividend))
         return std::nullopt;
-    Value divisor = eval_row(bottom, c, unit);
+    Value divisor = eval_element(args[1], c, unit);
     // mod(2^{3},[1,2]) and mod(2^{300},i) are the call's own errors.
     if (!is_num_or_big(divisor))
         return std::nullopt;

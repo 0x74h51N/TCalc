@@ -657,20 +657,6 @@ Value make_collection(CollectionKind kind, std::vector<CollectionItem> items) {
     }
 }
 
-/// One element of a paren group or one call argument: a single token stands on its own,
-/// a token run is a row.
-Value eval_element(
-    const parser::ParenElement &element, const Calculator &c, Calculator::AngleUnit unit) {
-    if (const auto *tok = std::get_if<Token>(&element))
-        return eval_rpn(
-            std::span<const Token>(tok, 1), c, unit); /// Element has one token, pass shunting_yard
-
-    const auto &row = std::get<std::vector<Token>>(element); /// Element has many tokens
-    if (row.empty())
-        throw_invalid(std::string(errmsg::kEmptyElement));
-    return eval_row(row, c, unit);
-}
-
 /// The two classes a collection may hold. A list is uniform in one of them.
 enum class ItemClass : std::uint8_t { None, Scalar, Point };
 
@@ -991,6 +977,20 @@ Value iterate(
 }
 
 } // namespace
+
+/// One element of a paren group or one call argument: a single token stands on its own,
+/// a token run is a row.
+Value eval_element(
+    const parser::ParenElement &element, const Calculator &c, Calculator::AngleUnit unit) {
+    if (const auto *tok = std::get_if<Token>(&element))
+        return eval_rpn(
+            std::span<const Token>(tok, 1), c, unit); /// Element has one token, pass shunting_yard
+
+    const auto &row = std::get<std::vector<Token>>(element); /// Element has many tokens
+    if (row.empty())
+        throw_invalid(std::string(errmsg::kEmptyElement));
+    return eval_row(row, c, unit);
+}
 
 void set_closed_forms_enabled(bool on) {
     closed_forms_flag() = on;

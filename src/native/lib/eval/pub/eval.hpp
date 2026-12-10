@@ -70,6 +70,11 @@ Value eval_rpn(std::span<const parser::Token> rpn, const Calculator &c, Calculat
 Value eval_row(
     std::span<const parser::Token> tokens, const Calculator &c, Calculator::AngleUnit unit);
 
+/// One element of a paren group or one call argument: a single token stands on its own,
+/// a token run is a row.
+Value eval_element(
+    const parser::ParenElement &element, const Calculator &c, Calculator::AngleUnit unit);
+
 /// Evaluate one row of input. An `=` in second position makes the row an assignment: the
 /// name on its left is bound in the session store to the value of everything on its right.
 /// Any other row is evaluated as it stands.
