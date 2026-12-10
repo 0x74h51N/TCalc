@@ -187,11 +187,14 @@ BigInt lcm_power(const BigInt &acc, std::uint64_t, std::uint64_t) {
 }
 
 CollectionItem item_of(const BigInt &n) {
-    if (n >= kIntLimit)
+    const BigInt magnitude = mp::abs(n);
+    if (magnitude >= kIntLimit)
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
-    if (n <= std::numeric_limits<std::int64_t>::max())
+    if (n >= std::numeric_limits<std::int64_t>::min() &&
+        n <= std::numeric_limits<std::int64_t>::max())
         return CollectionItem{static_cast<std::int64_t>(n)};
-    return CollectionItem{rounded_big(n)};
+    const BigReal big = rounded_big(magnitude);
+    return CollectionItem{n < 0 ? BigReal(-big) : big};
 }
 
 } // namespace calc_detail

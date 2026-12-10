@@ -565,7 +565,7 @@ gcd_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint6
 /// A multiple of m^e, so past kMaxIntBits too, unless the fold is 0.
 boost::multiprecision::cpp_int
 lcm_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint64_t e);
-/// An Int64 when it fits, else its text rounded to a BigReal; past kMaxIntBits it throws
+/// An Int64 when it fits, else its text rounded to a BigReal, signed; past kMaxIntBits it throws
 /// kNeedsMultiprecision.
 CollectionItem item_of(const boost::multiprecision::cpp_int &n);
 
