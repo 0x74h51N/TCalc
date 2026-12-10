@@ -279,6 +279,32 @@ void unit_trig(TestContext &ctx) {
         {.id = "acos :: one half",
          .input = {&Calculator::acos, "0.5", U::RAD},
          .expected = "1.0471975511965977461542144610931676280657231331250"},
+        // Past Boost's line, 1/eps: Boost's own sine is 0 or 1 there (#260).
+        {.id = "sin :: 16e48",
+         .input = {&Calculator::sin, "1.6e49", U::RAD},
+         .expected = "0.94469284609871794186112331663496334366321338589823"},
+        {.id = "sin :: 1e60",
+         .input = {&Calculator::sin, "1e60", U::RAD},
+         .expected = "0.83038976521934266466406178542132875664117585146307"},
+        {.id = "cos :: 1e60",
+         .input = {&Calculator::cos, "1e60", U::RAD},
+         .expected = "-0.55718294824856670897291642059139899268913289606719"},
+        {.id = "tan :: 1e60",
+         .input = {&Calculator::tan, "1e60", U::RAD},
+         .expected = "-1.4903359261613561946874765171973307646050131619834"},
+        {.id = "sin :: 1e71",
+         .input = {&Calculator::sin, "1e71", U::RAD},
+         .expected = "-0.99644574104414898731497705902023989943382425196741"},
+        // A turn first, as the double arm reduces: 10^60 is 280 degrees and 0 grads past turns.
+        {.id = "sin :: 1e60 in degrees",
+         .input = {&Calculator::sin, "1e60", U::DEG},
+         .expected = "-0.98480775301220805936674302458952301367064325171984"},
+        {.id = "sin :: 1e60+100 in grads",
+         .input =
+             {&Calculator::sin,
+              "1000000000000000000000000000000000000000000000000000000000100",
+              U::GRAD},
+         .expected = "1"},
     };
     for (const auto &tc : big_unit_cases) {
         test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
@@ -376,6 +402,28 @@ void unit_trig(TestContext &ctx) {
             ctx,
             big_close(sin, "0.93434778309374409596004202601444174395337467295334") &&
                 big_close(cos, "0.35636248431590794281280906235007814752657274058093"));
+    });
+
+    // polar takes the same step as sin and cos, past Boost's line and modulo a turn.
+    test_detail::with_case(ctx, "bigreal :: polar of 1e60", [&] {
+        const BigComplex z = c.polar(BigReal("1e60"), U::RAD);
+        EXPECT_TRUE(
+            ctx,
+            big_close(BigReal(z.real()), "-0.55718294824856670897291642059139899268913289606719") &&
+                big_close(
+                    BigReal(z.imag()), "0.83038976521934266466406178542132875664117585146307"));
+    });
+    test_detail::with_case(ctx, "bigreal :: polar of 1e60 in degrees", [&] {
+        const BigComplex z = c.polar(BigReal("1e60"), U::DEG);
+        EXPECT_TRUE(
+            ctx,
+            big_close(BigReal(z.real()), "0.17364817766693034885171662676931479600037567718407") &&
+                big_close(
+                    BigReal(z.imag()), "-0.98480775301220805936674302458952301367064325171984"));
+    });
+    // 10^20+170 degrees is 90 past whole turns: a pole, as tan(90) is in the double arm.
+    test_detail::with_case(ctx, "bigreal :: tan at a quarter turn past whole turns", [&] {
+        EXPECT_THROWS(ctx, c.tan(BigReal("100000000000000000170"), U::DEG));
     });
 
     // BigComplex kernels against python-flint at 50 digits, each part within its own
