@@ -537,6 +537,21 @@ void unit_eval(TestContext &ctx) {
         EXPECT_THROWS(
             ctx, apply(c, OpId::Sin, {Value{BigReal("1e72")}}, Calculator::AngleUnit::RAD));
     });
+    // coerce lifts the BigReal beside a complex: the line reads it as it arrived.
+    test_detail::with_case(ctx, "apply :: sin past exact digits beside a complex", [&] {
+        const Calculator c;
+        std::string error;
+        try {
+            apply(
+                c,
+                OpId::Sin,
+                {Value{BigReal("1e80")}, Value{Calculator::Complex(0.0, 1.0)}},
+                Calculator::AngleUnit::RAD);
+        } catch (const CalculatorError &e) {
+            error = e.what();
+        }
+        EXPECT_EQ(ctx, error, std::string(tcalc::errmsg::kNeedsMultiprecision));
+    });
     test_detail::with_case(ctx, "apply :: mod of a double keeps its arm past exact digits", [&] {
         const Calculator c;
         const Value r = apply(

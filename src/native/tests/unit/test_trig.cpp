@@ -424,6 +424,11 @@ void unit_trig(TestContext &ctx) {
     test_detail::with_case(ctx, "bigreal :: tan at a quarter turn past whole turns", [&] {
         EXPECT_THROWS(ctx, c.tan(BigReal("100000000000000000170"), U::DEG));
     });
+    // Past 10^72 a BigReal is no integer the wide reduction can trust, and inf is none at all:
+    // Boost's own answer stands.
+    test_detail::with_case(ctx, "bigreal :: sin of inf is Boost's nan", [&] {
+        EXPECT_TRUE(ctx, boost::multiprecision::isnan(c.sin(BigReal("inf"), U::RAD)));
+    });
 
     // BigComplex kernels against python-flint at 50 digits, each part within its own
     // magnitude: atanh(1e400) has a real part of 1e-400 beside an imaginary part of pi/2. The
