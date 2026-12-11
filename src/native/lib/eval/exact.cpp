@@ -57,29 +57,6 @@ Value at_half_turns(const Calculator &c, Calculator::TrigFn fn, const Rational &
     return exact ? Value{*exact} : Value{c.real_half_turns(fn, t)};
 }
 
-/// Radians, read from the argument's own tokens: a rational multiple of pi survives here, the
-/// collapsed double does not.
-std::optional<Value> trig_from_tokens(
-    OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
-    if (unit != Calculator::AngleUnit::RAD)
-        return std::nullopt;
-    const auto fn = trig_fn_of(id);
-    if (!fn)
-        return std::nullopt;
-    // A lone Number or Char holds no constant, and that is what an iterated loop passes a
-    // million times, so it must not reach the allocating walk.
-    if (arg.size() == 1 && arg[0].kind != TokenKind::Const && arg[0].kind != TokenKind::Paren &&
-        arg[0].kind != TokenKind::Latex)
-        return std::nullopt;
-    const auto s = scalar_of_tokens(shunting_yard(arg));
-    if (!s)
-        return std::nullopt;
-    const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD);
-    if (!t)
-        return std::nullopt;
-    return at_half_turns(c, *fn, *t);
-}
-
 /// Degrees and grads, read from the already-evaluated operand: no token walk needed.
 std::optional<Value>
 trig_from_value(OpId id, const Value &arg, const Calculator &c, Calculator::AngleUnit unit) {
@@ -287,8 +264,8 @@ std::optional<Value> log_of_power(
     return k;
 }
 
-/// The forms gcd, lcm and mod read from their tokens, since past 72 digits their value reaches
-/// the kernel rounded (#247, #291).
+/// The forms gcd, lcm, mod and an angle read from their tokens, since past 72 digits their value
+/// reaches the kernel rounded (#247, #291, #260).
 enum class IntForm : std::uint8_t { Power, Factorial };
 
 /// A power or a factorial argument without its parens and its leading minus.
@@ -349,14 +326,16 @@ std::optional<BigInt> exact_factorial(const Value &x) {
 /// A power or a factorial whose base, exponent or n shows it is no integer, at any precision.
 struct NotInteger {};
 
-/// m^e past kMaxIntBits, never built: gcd and mod read it modulo another number.
+/// m^e past kMaxIntBits, never built: gcd, mod and an angle in degrees read it modulo another
+/// number.
 struct HugePower {
     std::uint64_t base;
     std::uint64_t exponent;
     bool negative;
 };
 
-/// A gcd, lcm or mod argument: the exact integer its tokens name, or the value it evaluated to.
+/// A gcd, lcm, mod or angle argument: the exact integer its tokens name, or the value it evaluated
+/// to.
 using Arg = std::variant<BigInt, Value, NotInteger, HugePower>;
 
 /// A power from its evaluated base and exponent.
@@ -630,6 +609,63 @@ std::optional<Value> mod_rule(
     return Value{cpp_rat_to_big(rest)};
 }
 
+/// sin, cos, tan or ∠ of a power, a factorial or a long literal, evaluated once. A BigReal past
+/// 10^72 has lost the turns they read, so the integer its tokens name is read again from them,
+/// exactly (#260). Any other row, a stray paren the infix form hands over included, is the call's.
+std::optional<Value>
+angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
+    if (plain_operand(arg))
+        return std::nullopt;
+    const auto shape = int_row(arg);
+    if (!shape && long_literal(arg) == nullptr)
+        return std::nullopt;
+    Value v = eval_element(arg, c, unit);
+    if (const auto *b = std::get_if<BigReal>(&v);
+        b != nullptr && calc_detail::past_exact_digits(*b)) {
+        // A power that is no integer (2.5^{200}) names none, and apply answers it nmm.
+        Arg read = NotInteger{};
+        if (shape)
+            read = read_int_row(*shape, c, unit);
+        else if (const auto held = held_literal(arg, v))
+            read = *held;
+        const auto *n = std::get_if<BigInt>(&read);
+        if (unit != Calculator::AngleUnit::RAD &&
+            (n != nullptr || std::holds_alternative<HugePower>(read))) {
+            // Whole turns off, exactly: the BigReal kernel reads the rest in full, as it reads 280.
+            const auto turn = static_cast<std::int64_t>(calc_detail::turn_of(unit));
+            v = Value{cpp_rat_to_big(exact_rest(read, turn, 1))};
+        } else if (n != nullptr) {
+            const auto h = calc_detail::wide_sin_cos(*n);
+            const auto fn = trig_fn_of(id);
+            // ∠ has no trig function of its own: its value is cos + i sin.
+            return fn ? Value{calc_detail::trig_of(*fn, h)}
+                      : Value{calc_detail::big_complex(h.cos, h.sin)};
+        }
+        // m^e past kMaxIntBits in radians costs more than the 4.6 ms measured at 10^4900.
+    }
+    if (auto t = trig_from_value(id, v, c, unit))
+        return t;
+    return apply(c, id, args_of(std::move(v)), unit);
+}
+
+/// Radians, read from the argument's own tokens: a rational multiple of pi survives here, the
+/// collapsed double does not. Any other argument is angle_of's.
+std::optional<Value> trig_from_tokens(
+    OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
+    const auto fn = trig_fn_of(id);
+    if (!fn)
+        return std::nullopt;
+    // A lone Number or Char holds no constant, and that is what an iterated loop passes a
+    // million times, so it must not reach the allocating walk.
+    if (unit == Calculator::AngleUnit::RAD &&
+        (arg.size() != 1 || arg[0].kind == TokenKind::Const || arg[0].kind == TokenKind::Paren ||
+         arg[0].kind == TokenKind::Latex))
+        if (const auto s = scalar_of_tokens(shunting_yard(arg)))
+            if (const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD))
+                return at_half_turns(c, *fn, *t);
+    return angle_of(id, arg, c, unit);
+}
+
 struct ExactRow {
     OpId id;
     TokenRule from_tokens;
@@ -651,6 +687,7 @@ constexpr std::array kExactRows{
     ExactRow{OpId::Sqrt, exp_const_power<1, kSquare>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Cbrt, exp_const_power<1, kCube>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Log, nullptr, nullptr, log_of_power, nullptr},
+    ExactRow{OpId::Polar, angle_of, nullptr, nullptr, nullptr},
     ExactRow{OpId::Mod, nullptr, nullptr, nullptr, mod_rule},
     ExactRow{
         OpId::Gcd,
