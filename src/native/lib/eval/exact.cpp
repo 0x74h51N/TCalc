@@ -464,7 +464,7 @@ std::optional<Value> fold_rule(
             [&](const auto &a) {
                 using T = std::decay_t<decltype(a)>;
                 if constexpr (std::is_same_v<T, BigInt>)
-                    fold(boost::multiprecision::abs(a));
+                    fold(a);
                 else if constexpr (std::is_same_v<T, Value>)
                     fold(calc_detail::int_operand(a, name.c_str()));
                 else if constexpr (std::is_same_v<T, NotInteger>)
