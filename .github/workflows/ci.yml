@@ -223,6 +223,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: native-build-debug
+          # Only this run's later jobs read it; kept 90 days, it filled the Actions storage.
+          retention-days: 1
           path: |
             src/native/build/native
             stubs
