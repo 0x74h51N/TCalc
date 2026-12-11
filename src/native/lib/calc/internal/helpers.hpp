@@ -338,8 +338,8 @@ template <class T> HalfTurns<T> fold_half_turns(const Rational &t) {
 }
 
 /// sin and cos of a radian argument past Boost's line (#260), reduced modulo pi/2 in a binary
-/// type wide enough for its integer part, the rest in BigReal. An integer is read whole; a
-/// BigReal below 10^72 is held whole.
+/// type wide enough for its integer part, the rest in BigReal. An integer, never 0 (msb), is read
+/// whole; a BigReal below 10^72 is held whole.
 HalfTurns<BigReal> wide_sin_cos(const boost::multiprecision::cpp_int &n);
 HalfTurns<BigReal> wide_sin_cos(const BigReal &x);
 

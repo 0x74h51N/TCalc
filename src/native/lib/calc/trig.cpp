@@ -85,10 +85,11 @@ template <class T> bool at_tan_pole(const T &r, Calculator::AngleUnit unit) {
 }
 
 // Boost's sine counts the half turns in 50 digits and is 0 or 1 past about pi/2 / eps (#260);
-// from 1 / eps the wide reduction takes over.
+// from 1 / eps the wide reduction takes over, up to 10^72: past it a BigReal is no integer it can
+// trust, and inf none at all, so Boost's own answer stands.
 inline bool past_boost_line(const BigReal &r) {
     static const BigReal kLine = BigReal(1) / std::numeric_limits<BigReal>::epsilon();
-    return boost::multiprecision::abs(r) >= kLine;
+    return boost::multiprecision::abs(r) >= kLine && !calc_detail::past_exact_digits(r);
 }
 
 template <typename T> inline T to_radians(T x, Calculator::AngleUnit unit) noexcept {
