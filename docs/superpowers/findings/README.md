@@ -32,3 +32,4 @@ One line per findings file: the file, then the subject in a few words. Read this
 - [boost-190-guard-limb.md](boost-190-guard-limb.md): Boost 1.90 keeps the last limb of a cpp_dec_float product, so exact BigReal values print noise in their guard digits; four tests red locally.
 - [e-power.md](e-power.md): every power of e reads e as a double, which form reaches which op, the error today and through exp, and the cost of exp against pow (#241).
 - [reduction-range.md](reduction-range.md): why a reduction of doubles did not widen past the range, the two lifts of a double, the rerun tried in `apply` and moved into the kernels, and the precision and cost against master (#253, #242).
+- [mod-trig-past-bigreal.md](mod-trig-past-bigreal.md): mod, sin, cos and tan read an operand's lowest digits, what BigReal holds past $10^{72}$, where Boost's sin stops ($1.57 \cdot 10^{49}$) and the BigReal DEG arm skips the turn, and the cost of a wide reduction (#291, #260).
