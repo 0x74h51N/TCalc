@@ -1460,6 +1460,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("mod(10^{72},7)", "1", id="mod-power-at-the-line"),
         param("\\sum_{n=1}^{3} mod(10^{n+80},7)", "15", id="mod-power-in-an-iterated-body"),
         param("mod(1e400,7)", "4", id="mod-literal-held-whole"),
+        param("mod(2e4932,7)", "2", id="mod-literal-held-whole-at-the-bit-bound"),
         param("mod(10^{71},1/10)", "0", id="mod-exact-quotient-past-the-line"),
         param("mod(1,1e-400)", "0", id="mod-exact-quotient-of-literals-past-the-line"),
         param("mod(1e400,3e400)-1e400", "0", id="mod-literal-by-wider-literal-diff"),
