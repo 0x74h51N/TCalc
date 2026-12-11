@@ -1,0 +1,41 @@
+# Reading an integer past BigReal's digits by modular arithmetic
+
+What `needs multiprecision mode` is left after #291 and #260 (PR #335), and which of it an exact integer read from the tokens, or modular arithmetic on it, answers without #275's mode.
+
+## What is left nmm, and why (2026-12-11, branch fix/mod-trig-past-bigreal at c154014)
+
+- The exact layer reads a lone power, factorial or literal (`int_row`, `read_int_row`, `held_literal`, `eval/exact.cpp`). Any other row past $10^{72}$ is evaluated first, and the value is a BigReal of about 80 digits: `10^{100}+1` is `1e+100`, the `+1` gone, so every op that reads low digits answers nmm.
+- `scripts/probe eval --only eval --unit rad`, all `needs multiprecision mode` on the branch: `mod(10^{100}+1,3)`, `mod(10^{72}+1,7)`, `mod(-(10^{80}+1),3)`, `mod(10^{80}+1,10^{40}+9)`, `mod(3*10^{80},7)`, `mod(2^{300}*3^{200}+5,7)`, `mod((10^{50}+1)*(10^{50}-1),7)`, `mod(10^{100}-1,9)`, `mod(100!+1,101)`, `mod(10^{1000000}+1,7)`, `mod(10^{80}/7,3)`, `mod(2^{2^{100}},7)`, `mod(2^{10^{20}},7)`, `gcd(10^{100}+2,3)`, `gcd(10^{80}+1,10^{40}+9)`, `lcm(10^{80}+1,2)`, `gcd(2^{300}*3,6)`, `sin(10^{100}+1)`, `sin(3*10^{80})`, `cos(2^{300}*3)`, `∠(3*10^{80})`; in DEG `sin(10^{100}+1)`, `sin(10^{10^{7}}+90)`, `tan(3*10^{80}+45)`, `sin(10^{80}/7)`.
+- No existing reader covers a sum: `scalar_of_tokens` (`eval/closed_forms.cpp:1165`, the closed forms' exact walk, which the radian trig rule uses for multiples of π) caps a power's exponent at 24 (`kMaxDegree`, its Bernoulli table) and has no factorial, so `10^{100}` is out of it.
+
+## What each kind needs
+
+- Sums, differences and products of named integers below the bit bound (`kMaxIntBits`, about 4900 digits): the exact integer in `cpp_int`, where `10^{100}+1` is 333 bits. It answers every op the branch reads: `mod` (`mod(10^{100}+1,3)` is 2, `mod(10^{80}+1,10^{40}+9)` is 82 with the divisor read the same way, `mod(-(10^{80}+1),3)` is -2, `mod(3*10^{80},7)` is 6, `mod((10^{50}+1)*(10^{50}-1),7)` is 3), gcd and lcm (`gcd(10^{80}+1,10^{40}+9)` is 1), and the angles in radians, which need the integer itself, not a remainder (`sin(3*2^{300})` -0.8015195845366075, `cos(3*2^{300})` -0.5979685239243484, `sin(10^{100}+1)` -0.9821496729099863, `sin(3*10^{80})` -0.1690448745639855).
+- A term past the bit bound: never built; the remainder taken term by term, $(a+b) \bmod m = ((a \bmod m)+(b \bmod m)) \bmod m$ and $(a \cdot b) \bmod m = ((a \bmod m)(b \bmod m)) \bmod m$, with `powm` for a power as `mod` does today. `mod(10^{1000000}+1,7)` is 5; in DEG the modulus is the turn, `sin(10^{10^{7}}+90)` is sin 10°. gcd with a small argument reads the big one modulo it (Euclid): `gcd(x,c) = gcd(x mod c, c)`. Radians have no integer modulus, so a term past the bit bound stays nmm there.
+- An exponent past `uint64` (`HugePower` holds a `std::uint64_t`): Boost's `powm` takes a `cpp_int` exponent, so `mod(2^{10^{20}},7)` and `mod(2^{2^{100}},7)` are both 2. A deeper tower needs the exponent reduced modulo Carmichael's function of the modulus, and is not worth it without a case.
+- A quotient: an exact `cpp_rational`, as `mod` already takes a fractional divisor: `mod(10^{80}/7,3)` is 16/7 ($10^{80} \bmod 21 = 16$); in DEG `sin(10^{80}/7)` is -0.24675739769029365.
+- Not reachable this way: a variable (`x = 10^{100}`, then `mod(x+1,3)`), whose value the store already holds rounded; a constant in the integer (`π*10^{80}`); a power that is no integer. Those stay #275's.
+
+## Cost
+
+- The reading runs where the evaluated value is a BigReal at or past $10^{72}$, as `angle_of` reads its tokens (`eval/exact.cpp`), so an argument that is not there pays nothing new. A first version of `angle_of` that read every power before evaluating it cost `\sum_{n=1}^{1000} sin(n^{1/2})` 13 % in RAD and 32 % in DEG (mod-trig-past-bigreal.md); the same rule holds here.
+- Building is cheap below a few thousand bits and dear near the bit bound, where `powm` is not: `scripts/native_probe eval --unit RAD --time 2000`, Release, ns: `mod(2^{300},7)` 857 to 874, `mod(2^{16384},7)` 10446 to 10476 (built), `mod(2^{16385},7)` 859 to 891 (`powm`), `mod(10^{4932},7)` 18312 to 18323 (built), `mod(10^{4933},7)` 885 to 903 (`powm`). `mod(2^{300},3^{100})` 6657 to 6859, most of it the divisor's BigReal power read back to `cpp_int`.
+
+## A negative base at an integer exponent past int64 is 0 (2026-12-11, master 2dcc808 and the branch)
+
+- `(-1)^{10^{20}+1}`, `(-1)^{10^{60}+1}`, `(-1)^{10^{100}}`, `(-1)^{3^{100}}` and `(-1)^{2^{300}+1}` are `BigReal 0`; the answers are -1, -1, 1, -1 and -1. `(-2)^{10^{100}+1}` is `inf`, its sign lost. Same on master.
+- The source is the BigReal kernel: `scripts/native_probe kernel --unit RAD pow big:-1 big:100000000000000000001` is `0`, while the double kernel on `(-1)^{1e20}` is `1.0`. `Calculator::pow(const BigReal &, const BigReal &)` (`calc/arithmetic.cpp`) hands a whole exponent past int64 to Boost's `pow`, which on a negative base does not keep the sign.
+- The sign is the exponent's parity, a remainder modulo 2: below $10^{72}$ the BigReal holds the exponent whole, and past it the same token reading gives it exactly.
+- The line is $2^{64}$, not int64: `(-1)^{9223372036854775809}` is -1 and `(-1)^{10^{19}}` is 1, both right. Boost's float `pow` (`boost/multiprecision/detail/functions/pow.hpp:620-658`, Boost 1.90) converts a negative base's exponent to `uintmax_t` and signs by its low bit; past it, its branch for an exponent "so large we have no fractional part" returns `+inf` below -1 and `0` otherwise. Reported as #337.
+
+## More remainders the answer is made of (2026-12-11, branch c154014 and master 2dcc808)
+
+`scripts/probe eval --only eval --unit rad`, branch / master, against python-flint:
+
+- A multiple of π past int64 reads π as a double: `cos(9223372036854775806π)` is the exact `1`, `cos(9223372036854775808π)` is `0.9508523463114128` (both trees; the answer is 1), `cos(10^{19}π)` `-0.98760527191938778`, `cos(2^{70}π)` `-0.85573133069277523`, `sin(10^{30}π)` `0.98094840139189043`. The radian walk finds the coefficient exactly (`scalar_of_tokens`), and `scalar_half_turns` (`eval/closed_forms.cpp:1187`) narrows it to an int64 Rational; past int64 that fails and the value path multiplies by the double π. A coefficient's remainder modulo 2 half turns (1 for tan) taken in `cpp_rational` before narrowing keeps every size exact. `sin(10^{30}π)` fails earlier: the walk caps a power's exponent at 24 (`kMaxDegree`), a cap for the closed forms' polynomials that a constant base does not need. `e^{9223372036854775809πi}` is `-0.95085234631141278+0.30964466...i` (the answer is -1), the same double π.
+- On the branch `sin(10^{100}π)`, `cos(10^{100}π)` and `cos((10^{100}+1)π)` are `needs multiprecision mode`; master gave `0`, `1` and `1`, Boost's sine past its line, right for the first two by chance and wrong for the third (the answer is -1). With the coefficient read modulo 2 they are 0, 1 and -1.
+- A power of i: `i^{9223372036854775807}` is `-3.38e-32-i` (the answer -i, the real part #274's kind of noise: `exp(y log x)` with a 50-digit π), `i^{10^{20}+1}` `5.29e-31+i`, `(-i)^{10^{20}+3}` `9.03e-32+i`, and `i^{10^{100}+1}` is `1` (the answer i), both trees. The exponent modulo 4 gives the exact power of i or -i.
+- A factorial past the bit bound: `mod(1000000!,7)`, `mod(5000!,10007)` and `mod(2000!,2003)` are `needs multiprecision mode` on the branch (master `3e+5565632`, `6.104e+16251`, `1.653e+5659`); `gcd(1000000!,7)` and `lcm(2000!,7)` nmm on both. $m \le n$ divides $n!$, so `mod(1000000!,7)` is 0 and `gcd(1000000!,7)` is 7; for $m > n$ the product of $1..n$ modulo m is n multiplications (`mod(2000!,2003)` is 1001 by Wilson, $(p-2)! \equiv 1$ and $2001 \cdot 2002 \equiv 2$; `mod(5000!,10007)` is 7339, the loop's). `lcm(2000!,7)` is 2000! itself, past the bit bound, and stays nmm.
+- A tower: `mod(3^{3^{27}},7)` is `6` on the branch (`HugePower`, the exponent fits `uint64`; master `1e+3638334639952`); `mod(2^{2^{64}},7)` is nmm (master `nan`), its exponent past `uint64`; `powm` with a `cpp_int` exponent gives 2.
+- Not modular: `choose(10^{30},2)` is `choose is only defined for integers` on both trees: a BigReal argument has no arm in choose.
+
