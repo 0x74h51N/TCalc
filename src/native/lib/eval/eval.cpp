@@ -498,10 +498,11 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
     // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
     // #260).
-    const bool reads_big =
-        ops::has_trait(id, ops::Trait::ReadsLowDigits) && std::holds_alternative<BigReal>(args[0]);
+    const auto *arrived = std::get_if<BigReal>(&args[0]);
+    const bool past_line = ops::has_trait(id, ops::Trait::ReadsLowDigits) && arrived != nullptr &&
+                           calc_detail::past_exact_digits(*arrived);
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
-    if (reads_big && calc_detail::past_exact_digits(std::get<BigReal>(dispatch_args[0])))
+    if (past_line)
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     if (promote_complex(id, dispatch_args))
         dispatch_args = coerce(id, dispatch_args);
