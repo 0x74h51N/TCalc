@@ -286,14 +286,16 @@ template <class T> HalfTurns<T> from_quadrant(std::int64_t quadrant, const T &s,
 
 inline constexpr double kDegreesPerHalfTurn = 180.0;
 inline constexpr double kGradsPerHalfTurn = 200.0;
+inline constexpr double kDegreesPerFullTurn = 2.0 * kDegreesPerHalfTurn;
+inline constexpr double kGradsPerFullTurn = 2.0 * kGradsPerHalfTurn;
 
 /// A full turn in the argument's own unit, or 0 when the unit has no exact one.
 constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
     switch (unit) {
     case Calculator::AngleUnit::DEG:
-        return 2.0 * kDegreesPerHalfTurn;
+        return kDegreesPerFullTurn;
     case Calculator::AngleUnit::GRAD:
-        return 2.0 * kGradsPerHalfTurn;
+        return kGradsPerFullTurn;
     case Calculator::AngleUnit::RAD:
     default:
         return 0.0;
