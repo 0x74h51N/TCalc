@@ -503,13 +503,13 @@ const std::string *long_literal(std::span<const Token> row) {
     return &std::get<parser::NumberToken>(inner[0].data).value;
 }
 
-/// The integer of a lone literal BigReal holds whole (9e400), from the row's value, with its
-/// digits counted on the text, whose exponent is never parsed (#333).
-std::optional<BigInt> held_literal(std::span<const Token> row, const Value &value) {
+/// The integer of a lone literal BigReal holds whole (9e400), from its value and its text
+/// (long_literal's; none for a null one), whose digits are counted and exponent never parsed
+/// (#333).
+std::optional<BigInt> held_literal(const std::string *text, const Value &value) {
     // 1e1000000000 would build a billion-digit integer; gcd builds none past this either.
     static const BigReal kBuiltBelow =
-        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits));
-    const std::string *text = long_literal(row);
+        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits + 1));
     const auto *b = std::get_if<BigReal>(&value);
     if (text == nullptr || b == nullptr || !calc_detail::whole(*b) ||
         boost::multiprecision::abs(*b) >= kBuiltBelow ||
@@ -523,8 +523,8 @@ std::optional<BigInt> held_literal(std::span<const Token> row, const Value &valu
 /// a whole BigReal below 10^72 (3^{100}), or a literal BigReal holds whole (3e400), whose sign
 /// the remainder never reads.
 std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) {
-    if (const auto r = to_rational(d))
-        return CppRat(BigInt(r->numerator()), BigInt(r->denominator()));
+    if (auto r = const_coeff(d))
+        return r;
     if (const auto *x = std::get_if<double>(&d);
         x != nullptr && calc_detail::whole(*x) &&
         std::fabs(*x) < static_cast<double>(kExactIntLimit))
@@ -533,7 +533,7 @@ std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) 
     if (b == nullptr)
         return std::nullopt;
     if (calc_detail::past_exact_digits(*b))
-        return held_literal(row, d);
+        return held_literal(long_literal(row), d);
     const BigReal n = calc_detail::snap_integer(*b);
     if (!calc_detail::whole(n))
         return std::nullopt;
@@ -575,9 +575,9 @@ std::optional<Value> mod_rule(
     Arg dividend;
     if (const auto shape = int_row(top)) {
         dividend = read_int_row(*shape, c, unit);
-    } else if (long_literal(top) != nullptr) {
+    } else if (const std::string *text = long_literal(top)) {
         Value value = eval_element(top, c, unit);
-        const auto n = held_literal(top, value);
+        const auto n = held_literal(text, value);
         dividend = n ? Arg{*n} : Arg{std::move(value)};
     } else {
         return std::nullopt;
@@ -617,7 +617,8 @@ angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::A
     if (plain_operand(arg))
         return std::nullopt;
     const auto shape = int_row(arg);
-    if (!shape && long_literal(arg) == nullptr)
+    const std::string *text = shape ? nullptr : long_literal(arg);
+    if (!shape && text == nullptr)
         return std::nullopt;
     Value v = eval_element(arg, c, unit);
     if (const auto *b = std::get_if<BigReal>(&v);
@@ -626,7 +627,7 @@ angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::A
         Arg read = NotInteger{};
         if (shape)
             read = read_int_row(*shape, c, unit);
-        else if (const auto held = held_literal(arg, v))
+        else if (const auto held = held_literal(text, v))
             read = *held;
         const auto *n = std::get_if<BigInt>(&read);
         if (unit != Calculator::AngleUnit::RAD &&
