@@ -670,7 +670,7 @@ Value eval_elements(
     // One group, no comma: grouping, `(x)` is `x`, which is why mean([1,2,3]) reads like
     // mean[1,2,3]. A bracket wraps only a collection: `[5]` is 5, `[[1,2]]` is rejected.
     if (elements.size() == 1) {
-        Value v = eval_element(elements[0], c, unit);
+        Value v = eval_element(parser::element_tokens(elements[0]), c, unit);
         const auto *inner = std::get_if<Collection>(&v);
         if (inner == nullptr || kind != parser::ParenKind::Bracket)
             return v;
@@ -696,7 +696,7 @@ Value eval_elements(
     ItemClass expected = ItemClass::None;
 
     for (const auto &element : elements) {
-        const Value v = eval_element(element, c, unit);
+        const Value v = eval_element(parser::element_tokens(element), c, unit);
         const auto *coll = std::get_if<Collection>(&v);
         const ItemClass got = coll != nullptr ? ItemClass::Point : ItemClass::Scalar;
 
@@ -725,7 +725,7 @@ Value call_dataset(
     if (args.size() != 1)
         return eval_elements(args, parser::ParenKind::Bracket, c, unit);
 
-    Value v = eval_element(args[0], c, unit);
+    Value v = eval_element(parser::element_tokens(args[0]), c, unit);
     if (std::holds_alternative<Collection>(v))
         return v;
     return make_collection(CollectionKind::List, {collection_item(v)});
@@ -744,7 +744,7 @@ call_operands(const parser::CallToken &call, const Calculator &c, Calculator::An
     std::vector<Value> args;
     args.reserve(call.args.size());
     for (const auto &arg : call.args) {
-        Value v = eval_element(arg, c, unit);
+        Value v = eval_element(parser::element_tokens(arg), c, unit);
         if (std::holds_alternative<Collection>(v))
             throw_invalid(errmsg::not_for_list_or_point(spec.symbol));
         args.push_back(std::move(v));
@@ -981,15 +981,12 @@ Value iterate(
 /// One element of a paren group or one call argument: a single token stands on its own,
 /// a token run is a row.
 Value eval_element(
-    const parser::ParenElement &element, const Calculator &c, Calculator::AngleUnit unit) {
-    if (const auto *tok = std::get_if<Token>(&element))
-        return eval_rpn(
-            std::span<const Token>(tok, 1), c, unit); /// Element has one token, pass shunting_yard
-
-    const auto &row = std::get<std::vector<Token>>(element); /// Element has many tokens
-    if (row.empty())
+    std::span<const Token> element, const Calculator &c, Calculator::AngleUnit unit) {
+    if (element.size() == 1)
+        return eval_rpn(element, c, unit); /// Element has one token, pass shunting_yard
+    if (element.empty())
         throw_invalid(std::string(errmsg::kEmptyElement));
-    return eval_row(row, c, unit);
+    return eval_row(element, c, unit);
 }
 
 void set_closed_forms_enabled(bool on) {

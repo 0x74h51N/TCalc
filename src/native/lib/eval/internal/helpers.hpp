@@ -5,9 +5,12 @@
  */
 
 #pragma once
+#include <span>
 #include <utility>
 #include <vector>
 
+#include "calc/pub/calculator.hpp"
+#include "parser/pub/parser.hpp"
 #include "value.hpp"
 
 namespace tcalc::eval {
@@ -21,5 +24,10 @@ template <class... Vs> std::vector<Value> args_of(Vs &&...vs) {
     (out.push_back(std::forward<Vs>(vs)), ...);
     return out;
 }
+
+/// One element of a paren group or one call argument: a single token stands on its own,
+/// a token run is a row.
+Value eval_element(
+    std::span<const parser::Token> element, const Calculator &c, Calculator::AngleUnit unit);
 
 } // namespace tcalc::eval

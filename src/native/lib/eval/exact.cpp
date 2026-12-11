@@ -508,6 +508,13 @@ bool short_number(const Token &t) {
            text.find_first_of("eE") == std::string::npos;
 }
 
+/// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and
+/// no integer past 10^72, so it leaves before any reader runs (20 ns of mod(30,7), findings).
+bool plain_operand(std::span<const Token> row) {
+    return row.size() == 1 && row[0].kind != TokenKind::Latex && row[0].kind != TokenKind::Paren &&
+           (row[0].kind != TokenKind::Number || short_number(row[0]));
+}
+
 /// The text of a lone literal, its minus and parens aside, long enough to name an integer past
 /// 10^72; null for any other row.
 const std::string *long_literal(std::span<const Token> row) {
@@ -562,6 +569,13 @@ CppRat huge_mod(const HugePower &a, const BigInt &p, const BigInt &q) {
     return CppRat(a.negative ? BigInt(-rest) : rest, q);
 }
 
+/// A BigInt or a HugePower past 10^72 mod p/q, truncated toward zero and signed as it.
+CppRat exact_rest(const Arg &a, const BigInt &p, const BigInt &q) {
+    if (const auto *n = std::get_if<BigInt>(&a))
+        return CppRat(*n * q % p, q);
+    return huge_mod(std::get<HugePower>(a), p, q);
+}
+
 /// mod whose dividend its tokens name: past 10^72 the remainder is taken exactly, since it is
 /// made of the digits BigReal would lose (#291); below, the value takes master's path.
 std::optional<Value> mod_rule(
@@ -576,17 +590,14 @@ std::optional<Value> mod_rule(
     const auto bottom = parser::element_tokens(args[1]);
     if (top.empty() || bottom.empty())
         return std::nullopt;
-    // A lone short number, a letter or a constant is what most calls and a loop pass: it leaves
-    // before any reader runs (20 ns of mod(30,7) without this, findings).
-    if (top.size() == 1 && top[0].kind != TokenKind::Latex && top[0].kind != TokenKind::Paren &&
-        (top[0].kind != TokenKind::Number || short_number(top[0])))
+    if (plain_operand(top))
         return std::nullopt;
     // A literal is read once: held whole it is the integer, else its value takes master's path.
     Arg dividend;
     if (const auto shape = int_row(top)) {
         dividend = read_int_row(*shape, c, unit);
     } else if (long_literal(top) != nullptr) {
-        Value value = eval_element(args[0], c, unit);
+        Value value = eval_element(top, c, unit);
         const auto n = held_literal(top, value);
         dividend = n ? Arg{*n} : Arg{std::move(value)};
     } else {
@@ -595,7 +606,7 @@ std::optional<Value> mod_rule(
     // A power that is no integer (2.5^{3}) has no value here; the call takes it.
     if (std::holds_alternative<NotInteger>(dividend))
         return std::nullopt;
-    Value divisor = eval_element(args[1], c, unit);
+    Value divisor = eval_element(bottom, c, unit);
     // mod(2^{3},[1,2]) and mod(2^{300},i) are the call's own errors.
     if (!is_num_or_big(divisor))
         return std::nullopt;
@@ -611,8 +622,7 @@ std::optional<Value> mod_rule(
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     calc_detail::require(*y != 0);
     const auto [p, q] = calc_detail::rational_parts(*y);
-    const CppRat rest =
-        n != nullptr ? CppRat(*n * q % p, q) : huge_mod(std::get<HugePower>(dividend), p, q);
+    const CppRat rest = exact_rest(dividend, p, q);
     // As wide as a held divisor (mod(1e400,3e400)), the remainder is item_of's to round: BigReal
     // of a cpp_int puts noise in the guard digits.
     if (const BigInt &r = boost::multiprecision::numerator(rest); calc_detail::past_exact_digits(r))
