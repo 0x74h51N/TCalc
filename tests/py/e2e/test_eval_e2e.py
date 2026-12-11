@@ -339,6 +339,14 @@ def _eval(expr: str) -> object:
         param("mod(93e0,3)", "float", 0.0, id="mod-exact-division-stays-float"),
         param("mod(93e0,31)", "float", 0.0, id="mod-exact-division-large-divisor"),
         param("mod(92e0,3)", "float", 2.0, id="mod-remainder-stays-float"),
+        # A close paren typed before its open one is skipped: the infix trig reads only its operand.
+        param("sin 2 )", "float", 0.9092974268256817, id="infix-sin-before-stray-close-paren"),
+        param(
+            "∠ 2 )",
+            "complex",
+            (-0.4161468365471424, 0.9092974268256817),
+            id="infix-polar-before-stray-close-paren",
+        ),
         # fmod of two doubles is exact in the subnormal band too: a rerun would read other numbers.
         param("mod(1e0,1e-308)", "float", 3.198766609527795e-309, id="mod-subnormal-stays-float"),
         param(
@@ -2650,6 +2658,8 @@ class TestRational:
             param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{100}+1)", id="sin-sum-past-bigreal-digits"),
+            param("sin(1" + "0" * 84 + "1)", id="sin-literal-past-held-digits"),
+            param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
             param("∠(3*10^{80})", id="polar-product-past-bigreal-digits"),
         ],
     )
@@ -3072,6 +3082,92 @@ def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expect
     out = _eval_unit(expr, unit)
     assert isinstance(out, float)
     assert out == expected
+
+
+@dataclass(frozen=True)
+class TrigBigCase:
+    expr: str
+    unit: calc_native.AngleUnit
+    exact: str | None  # python-flint (scripts/probe ref); `re+imi` for ∠; None: nmm
+    id: str
+
+
+_RAD = calc_native.AngleUnit.RAD
+_DEG = calc_native.AngleUnit.DEG
+_GRAD = calc_native.AngleUnit.GRAD
+
+# An angle past Boost's line (1/eps) or BigReal's (10^72), within 1 ulp of its nearest double
+# (#260). Its own test: the golden table compares at pytest.approx and runs in RAD only.
+TRIG_BIG_CASES = [
+    TrigBigCase("sin(10^{48})", _RAD, "0.27023835482417744312", "sin-under-boost-line"),
+    TrigBigCase("sin(15*10^{48})", _RAD, "-0.82091767775907908168", "sin-just-under-boost-line"),
+    TrigBigCase("sin(16*10^{48})", _RAD, "0.944692846098718", "sin-just-past-boost-line"),
+    TrigBigCase("sin(10^{50})", _RAD, "-0.7896724934293101", "sin-power-past-boost-line"),
+    TrigBigCase("cos(10^{50})", _RAD, "-0.6135286082336635", "cos-power-past-boost-line"),
+    TrigBigCase("tan(10^{50})", _RAD, "1.2870997095029704", "tan-power-past-boost-line"),
+    TrigBigCase("sin(10^{50}+1)", _RAD, "-0.9429283912586987", "sin-sum-past-boost-line"),
+    TrigBigCase("sin(2^{170})", _RAD, "0.996177670040572", "sin-power-of-two-past-boost-line"),
+    TrigBigCase("sin(10^{60})", _RAD, "0.8303897652193427", "sin-power-under-the-line"),
+    TrigBigCase("cos(10^{60})", _RAD, "-0.5571829482485667", "cos-power-under-the-line"),
+    TrigBigCase("tan(10^{60})", _RAD, "-1.4903359261613562", "tan-power-under-the-line"),
+    TrigBigCase("sin(-10^{60})", _RAD, "-0.8303897652193427", "sin-negative-under-the-line"),
+    TrigBigCase("sin(10^{60}/7)", _RAD, "0.9343477830937441", "sin-fraction-under-the-line"),
+    TrigBigCase("sin(3^{40})", _RAD, "-0.60798103853538672651", "sin-past-int64"),
+    TrigBigCase("sin(10^{75})", _RAD, "0.989151225168429", "sin-power-past-the-line"),
+    TrigBigCase("sin 10^{75}", _RAD, "0.989151225168429", "sin-infix-power-past-the-line"),
+    TrigBigCase("tan(10^{75})", _RAD, "6.733462483624116", "tan-power-past-the-line"),
+    TrigBigCase("cos(2^{300})", _RAD, "0.21203293355789096", "cos-power-of-two-past-the-line"),
+    TrigBigCase("sin(100!)", _RAD, "-0.17160643349242555", "sin-factorial-past-the-line"),
+    TrigBigCase("sin(10^{400})", _RAD, "-0.9985382319830978", "sin-power-past-double-range"),
+    TrigBigCase("sin(-(10^{400}))", _RAD, "0.9985382319830978", "sin-negated-power"),
+    TrigBigCase("cos(10^{400})", _RAD, "-0.054049970102390585", "cos-power-past-double-range"),
+    TrigBigCase("sin((-10)^{401})", _RAD, "-0.5147904595528803", "sin-negative-base-odd-power"),
+    TrigBigCase("sin(1e400)", _RAD, "-0.9985382319830978", "sin-literal-held-whole"),
+    TrigBigCase("sin(10^{50})", _DEG, "-0.98480775301220805937", "sin-deg-under-the-line"),
+    TrigBigCase("sin(10^{60})", _DEG, "-0.984807753012208", "sin-deg-power"),
+    TrigBigCase("sin(10^{60}+90)", _DEG, "0.17364817766693036", "sin-deg-sum"),
+    TrigBigCase("sin(10^{400})", _DEG, "-0.984807753012208", "sin-deg-power-past-the-line"),
+    TrigBigCase("cos(10^{400})", _DEG, "0.17364817766693036", "cos-deg-power-past-the-line"),
+    TrigBigCase("sin(10^{10^{7}})", _DEG, "-0.984807753012208", "sin-deg-power-past-bit-bound"),
+    TrigBigCase("sin(10^{100}+1)", _DEG, None, "sin-deg-sum-past-the-line"),
+    TrigBigCase("sin(10^{60}+100)", _GRAD, "1", "sin-grad-sum"),
+    TrigBigCase("∠(10^{60})", _RAD, "-0.5571829482485667+0.8303897652193427i", "polar-power"),
+    TrigBigCase(
+        "∠(10^{400})",
+        _RAD,
+        "-0.054049970102390581728-0.99853823198309772292i",
+        "polar-power-past-the-line",
+    ),
+    TrigBigCase("∠(10^{60})", _DEG, "0.17364817766693036-0.984807753012208i", "polar-deg-power"),
+    TrigBigCase(
+        "∠(10^{400})", _DEG, "0.17364817766693036-0.984807753012208i", "polar-deg-past-the-line"
+    ),
+]
+
+
+def _trig_parts(out: object) -> list[Decimal]:
+    if isinstance(out, calc_native.BigComplex):
+        return list(_split_bigcomplex_text(calc_native.decimal_text(out, 100)))
+    assert isinstance(out, calc_native.BigReal), type(out).__name__
+    return [Decimal(calc_native.decimal_text(out, 100))]
+
+
+@pytest.mark.parametrize("case", [param(c, id=c.id) for c in TRIG_BIG_CASES])
+def test_trig_big_argument(case: TrigBigCase) -> None:
+    from tcalc.errors import Error
+
+    if case.exact is None:
+        with pytest.raises(Error, match="needs multiprecision mode"):
+            _eval_unit(case.expr, case.unit)
+        return
+    out = _eval_unit(case.expr, case.unit)
+    wants = (
+        list(_split_bigcomplex_text(case.exact))
+        if case.exact.endswith("i")
+        else [Decimal(case.exact)]
+    )
+    for got, want in zip(_trig_parts(out), wants, strict=True):
+        assert abs(got - want) <= Decimal(math.ulp(float(want))), (got, want)
 
 
 @pytest.mark.parametrize(
