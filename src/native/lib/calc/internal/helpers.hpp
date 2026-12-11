@@ -284,6 +284,41 @@ template <class T> HalfTurns<T> from_quadrant(std::int64_t quadrant, const T &s,
                                : s};
 }
 
+inline constexpr double kDegreesPerHalfTurn = 180.0;
+inline constexpr double kGradsPerHalfTurn = 200.0;
+
+/// A full turn in the argument's own unit, or 0 when the unit has no exact one.
+constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
+    switch (unit) {
+    case Calculator::AngleUnit::DEG:
+        return 2.0 * kDegreesPerHalfTurn;
+    case Calculator::AngleUnit::GRAD:
+        return 2.0 * kGradsPerHalfTurn;
+    case Calculator::AngleUnit::RAD:
+    default:
+        return 0.0;
+    }
+}
+
+/// One trig function of a sine and cosine pair; tan at a zero cosine is a pole.
+template <class T> T trig_of(Calculator::TrigFn fn, const HalfTurns<T> &h) {
+    switch (fn) {
+    case Calculator::TrigFn::Sin:
+        return h.sin;
+    case Calculator::TrigFn::Cos:
+        return h.cos;
+    case Calculator::TrigFn::Tan:
+        break;
+    }
+    require(h.cos != 0);
+    return T(h.sin / h.cos);
+}
+
+inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
+    return BigComplex(
+        tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
+}
+
 /// sin and cos of pi*t from its quarter-turn fold. int64 is the path taken and int256_t the
 /// fallback where the fold would overflow int64, because a wide-rational route measured 3.3x
 /// an int64 one.

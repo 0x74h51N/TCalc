@@ -23,10 +23,9 @@
 
 namespace {
 
-constexpr double kDegreesPerHalfTurn = 180.0;
-constexpr double kGradsPerHalfTurn = 200.0;
-constexpr double kDegreesPerFullTurn = 2.0 * kDegreesPerHalfTurn;
-constexpr double kGradsPerFullTurn = 2.0 * kGradsPerHalfTurn;
+using calc_detail::kDegreesPerHalfTurn;
+using calc_detail::kGradsPerHalfTurn;
+using calc_detail::turn_of;
 
 constexpr double radians_factor(Calculator::AngleUnit unit) noexcept {
     constexpr double pi = boost::math::constants::pi<double>();
@@ -51,19 +50,6 @@ constexpr double from_radians_factor(Calculator::AngleUnit unit) noexcept {
     case Calculator::AngleUnit::RAD:
     default:
         return 1.0;
-    }
-}
-
-// A full turn in the argument's own unit, or 0 when the unit has no exact one.
-constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
-    switch (unit) {
-    case Calculator::AngleUnit::DEG:
-        return kDegreesPerFullTurn;
-    case Calculator::AngleUnit::GRAD:
-        return kGradsPerFullTurn;
-    case Calculator::AngleUnit::RAD:
-    default:
-        return 0.0;
     }
 }
 
@@ -163,10 +149,7 @@ inline BigComplex from_radians(const BigComplex &x, Calculator::AngleUnit unit) 
     return scale_parts(x, big_from_radians_factor<Part>(unit));
 }
 
-inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
-    return BigComplex(
-        tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
-}
+using calc_detail::big_complex;
 
 // Inf and nan stay values, as in Boost.Multiprecision (findings/bigreal-domain.md).
 using BigMathAsValues = boost::math::policies::policy<
@@ -263,18 +246,7 @@ std::optional<Rational> Calculator::exact_half_turns(TrigFn fn, const Rational &
 }
 
 double Calculator::real_half_turns(TrigFn fn, const Rational &t) const {
-    const auto [sin_v, cos_v] = calc_detail::fold_half_turns<double>(t);
-    switch (fn) {
-    case TrigFn::Sin:
-        return sin_v;
-    case TrigFn::Cos:
-        return cos_v;
-    case TrigFn::Tan:
-        break;
-    }
-    if (cos_v == 0.0)
-        calc_detail::math_error();
-    return sin_v / cos_v;
+    return calc_detail::trig_of(fn, calc_detail::fold_half_turns<double>(t));
 }
 
 double Calculator::angle_to_radians(double a, AngleUnit unit) const {
