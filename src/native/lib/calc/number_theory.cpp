@@ -109,7 +109,11 @@ fold_integers(const Collection &a, const char *name, SmallStep small, calc_detai
 namespace calc_detail {
 
 namespace {
-const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
+/// Built on first use, so a throw reaches the caller, not the static initialization.
+const BigInt &int_limit() {
+    static const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
+    return kIntLimit;
+}
 } // namespace
 
 /// The digits come from the text: BigReal arithmetic scaling by 10^k rounds, the text does not.
@@ -167,7 +171,7 @@ BigInt lcm_of(const BigInt &a, const BigInt &b) {
     // A fold past the bound grows no further: item_of refuses it, unless a 0 comes later.
     if (b == 0)
         return 0;
-    if (a >= kIntLimit)
+    if (a >= int_limit())
         return a;
     return mp::lcm(a, b);
 }
@@ -189,7 +193,7 @@ CollectionItem item_of(const BigInt &n) {
         n <= std::numeric_limits<std::int64_t>::max())
         return CollectionItem{static_cast<std::int64_t>(n)};
     const BigInt magnitude = mp::abs(n);
-    if (magnitude >= kIntLimit)
+    if (magnitude >= int_limit())
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
     const BigReal big = rounded_big(magnitude);
     return CollectionItem{n < 0 ? BigReal(-big) : big};

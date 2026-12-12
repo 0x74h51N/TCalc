@@ -203,7 +203,7 @@ Value widen_escaped(
     // An op reading the low digits of a double of at least 1 has read them all: a zero sine is a
     // whole number of turns, fmod is exact below DBL_MIN too, and a rerun from the shortest text
     // would read another number (mod(1e100,3e-308)).
-    if (const auto *d = std::get_if<double>(&args[0]);
+    if (const auto *d = std::get_if<double>(&args.front());
         d != nullptr && std::fabs(*d) >= 1.0 && ops::has_trait(id, ops::Trait::ReadsLowDigits))
         return result;
     if (!escaped_double_range(narrow, args, ops::has_trait(id, ops::Trait::ExactZero)))
@@ -498,7 +498,7 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
     // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
     // #260).
-    const auto *arrived = std::get_if<BigReal>(&args[0]);
+    const auto *arrived = std::get_if<BigReal>(&args.front());
     const bool past_line = ops::has_trait(id, ops::Trait::ReadsLowDigits) && arrived != nullptr &&
                            calc_detail::past_exact_digits(*arrived);
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
@@ -671,7 +671,7 @@ Value eval_elements(
     // One group, no comma: grouping, `(x)` is `x`, which is why mean([1,2,3]) reads like
     // mean[1,2,3]. A bracket wraps only a collection: `[5]` is 5, `[[1,2]]` is rejected.
     if (elements.size() == 1) {
-        Value v = eval_element(parser::element_tokens(elements[0]), c, unit);
+        Value v = eval_element(parser::element_tokens(elements.front()), c, unit);
         const auto *inner = std::get_if<Collection>(&v);
         if (inner == nullptr || kind != parser::ParenKind::Bracket)
             return v;
@@ -726,7 +726,7 @@ Value call_dataset(
     if (args.size() != 1)
         return eval_elements(args, parser::ParenKind::Bracket, c, unit);
 
-    Value v = eval_element(parser::element_tokens(args[0]), c, unit);
+    Value v = eval_element(parser::element_tokens(args.front()), c, unit);
     if (std::holds_alternative<Collection>(v))
         return v;
     return make_collection(CollectionKind::List, {collection_item(v)});

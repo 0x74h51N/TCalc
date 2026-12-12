@@ -35,38 +35,51 @@ using parser::TokenKind;
 
 namespace {
 
-const Scalar kScalarZero = scalar_rational(CppRat(0));
-const Scalar kScalarOne = scalar_rational(CppRat(1));
+// Built on first use, so a throw reaches the caller, not the static initialization.
+const Scalar &scalar_zero() {
+    static const Scalar kScalarZero = scalar_rational(CppRat(0));
+    return kScalarZero;
+}
+const Scalar &scalar_one() {
+    static const Scalar kScalarOne = scalar_rational(CppRat(1));
+    return kScalarOne;
+}
 
 // Bernoulli numbers B_0..B_24, B_1 = +1/2 convention. Odd B_(>=3) are zero.
 // See: https://en.wikipedia.org/wiki/Bernoulli_number
 //      https://www.bernoulli.org/
-const std::array<CppRat, 25> kBernoulli = {
-    CppRat(1),
-    CppRat(1, 2),
-    CppRat(1, 6),
-    CppRat(0),
-    CppRat(-1, 30),
-    CppRat(0),
-    CppRat(1, 42),
-    CppRat(0),
-    CppRat(-1, 30),
-    CppRat(0),
-    CppRat(5, 66),
-    CppRat(0),
-    CppRat(-691, 2730),
-    CppRat(0),
-    CppRat(7, 6),
-    CppRat(0),
-    CppRat(-3617, 510),
-    CppRat(0),
-    CppRat(43867, 798),
-    CppRat(0),
-    CppRat(-174611, 330),
-    CppRat(0),
-    CppRat(854513, 138),
-    CppRat(0),
-    CppRat(-236364091, 2730)};
+// B_0..B_24: Faulhaber's sums need no higher degree.
+constexpr std::size_t kBernoulliCount = 25;
+
+const std::array<CppRat, kBernoulliCount> &bernoulli_numbers() {
+    static const std::array<CppRat, kBernoulliCount> kBernoulli = {
+        CppRat(1),
+        CppRat(1, 2),
+        CppRat(1, 6),
+        CppRat(0),
+        CppRat(-1, 30),
+        CppRat(0),
+        CppRat(1, 42),
+        CppRat(0),
+        CppRat(-1, 30),
+        CppRat(0),
+        CppRat(5, 66),
+        CppRat(0),
+        CppRat(-691, 2730),
+        CppRat(0),
+        CppRat(7, 6),
+        CppRat(0),
+        CppRat(-3617, 510),
+        CppRat(0),
+        CppRat(43867, 798),
+        CppRat(0),
+        CppRat(-174611, 330),
+        CppRat(0),
+        CppRat(854513, 138),
+        CppRat(0),
+        CppRat(-236364091, 2730)};
+    return kBernoulli;
+}
 
 // C(n, j), built incrementally in exact BigInt: C(n,i+1) = C(n,i) * (n-i)/(i+1).
 // See: https://en.wikipedia.org/wiki/Binomial_coefficient
@@ -90,7 +103,7 @@ BigInt binom(int n, int j) {
 CppRat S_k(int k, const BigInt &m) {
     CppRat total = 0;
     for (int j = 0; j <= k; ++j) { // one binomial-expansion term per j
-        const CppRat &bernoulli = kBernoulli[static_cast<std::size_t>(j)];
+        const CppRat &bernoulli = bernoulli_numbers().at(static_cast<std::size_t>(j));
         if (bernoulli == 0)
             continue; // odd B_(>=3) are zero, skip
         BigInt mpow = 1;
@@ -108,7 +121,7 @@ faulhaber_sum(const std::vector<Scalar> &coeffs, std::int64_t a, std::int64_t b)
     // Sum_{n=a}^{b} sum_k c_k n^k = sum_k c_k (S_k(b) - S_k(a-1)).
     const BigInt bb = b;
     const BigInt aa = BigInt(a) - 1;
-    Scalar total = kScalarZero;
+    Scalar total = scalar_zero();
     for (std::size_t k = 0; k < coeffs.size(); ++k) {
         if (scalar_is_zero(coeffs[k]))
             continue;
@@ -197,8 +210,8 @@ void trim(Poly &p) {
 }
 // r = a + sign*b, coefficient by coefficient (same index = same degree).
 std::optional<Poly> poly_add(const Poly &a, const Poly &b, int sign) {
-    Poly r(std::max(a.size(), b.size()), kScalarZero); // room for the higher degree
-    for (std::size_t idx = 0; idx < a.size(); ++idx)   // copy a in
+    Poly r(std::max(a.size(), b.size()), scalar_zero()); // room for the higher degree
+    for (std::size_t idx = 0; idx < a.size(); ++idx)     // copy a in
         r[idx] = a[idx];
     for (std::size_t idx = 0; idx < b.size(); ++idx) { // add (sign +1) or subtract (sign -1) b
         const auto s = scalar_add(r[idx], b[idx], sign);
@@ -215,7 +228,7 @@ std::optional<Poly> poly_add(const Poly &a, const Poly &b, int sign) {
 //
 // See: https://en.wikipedia.org/wiki/Cauchy_product
 std::optional<Poly> poly_mul(const Poly &a, const Poly &b) {
-    Poly r(a.size() + b.size() - 1, kScalarZero);       // degree(a*b) = degree a + degree b
+    Poly r(a.size() + b.size() - 1, scalar_zero());     // degree(a*b) = degree a + degree b
     for (std::size_t ia = 0; ia < a.size(); ++ia)       // every term of a
         for (std::size_t ib = 0; ib < b.size(); ++ib) { // times every term of b
             const auto m = scalar_mul(a[ia], b[ib]);
@@ -238,9 +251,10 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
     trim(a);
     const std::size_t db = b.size() - 1; // divisor degree
     if (a.size() <= db)                  // deg(a) < deg(b): exact only if a is the zero polynomial
-        return (a.size() == 1 && scalar_is_zero(a[0])) ? std::optional<Poly>(Poly{kScalarZero})
-                                                       : std::nullopt;
-    Poly q(a.size() - db, kScalarZero);
+        return (a.size() == 1 && scalar_is_zero(a.front()))
+                   ? std::optional<Poly>(Poly{scalar_zero()})
+                   : std::nullopt;
+    Poly q(a.size() - db, scalar_zero());
     for (std::size_t k = q.size(); k-- > 0;) {
         const auto coeff = scalar_div(a[k + db], b[db]); // cancel the current leading term of a
         if (!coeff)
@@ -366,7 +380,7 @@ struct ClosedTerm {
 };
 
 ClosedTerm ct_const(const Scalar &c) {
-    return {ClosedTerm::Kind::Const, {}, c, kScalarZero};
+    return {ClosedTerm::Kind::Const, {}, c, scalar_zero()};
 }
 
 // A Number, named constant, or non-loop Char as a var-free Const term: exactly rational when it
@@ -401,7 +415,7 @@ ClosedTerm ct_from_poly(Poly p) {
     trim(p);
     if (p.size() == 1)
         return ct_const(p[0]);
-    return {ClosedTerm::Kind::Poly, std::move(p), kScalarZero, kScalarZero};
+    return {ClosedTerm::Kind::Poly, std::move(p), scalar_zero(), scalar_zero()};
 }
 
 // c*r^n, normalized: r == 1 is the constant c, r == 0 is degenerate, c == 0 is identically 0.
@@ -415,7 +429,7 @@ std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
     if (scalar_is_zero(r))
         return std::nullopt;
     if (scalar_is_zero(c))
-        return ct_const(kScalarZero);
+        return ct_const(scalar_zero());
     if (scalar_is_rational(r) && r.coeff == 1)
         return ct_const(c);
     return ClosedTerm{ClosedTerm::Kind::Geo, {}, c, r};
@@ -426,8 +440,8 @@ ClosedTerm ct_trig(bool is_sin, std::span<const Token> arg) {
     return {
         ClosedTerm::Kind::Trig,
         {},
-        kScalarOne,
-        kScalarZero,
+        scalar_one(),
+        scalar_zero(),
         is_sin,
         std::vector<Token>(arg.begin(), arg.end())};
 }
@@ -452,7 +466,7 @@ ClosedTerm ct_negate(ClosedTerm t) {
 
 // A term's geometric base; a constant's implicit base is 1. So * and / combine bases uniformly.
 Scalar ct_base(const ClosedTerm &t) {
-    return t.kind == ClosedTerm::Kind::Geo ? t.r : kScalarOne;
+    return t.kind == ClosedTerm::Kind::Geo ? t.r : scalar_one();
 }
 
 // a + sign*b. A geometric term plus anything is not a single closed term, except a like term:
@@ -627,7 +641,7 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
         case TokenKind::Char: {
             const char ch = std::get<parser::CharToken>(tok.data).value;
             if (std::string_view(&ch, 1) == var) {
-                stack.push_back(ct_from_poly({kScalarZero, kScalarOne}));
+                stack.push_back(ct_from_poly({scalar_zero(), scalar_one()}));
                 break;
             }
             auto t = token_term(tok, var);
@@ -682,7 +696,7 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
                     if (mag > static_cast<std::int64_t>(kMaxDegree))
                         return std::nullopt;
                     const auto ex = static_cast<std::int64_t>(mag);
-                    ClosedTerm acc = ct_const(kScalarOne);
+                    ClosedTerm acc = ct_const(scalar_one());
                     for (std::int64_t p = 0; p < ex; ++p) {
                         auto m = ct_mul(acc, base);
                         if (!m)
@@ -690,7 +704,7 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
                         acc = std::move(*m);
                     }
                     if (neg) {
-                        auto inv = ct_div(ct_const(kScalarOne), acc);
+                        auto inv = ct_div(ct_const(scalar_one()), acc);
                         if (!inv)
                             return std::nullopt;
                         acc = std::move(*inv);

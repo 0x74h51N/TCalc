@@ -282,7 +282,7 @@ bool is_op(const Token &t, OpId id) {
 /// The row without its parens and a leading minus, and whether it had the minus.
 std::pair<std::span<const Token>, bool> unsigned_row(std::span<const Token> row) {
     row = unwrap_paren(row);
-    if (row.empty() || !is_op(row[0], OpId::Negate))
+    if (row.empty() || !is_op(row.front(), OpId::Negate))
         return {row, false};
     return {unwrap_paren(row.subspan(1)), true};
 }
@@ -290,12 +290,12 @@ std::pair<std::span<const Token>, bool> unsigned_row(std::span<const Token> row)
 /// A power with an empty side is not one: its side defaults to 0 (2^{} is 1).
 std::optional<IntRow> int_row(std::span<const Token> row) {
     const auto [inner, negative] = unsigned_row(row);
-    if (inner.size() == 1 && inner[0].kind == TokenKind::Latex) {
-        const auto &lx = std::get<parser::LatexToken>(inner[0].data);
+    if (inner.size() == 1 && inner.front().kind == TokenKind::Latex) {
+        const auto &lx = std::get<parser::LatexToken>(inner.front().data);
         if (lx.kind == LatexKind::Pow && !lx.left.empty() && !lx.right.empty())
             return IntRow{IntForm::Power, inner, negative};
     }
-    if (inner.size() == 2 && is_op(inner[1], OpId::Fact))
+    if (inner.size() == 2 && is_op(inner.back(), OpId::Fact))
         return IntRow{IntForm::Factorial, inner, negative};
     return std::nullopt;
 }
@@ -490,17 +490,18 @@ bool short_number(const Token &t) {
 /// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and
 /// no integer past 10^72, so it leaves before any reader runs (20 ns of mod(30,7), findings).
 bool plain_operand(std::span<const Token> row) {
-    return row.size() == 1 && row[0].kind != TokenKind::Latex && row[0].kind != TokenKind::Paren &&
-           (row[0].kind != TokenKind::Number || short_number(row[0]));
+    return row.size() == 1 && row.front().kind != TokenKind::Latex &&
+           row.front().kind != TokenKind::Paren &&
+           (row.front().kind != TokenKind::Number || short_number(row.front()));
 }
 
 /// The text of a lone literal, its minus and parens aside, long enough to name an integer past
 /// 10^72; null for any other row.
 const std::string *long_literal(std::span<const Token> row) {
     const auto inner = unsigned_row(row).first;
-    if (inner.size() != 1 || inner[0].kind != TokenKind::Number || short_number(inner[0]))
+    if (inner.size() != 1 || inner.front().kind != TokenKind::Number || short_number(inner.front()))
         return nullptr;
-    return &std::get<parser::NumberToken>(inner[0].data).value;
+    return &std::get<parser::NumberToken>(inner.front().data).value;
 }
 
 /// The integer of a lone literal BigReal holds whole (9e400), from its value and its text
@@ -565,8 +566,8 @@ std::optional<Value> mod_rule(
     // mod(2^{3}) is the call's arity error, mod(2^{3},) its empty element.
     if (args.size() != ops::kBinaryOperands)
         return std::nullopt;
-    const auto top = parser::element_tokens(args[0]);
-    const auto bottom = parser::element_tokens(args[1]);
+    const auto top = parser::element_tokens(args.front());
+    const auto bottom = parser::element_tokens(args.back());
     if (top.empty() || bottom.empty())
         return std::nullopt;
     if (plain_operand(top))
@@ -659,8 +660,8 @@ std::optional<Value> trig_from_tokens(
     // A lone Number or Char holds no constant, and that is what an iterated loop passes a
     // million times, so it must not reach the allocating walk.
     if (unit == Calculator::AngleUnit::RAD &&
-        (arg.size() != 1 || arg[0].kind == TokenKind::Const || arg[0].kind == TokenKind::Paren ||
-         arg[0].kind == TokenKind::Latex))
+        (arg.size() != 1 || arg.front().kind == TokenKind::Const ||
+         arg.front().kind == TokenKind::Paren || arg.front().kind == TokenKind::Latex))
         if (const auto s = scalar_of_tokens(shunting_yard(arg)))
             if (const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD))
                 return at_half_turns(c, *fn, *t);

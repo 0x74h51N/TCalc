@@ -127,11 +127,11 @@ template <typename R> R big_from_radians_factor(Calculator::AngleUnit unit) {
     }
 }
 
-inline BigReal to_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
+inline BigReal to_radians(const BigReal &x, Calculator::AngleUnit unit) {
     return x * big_radians_factor<BigReal>(unit);
 }
 
-inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
+inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) {
     return x * big_from_radians_factor<BigReal>(unit);
 }
 
@@ -516,7 +516,7 @@ template <unsigned Bits> using Wide = mp::number<mp::cpp_bin_float<Bits, mp::dig
 
 /// sin and cos of x >= 0: its quarter turns counted in its own width, the rest in BigReal.
 template <class W> HalfTurns<BigReal> reduced_sin_cos(const W &x) {
-    const W half = boost::math::constants::half_pi<W>();
+    const W &half = boost::math::constants::half_pi<W>();
     const W turns = mp::trunc(x / half);
     const BigReal rest(W(x - turns * half));
     const auto quadrant = static_cast<std::int64_t>(mp::fmod(turns, W(kQuadrants)));
