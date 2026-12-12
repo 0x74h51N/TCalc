@@ -19,11 +19,7 @@
 
 Liny & Formatter:
 
-- `clang-format` and `clang-tidy` come pinned in the venv (pyproject's dev extra), the same versions CI uses
-- `run-clang-tidy`, the driver script, comes from the system:
-  - Debian/Ubuntu: `sudo apt-get install clang-tidy`
-  - Fedora: `sudo dnf install clang-tools-extra`
-  - macOS (Homebrew): `brew install llvm`
+- `clang-format` and `clang-tidy` come pinned in the venv (pyproject's dev extra), the same versions CI uses, with their drivers `run-clang-tidy.py` (`make cpp-tidy`) and `clang-tidy-diff.py` (`make cpp-tidy-diff`, only the lines the branch changed)
 
 ## Build
 
