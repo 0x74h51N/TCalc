@@ -12,6 +12,10 @@ Checks: >
 
 HeaderFilterRegex: "src/native/(lib|python)/.*"
 
+# The analyzer does not step into templates: every Boost.Multiprecision call is one, and walking
+# them took trig.cpp past 4 hours in CI. Our own functions keep their analysis.
+ExtraArgs: ["-Xclang", "-analyzer-config", "-Xclang", "c++-template-inlining=false"]
+
 CheckOptions:
   # An overload set is not a value, so the kernel table's rows cannot be templates.
   - key: cppcoreguidelines-macro-usage.AllowedRegexp
