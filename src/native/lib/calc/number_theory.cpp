@@ -27,24 +27,6 @@ namespace {
 namespace mp = boost::multiprecision;
 using BigInt = mp::cpp_int;
 
-/// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and gcd of a
-/// rounded integer is a wrong number, not a rounded one (2^{265} loses its last 7 digits).
-constexpr int kExactBigDigits = 72;
-
-/// x finite and whole. The digits come from the text: BigReal arithmetic scaling by 10^k
-/// rounds, the text does not.
-BigInt whole_of(const BigReal &x) {
-    std::string text = BigReal(abs(x)).str(0, std::ios_base::scientific);
-    const auto e = text.find('e');
-    const auto exponent = std::stoll(text.substr(e + 1));
-    text.erase(e);
-    std::erase(text, '.');
-    while (text.size() > 1 && text.back() == '0')
-        text.pop_back();
-    const auto ten = exponent - (static_cast<std::int64_t>(text.size()) - 1);
-    return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
-}
-
 /// The magnitude arm 1 folds of a double: a near-integer below 2^53 rounded, as int_like takes
 /// it (denorm_min is 0).
 std::optional<std::uint64_t> small_magnitude(double d) {
@@ -127,8 +109,25 @@ fold_integers(const Collection &a, const char *name, SmallStep small, calc_detai
 namespace calc_detail {
 
 namespace {
-const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
+/// Built on first use, so a throw reaches the caller, not the static initialization.
+const BigInt &int_limit() {
+    static const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
+    return kIntLimit;
+}
 } // namespace
+
+/// The digits come from the text: BigReal arithmetic scaling by 10^k rounds, the text does not.
+BigInt whole_of(const BigReal &x) {
+    std::string text = BigReal(abs(x)).str(0, std::ios_base::scientific);
+    const auto e = text.find('e');
+    const auto exponent = std::stoll(text.substr(e + 1));
+    text.erase(e);
+    std::erase(text, '.');
+    while (text.size() > 1 && text.back() == '0')
+        text.pop_back();
+    const auto ten = exponent - (static_cast<std::int64_t>(text.size()) - 1);
+    return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
+}
 
 std::uint64_t magnitude(std::int64_t v) {
     return v < 0 ? 0 - static_cast<std::uint64_t>(v) : static_cast<std::uint64_t>(v);
@@ -150,8 +149,7 @@ BigInt whole_operand(double d, const char *name) {
 /// Past 10^72 (an infinity too) the integer may be a rounded one: its gcd is the multiprecision
 /// mode's (#275).
 BigInt whole_operand(const BigReal &b, const char *name) {
-    static const BigReal kRoundedFrom = mp::pow(BigReal(kDecimalBase), kExactBigDigits);
-    if (BigReal(abs(b)) >= kRoundedFrom)
+    if (past_exact_digits(b))
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
     const BigReal n = snap_integer(b);
     if (!whole(n))
@@ -173,7 +171,7 @@ BigInt lcm_of(const BigInt &a, const BigInt &b) {
     // A fold past the bound grows no further: item_of refuses it, unless a 0 comes later.
     if (b == 0)
         return 0;
-    if (a >= kIntLimit)
+    if (a >= int_limit())
         return a;
     return mp::lcm(a, b);
 }
@@ -191,11 +189,14 @@ BigInt lcm_power(const BigInt &acc, std::uint64_t, std::uint64_t) {
 }
 
 CollectionItem item_of(const BigInt &n) {
-    if (n >= kIntLimit)
-        throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
-    if (n <= std::numeric_limits<std::int64_t>::max())
+    if (n >= std::numeric_limits<std::int64_t>::min() &&
+        n <= std::numeric_limits<std::int64_t>::max())
         return CollectionItem{static_cast<std::int64_t>(n)};
-    return CollectionItem{rounded_big(n)};
+    const BigInt magnitude = mp::abs(n);
+    if (magnitude >= int_limit())
+        throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
+    const BigReal big = rounded_big(magnitude);
+    return CollectionItem{n < 0 ? BigReal(-big) : big};
 }
 
 } // namespace calc_detail

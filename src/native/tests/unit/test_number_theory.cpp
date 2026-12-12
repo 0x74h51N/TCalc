@@ -321,4 +321,17 @@ void unit_number_theory(TestContext &ctx) {
                 ctx, calc_detail::exact_rational_log(tc.input.value, tc.input.base), tc.expected);
         });
     }
+
+    // calc_detail::item_of: an integer as an item. gcd hands it a magnitude, mod a remainder that
+    // may be negative.
+    using BigInt = boost::multiprecision::cpp_int;
+    const char *const negative_wide = "-246601654656616169594743387163586554207851467166";
+    test_detail::with_case(ctx, "item_of :: negative past int64", [&] {
+        const CollectionItem item = calc_detail::item_of(BigInt(negative_wide));
+        const auto *big = std::get_if<BigReal>(&item);
+        EXPECT_TRUE(ctx, big != nullptr && *big == BigReal(negative_wide));
+    });
+    test_detail::with_case(ctx, "item_of :: negative in int64", [&] {
+        EXPECT_EQ(ctx, std::get<std::int64_t>(calc_detail::item_of(BigInt(-5))), -5LL);
+    });
 }

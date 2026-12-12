@@ -23,10 +23,9 @@
 
 namespace {
 
-constexpr double kDegreesPerHalfTurn = 180.0;
-constexpr double kGradsPerHalfTurn = 200.0;
-constexpr double kDegreesPerFullTurn = 2.0 * kDegreesPerHalfTurn;
-constexpr double kGradsPerFullTurn = 2.0 * kGradsPerHalfTurn;
+using calc_detail::kDegreesPerHalfTurn;
+using calc_detail::kGradsPerHalfTurn;
+using calc_detail::turn_of;
 
 constexpr double radians_factor(Calculator::AngleUnit unit) noexcept {
     constexpr double pi = boost::math::constants::pi<double>();
@@ -54,19 +53,6 @@ constexpr double from_radians_factor(Calculator::AngleUnit unit) noexcept {
     }
 }
 
-// A full turn in the argument's own unit, or 0 when the unit has no exact one.
-constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
-    switch (unit) {
-    case Calculator::AngleUnit::DEG:
-        return kDegreesPerFullTurn;
-    case Calculator::AngleUnit::GRAD:
-        return kGradsPerFullTurn;
-    case Calculator::AngleUnit::RAD:
-    default:
-        return 0.0;
-    }
-}
-
 // Reduce modulo a full turn before to_radians scales by an inexact factor. Exact in degrees and
 // grads (360 and 400 are exact doubles, fmod is exact for finite operands), so nothing is lost.
 // Radians have no exact turn to reduce against, and their conversion factor is 1, so no product
@@ -74,6 +60,36 @@ constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
 inline double reduce_turn(double x, Calculator::AngleUnit unit) noexcept {
     const double turn = turn_of(unit);
     return turn == 0.0 ? x : std::fmod(x, turn);
+}
+
+// The same for a BigReal: Boost's fmod rounds the quotient of 10^60 by 360, mod's exact
+// remainder does not. Below a turn there is nothing to reduce.
+inline BigReal reduce_turn(const BigReal &x, Calculator::AngleUnit unit) {
+    const double turn = turn_of(unit);
+    if (turn == 0.0 || boost::multiprecision::abs(x) < turn)
+        return x;
+    return calc_detail::trunc_div(x, BigReal(turn)).rem;
+}
+
+// An odd quarter turn in degrees or grads, where tan has a pole. Comparing exactly is sound here
+// and only here: the quarter turn is exact in both types, so a value either is one or is not.
+template <class T> bool at_tan_pole(const T &r, Calculator::AngleUnit unit) {
+    using boost::multiprecision::fmod;
+    using std::fmod;
+    const double half = turn_of(unit) / 2.0;
+    if (half == 0.0)
+        return false;
+    const T m = fmod(r, T(half));
+    const T quarter(half / 2.0);
+    return m == quarter || m == -quarter;
+}
+
+// Boost's sine counts the half turns in 50 digits and is 0 or 1 past about pi/2 / eps (#260);
+// from 1 / eps the wide reduction takes over, up to 10^72: past it a BigReal is no integer it can
+// trust, and inf none at all, so Boost's own answer stands.
+inline bool past_boost_line(const BigReal &r) {
+    static const BigReal kLine = BigReal(1) / std::numeric_limits<BigReal>::epsilon();
+    return boost::multiprecision::abs(r) >= kLine && !calc_detail::past_exact_digits(r);
 }
 
 template <typename T> inline T to_radians(T x, Calculator::AngleUnit unit) noexcept {
@@ -111,11 +127,11 @@ template <typename R> R big_from_radians_factor(Calculator::AngleUnit unit) {
     }
 }
 
-inline BigReal to_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
+inline BigReal to_radians(const BigReal &x, Calculator::AngleUnit unit) {
     return x * big_radians_factor<BigReal>(unit);
 }
 
-inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) noexcept {
+inline BigReal from_radians(const BigReal &x, Calculator::AngleUnit unit) {
     return x * big_from_radians_factor<BigReal>(unit);
 }
 
@@ -134,10 +150,7 @@ inline BigComplex from_radians(const BigComplex &x, Calculator::AngleUnit unit) 
     return scale_parts(x, big_from_radians_factor<Part>(unit));
 }
 
-inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
-    return BigComplex(
-        tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
-}
+using calc_detail::big_complex;
 
 // Inf and nan stay values, as in Boost.Multiprecision (findings/bigreal-domain.md).
 using BigMathAsValues = boost::math::policies::policy<
@@ -234,18 +247,7 @@ std::optional<Rational> Calculator::exact_half_turns(TrigFn fn, const Rational &
 }
 
 double Calculator::real_half_turns(TrigFn fn, const Rational &t) const {
-    const auto [sin_v, cos_v] = calc_detail::fold_half_turns<double>(t);
-    switch (fn) {
-    case TrigFn::Sin:
-        return sin_v;
-    case TrigFn::Cos:
-        return cos_v;
-    case TrigFn::Tan:
-        break;
-    }
-    if (cos_v == 0.0)
-        calc_detail::math_error();
-    return sin_v / cos_v;
+    return calc_detail::trig_of(fn, calc_detail::fold_half_turns<double>(t));
 }
 
 double Calculator::angle_to_radians(double a, AngleUnit unit) const {
@@ -263,8 +265,11 @@ Calculator::Complex Calculator::polar(Complex a, AngleUnit unit) const {
 }
 
 BigComplex Calculator::polar(const BigReal &a, AngleUnit unit) const {
-    const BigReal t = to_radians(a, unit);
-    return big_complex(boost::multiprecision::cos(t), boost::multiprecision::sin(t));
+    const BigReal t = to_radians(reduce_turn(a, unit), unit);
+    if (!past_boost_line(t))
+        return big_complex(boost::multiprecision::cos(t), boost::multiprecision::sin(t));
+    const auto [sin, cos] = calc_detail::wide_sin_cos(t);
+    return big_complex(cos, sin);
 }
 
 BigComplex Calculator::polar(const BigComplex &a, AngleUnit unit) const {
@@ -280,16 +285,8 @@ double Calculator::cos(double a, AngleUnit unit) const {
 }
 double Calculator::tan(double a, AngleUnit unit) const {
     const double r = reduce_turn(a, unit);
-    const double half = turn_of(unit) / 2.0;
-    if (half != 0.0) {
-        // An odd quarter turn is a pole. Comparing exactly is sound here and only here: in
-        // degrees and grads the quarter turn is an exact double, so a value either is one or is
-        // not, and there is no epsilon to choose.
-        const double m = std::fmod(r, half);
-        const double quarter = half / 2.0; // a quarter turn, the pole
-        if (m == quarter || m == -quarter)
-            calc_detail::math_error();
-    }
+    if (at_tan_pole(r, unit))
+        calc_detail::math_error();
     return std::tan(to_radians(r, unit));
 }
 
@@ -304,13 +301,24 @@ Calculator::Complex Calculator::tan(Complex a, AngleUnit unit) const {
 }
 
 BigReal Calculator::sin(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::sin(to_radians(a, unit));
+    const BigReal r = to_radians(reduce_turn(a, unit), unit);
+    return past_boost_line(r) ? calc_detail::wide_sin_cos(r).sin
+                              : BigReal(boost::multiprecision::sin(r));
 }
 BigReal Calculator::cos(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::cos(to_radians(a, unit));
+    const BigReal r = to_radians(reduce_turn(a, unit), unit);
+    return past_boost_line(r) ? calc_detail::wide_sin_cos(r).cos
+                              : BigReal(boost::multiprecision::cos(r));
 }
 BigReal Calculator::tan(const BigReal &a, AngleUnit unit) const {
-    return boost::multiprecision::tan(to_radians(a, unit));
+    const BigReal x = reduce_turn(a, unit);
+    if (at_tan_pole(x, unit))
+        calc_detail::math_error();
+    const BigReal r = to_radians(x, unit);
+    if (!past_boost_line(r))
+        return boost::multiprecision::tan(r);
+    const auto [sin, cos] = calc_detail::wide_sin_cos(r);
+    return sin / cos;
 }
 
 BigComplex Calculator::sin(const BigComplex &a, AngleUnit unit) const {
@@ -487,3 +495,52 @@ BigComplex Calculator::atanh(const BigComplex &a) const {
         return big_complex(atanh(BigReal(1) / x), asin(BigReal(1), AngleUnit::RAD));
     return kahan_atanh(a);
 }
+
+namespace calc_detail {
+
+namespace {
+
+namespace mp = boost::multiprecision;
+
+/// The rest past the integer part: 50 digits of the result and guard.
+constexpr unsigned kTrigFractionBits = 256;
+/// The widths, measured per reduction (findings): 12 us at 512 bits, which holds a BigReal below
+/// 10^72; about 40 us at 4096; about 300 us at the widest, where gcd stops building integers.
+constexpr unsigned kNarrowBits = 512;
+constexpr unsigned kMidBits = 4096;
+constexpr unsigned kWideBits = static_cast<unsigned>(kMaxIntBits) + kTrigFractionBits;
+/// A whole turn holds four quadrants.
+constexpr int kQuadrants = 4;
+
+template <unsigned Bits> using Wide = mp::number<mp::cpp_bin_float<Bits, mp::digit_base_2>>;
+
+/// sin and cos of x >= 0: its quarter turns counted in its own width, the rest in BigReal.
+template <class W> HalfTurns<BigReal> reduced_sin_cos(const W &x) {
+    const W &half = boost::math::constants::half_pi<W>();
+    const W turns = mp::trunc(x / half);
+    const BigReal rest(W(x - turns * half));
+    const auto quadrant = static_cast<std::int64_t>(mp::fmod(turns, W(kQuadrants)));
+    return from_quadrant(quadrant, BigReal(mp::sin(rest)), BigReal(mp::cos(rest)));
+}
+
+} // namespace
+
+HalfTurns<BigReal> wide_sin_cos(const mp::cpp_int &n) {
+    const mp::cpp_int m = mp::abs(n);
+    const auto bits = mp::msb(m) + 1 + kTrigFractionBits;
+    HalfTurns<BigReal> r = bits <= kNarrowBits ? reduced_sin_cos(Wide<kNarrowBits>(m))
+                           : bits <= kMidBits  ? reduced_sin_cos(Wide<kMidBits>(m))
+                                               : reduced_sin_cos(Wide<kWideBits>(m));
+    if (n < 0)
+        r.sin = -r.sin;
+    return r;
+}
+
+HalfTurns<BigReal> wide_sin_cos(const BigReal &x) {
+    HalfTurns<BigReal> r = reduced_sin_cos(Wide<kNarrowBits>(mp::abs(x)));
+    if (x < 0)
+        r.sin = -r.sin;
+    return r;
+}
+
+} // namespace calc_detail

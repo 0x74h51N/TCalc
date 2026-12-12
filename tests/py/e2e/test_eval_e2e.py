@@ -339,6 +339,19 @@ def _eval(expr: str) -> object:
         param("mod(93e0,3)", "float", 0.0, id="mod-exact-division-stays-float"),
         param("mod(93e0,31)", "float", 0.0, id="mod-exact-division-large-divisor"),
         param("mod(92e0,3)", "float", 2.0, id="mod-remainder-stays-float"),
+        # A close paren typed before its open one is skipped: the infix trig reads only its operand.
+        param("sin 2 )", "float", 0.9092974268256817, id="infix-sin-before-stray-close-paren"),
+        param(
+            "∠ 2 )",
+            "complex",
+            (-0.4161468365471424, 0.9092974268256817),
+            id="infix-polar-before-stray-close-paren",
+        ),
+        # fmod of two doubles is exact in the subnormal band too: a rerun would read other numbers.
+        param("mod(1e0,1e-308)", "float", 3.198766609527795e-309, id="mod-subnormal-stays-float"),
+        param(
+            "mod(1e100,3e-308)", "float", 4.54991815026174e-309, id="mod-wide-quotient-stays-float"
+        ),
         param("ln(1)", "float", 0.0, id="ln-one-stays-float"),
         param("ln(2)-ln(2)", "float", 0.0, id="equal-transcendentals-stay-float"),
         # ----------------------------
@@ -730,6 +743,8 @@ def _eval(expr: str) -> object:
         param("mod(7/2,-1/3)", "Rational", "1/6", id="mod-negative-divisor"),
         param("mod(-7/2,-1/3)", "Rational", "-1/6", id="mod-negative-both"),
         param("mod(3,1/2)", "Rational", "0", id="mod-exact-zero"),
+        param("mod(2^{5},1e1)", "float", 2.0, id="mod-small-power-by-double"),
+        param("mod(-(2^{-1}),3)", "Rational", "-1/2", id="mod-negated-power-value"),
         param("mod(0,1/3)", "Rational", "0", id="mod-zero-dividend"),
         param("mod(9223372036854775807,1/2)", "Rational", "0", id="mod-quotient-past-i64"),
         param("mod(10^{18}+1/3,7)", "Rational", "4/3", id="mod-fraction-past-2-53"),
@@ -1180,6 +1195,13 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         # The log inverse walks the logarithm before answering and throws away the value, so an
         # operand the logarithm rejects still raises here instead of short-circuiting to it.
         param("e^{ln(0)}", "Math Error", id="log-inverse-keeps-ln-of-zero-error"),
+        param("mod(2^{3},[1,2])", "not defined for a list or point", id="mod-power-by-list"),
+        param("mod(2.5^{3},[1,2])", "not defined for a list or point", id="mod-value-by-list"),
+        param("mod(2^{3},)", "empty element", id="mod-power-by-empty"),
+        param("mod(2^{3})", "takes 2 arguments", id="mod-power-alone"),
+        param("mod(2^{300},i)", "unsupported operand type for mod", id="mod-power-by-complex"),
+        param("mod(10^{72}+1,i)", "unsupported operand type for mod", id="mod-sum-by-complex"),
+        param("mod(2^{300},0e0)", "Math error", id="mod-power-by-double-zero"),
         param(
             "e^{ln([1,2])}",
             "not defined for a list or point",
@@ -1419,6 +1441,39 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             id="lcm-primes-hand-over-diff",
         ),
         param("e^{-10^{20}}", "0", id="e-neg-huge"),
+        param("mod(5,10^{80})", "5", id="mod-small-dividend-wide-divisor"),
+        param("mod(30!+1,31)", "0", id="mod-sum-under-exact-digits"),
+        param("mod(10^{72}-1,7)", "0", id="mod-just-under-the-line"),
+        # A dividend past 10^72 read from its tokens: a power, a factorial or a literal held whole.
+        param("mod(10^{81},7)", "6", id="mod-power-of-ten-past-the-line"),
+        param("mod(10^{81},-7)", "6", id="mod-power-past-the-line-negative-divisor"),
+        param("mod(2^{300},999999937)", "868378523", id="mod-power-of-two-past-the-line"),
+        param("mod(-(2^{300}),999999937)", "-868378523", id="mod-negated-power-past-the-line"),
+        param("mod((-2)^{301},999999937)", "-736757109", id="mod-negative-base-odd-power"),
+        param("mod(8^{4000/3},3)", "1", id="mod-power-at-a-root-exponent"),
+        param("mod(10^{1000000},7)", "4", id="mod-power-past-bit-bound"),
+        param("mod(-(10^{1000000}),7)", "-4", id="mod-negated-power-past-bit-bound"),
+        param("mod(2^{1000000},2.5)", "1", id="mod-power-past-bit-bound-by-fraction"),
+        param("mod(100!,101)", "100", id="mod-factorial-past-the-line"),
+        param("mod(2^{300},1/3)", "0", id="mod-power-by-fraction"),
+        param("mod(2^{300},2.5)", "1", id="mod-power-by-decimal"),
+        param("mod(10^{72},7)", "1", id="mod-power-at-the-line"),
+        param("\\sum_{n=1}^{3} mod(10^{n+80},7)", "15", id="mod-power-in-an-iterated-body"),
+        param("mod(1e400,7)", "4", id="mod-literal-held-whole"),
+        param("mod(2e4932,7)", "2", id="mod-literal-held-whole-at-the-bit-bound"),
+        param("mod(10^{71},1/10)", "0", id="mod-exact-quotient-past-the-line"),
+        param("mod(1,1e-400)", "0", id="mod-exact-quotient-of-literals-past-the-line"),
+        param("mod(1e400,3e400)-1e400", "0", id="mod-literal-by-wider-literal-diff"),
+        param("mod(-1e400,3e400)+1e400", "0", id="mod-negative-literal-by-wider-literal-diff"),
+        param("mod(2^{300},2e0)", "0", id="mod-power-by-whole-double"),
+        param(
+            "mod(2^{300},3^{100})-246601654656616169594743387163586554207851467166",
+            "0",
+            id="mod-power-by-power-diff",
+        ),
+        param("mod(2^{70},7)", "2", id="mod-power-under-the-line-keeps-bigreal"),
+        param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
+        param("mod(1e100,1e400)", "1e100", id="mod-double-past-the-line-keeps-its-arm"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -1820,6 +1875,16 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
             "std(2e-162,-2e-162)",
             str(Context(prec=100).sqrt(Decimal("8e-324"))),
             id="reduction-past-double-std-subnormal-variance",
+        ),
+        param(
+            "intdiv(2^{300},999999937)",
+            str(2**300 // 999999937),
+            id="intdiv-past-bigreal-digits-within-held-digits",
+        ),
+        param(
+            "intdiv(10^{100}+1,3)",
+            str((10**100 + 1) // 3),
+            id="intdiv-rounded-dividend-within-held-digits",
         ),
     ],
 )
@@ -2563,6 +2628,7 @@ class TestRational:
             param("(5)⌄(0)", id="root-zero-degree"),
             param("0^(-1/2)", id="zero-to-neg-fraction"),
             param("0⌄(-2)", id="zero-root-neg-degree"),
+            param("mod(2^{300},0)", id="mod-power-by-zero"),
         ],
     )
     def test_raises_math_error(self, expr: str) -> None:
@@ -2587,6 +2653,15 @@ class TestRational:
                 "(9007199255125041)^(900719925570883/455875633794574)",
                 id="pow-base-past-2-53-two-ulps",
             ),
+            param("mod(10^{100}+1,3)", id="mod-sum-past-bigreal-digits"),
+            param("mod(10^{72}+1,7)", id="mod-at-the-line-plus-one"),
+            param("mod(1" + "0" * 84 + "1,7)", id="mod-literal-past-held-digits"),
+            param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
+            param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
+            param("sin(10^{100}+1)", id="sin-sum-past-bigreal-digits"),
+            param("sin(1" + "0" * 84 + "1)", id="sin-literal-past-held-digits"),
+            param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
+            param("∠(3*10^{80})", id="polar-product-past-bigreal-digits"),
         ],
     )
     def test_raises_needs_multiprecision(self, expr: str) -> None:
@@ -2990,6 +3065,16 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
+        # A double that is whole turns: its zero is exact, not an underflow to rerun in BigReal.
+        param(
+            "sin(360*2e0^{250})",
+            calc_native.AngleUnit.DEG,
+            0.0,
+            id="sin-deg-double-whole-turns-past-boost-line",
+        ),
+        param(
+            "sin(360*2e0^{100})", calc_native.AngleUnit.DEG, 0.0, id="sin-deg-double-whole-turns"
+        ),
     ],
 )
 def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expected: float) -> None:
@@ -2998,6 +3083,92 @@ def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expect
     out = _eval_unit(expr, unit)
     assert isinstance(out, float)
     assert out == expected
+
+
+@dataclass(frozen=True)
+class TrigBigCase:
+    expr: str
+    unit: calc_native.AngleUnit
+    exact: str | None  # python-flint (scripts/probe ref); `re+imi` for ∠; None: nmm
+    id: str
+
+
+_RAD = calc_native.AngleUnit.RAD
+_DEG = calc_native.AngleUnit.DEG
+_GRAD = calc_native.AngleUnit.GRAD
+
+# An angle past Boost's line (1/eps) or BigReal's (10^72), within 1 ulp of its nearest double
+# (#260). Its own test: the golden table compares at pytest.approx and runs in RAD only.
+TRIG_BIG_CASES = [
+    TrigBigCase("sin(10^{48})", _RAD, "0.27023835482417744312", "sin-under-boost-line"),
+    TrigBigCase("sin(15*10^{48})", _RAD, "-0.82091767775907908168", "sin-just-under-boost-line"),
+    TrigBigCase("sin(16*10^{48})", _RAD, "0.944692846098718", "sin-just-past-boost-line"),
+    TrigBigCase("sin(10^{50})", _RAD, "-0.7896724934293101", "sin-power-past-boost-line"),
+    TrigBigCase("cos(10^{50})", _RAD, "-0.6135286082336635", "cos-power-past-boost-line"),
+    TrigBigCase("tan(10^{50})", _RAD, "1.2870997095029704", "tan-power-past-boost-line"),
+    TrigBigCase("sin(10^{50}+1)", _RAD, "-0.9429283912586987", "sin-sum-past-boost-line"),
+    TrigBigCase("sin(2^{170})", _RAD, "0.996177670040572", "sin-power-of-two-past-boost-line"),
+    TrigBigCase("sin(10^{60})", _RAD, "0.8303897652193427", "sin-power-under-the-line"),
+    TrigBigCase("cos(10^{60})", _RAD, "-0.5571829482485667", "cos-power-under-the-line"),
+    TrigBigCase("tan(10^{60})", _RAD, "-1.4903359261613562", "tan-power-under-the-line"),
+    TrigBigCase("sin(-10^{60})", _RAD, "-0.8303897652193427", "sin-negative-under-the-line"),
+    TrigBigCase("sin(10^{60}/7)", _RAD, "0.9343477830937441", "sin-fraction-under-the-line"),
+    TrigBigCase("sin(3^{40})", _RAD, "-0.60798103853538672651", "sin-past-int64"),
+    TrigBigCase("sin(10^{75})", _RAD, "0.989151225168429", "sin-power-past-the-line"),
+    TrigBigCase("sin 10^{75}", _RAD, "0.989151225168429", "sin-infix-power-past-the-line"),
+    TrigBigCase("tan(10^{75})", _RAD, "6.733462483624116", "tan-power-past-the-line"),
+    TrigBigCase("cos(2^{300})", _RAD, "0.21203293355789096", "cos-power-of-two-past-the-line"),
+    TrigBigCase("sin(100!)", _RAD, "-0.17160643349242555", "sin-factorial-past-the-line"),
+    TrigBigCase("sin(10^{400})", _RAD, "-0.9985382319830978", "sin-power-past-double-range"),
+    TrigBigCase("sin(-(10^{400}))", _RAD, "0.9985382319830978", "sin-negated-power"),
+    TrigBigCase("cos(10^{400})", _RAD, "-0.054049970102390585", "cos-power-past-double-range"),
+    TrigBigCase("sin((-10)^{401})", _RAD, "-0.5147904595528803", "sin-negative-base-odd-power"),
+    TrigBigCase("sin(1e400)", _RAD, "-0.9985382319830978", "sin-literal-held-whole"),
+    TrigBigCase("sin(10^{50})", _DEG, "-0.98480775301220805937", "sin-deg-under-the-line"),
+    TrigBigCase("sin(10^{60})", _DEG, "-0.984807753012208", "sin-deg-power"),
+    TrigBigCase("sin(10^{60}+90)", _DEG, "0.17364817766693036", "sin-deg-sum"),
+    TrigBigCase("sin(10^{400})", _DEG, "-0.984807753012208", "sin-deg-power-past-the-line"),
+    TrigBigCase("cos(10^{400})", _DEG, "0.17364817766693036", "cos-deg-power-past-the-line"),
+    TrigBigCase("sin(10^{10^{7}})", _DEG, "-0.984807753012208", "sin-deg-power-past-bit-bound"),
+    TrigBigCase("sin(10^{100}+1)", _DEG, None, "sin-deg-sum-past-the-line"),
+    TrigBigCase("sin(10^{60}+100)", _GRAD, "1", "sin-grad-sum"),
+    TrigBigCase("∠(10^{60})", _RAD, "-0.5571829482485667+0.8303897652193427i", "polar-power"),
+    TrigBigCase(
+        "∠(10^{400})",
+        _RAD,
+        "-0.054049970102390581728-0.99853823198309772292i",
+        "polar-power-past-the-line",
+    ),
+    TrigBigCase("∠(10^{60})", _DEG, "0.17364817766693036-0.984807753012208i", "polar-deg-power"),
+    TrigBigCase(
+        "∠(10^{400})", _DEG, "0.17364817766693036-0.984807753012208i", "polar-deg-past-the-line"
+    ),
+]
+
+
+def _trig_parts(out: object) -> list[Decimal]:
+    if isinstance(out, calc_native.BigComplex):
+        return list(_split_bigcomplex_text(calc_native.decimal_text(out, 100)))
+    assert isinstance(out, calc_native.BigReal), type(out).__name__
+    return [Decimal(calc_native.decimal_text(out, 100))]
+
+
+@pytest.mark.parametrize("case", [param(c, id=c.id) for c in TRIG_BIG_CASES])
+def test_trig_big_argument(case: TrigBigCase) -> None:
+    from tcalc.errors import Error
+
+    if case.exact is None:
+        with pytest.raises(Error, match="needs multiprecision mode"):
+            _eval_unit(case.expr, case.unit)
+        return
+    out = _eval_unit(case.expr, case.unit)
+    wants = (
+        list(_split_bigcomplex_text(case.exact))
+        if case.exact.endswith("i")
+        else [Decimal(case.exact)]
+    )
+    for got, want in zip(_trig_parts(out), wants, strict=True):
+        assert abs(got - want) <= Decimal(math.ulp(float(want))), (got, want)
 
 
 @pytest.mark.parametrize(
@@ -3022,6 +3193,7 @@ def test_trig_deg_through_variable(lines, exact: bool, expected) -> None:
     ("expr", "unit"),
     [
         param("tan(90)", calc_native.AngleUnit.DEG, id="tan-pole-deg"),
+        param("tan(10^{20}+170)", calc_native.AngleUnit.DEG, id="tan-pole-deg-bigreal"),
         param(r"tan(\frac{π}{2})", calc_native.AngleUnit.RAD, id="tan-pole-rad"),
     ],
 )

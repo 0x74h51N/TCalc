@@ -1,3 +1,4 @@
+#include "calc/internal/helpers.hpp"
 #include "calc/pub/calculator.hpp"
 #include "internal/test_helpers.hpp"
 
@@ -278,6 +279,32 @@ void unit_trig(TestContext &ctx) {
         {.id = "acos :: one half",
          .input = {&Calculator::acos, "0.5", U::RAD},
          .expected = "1.0471975511965977461542144610931676280657231331250"},
+        // Past Boost's line, 1/eps: Boost's own sine is 0 or 1 there (#260).
+        {.id = "sin :: 16e48",
+         .input = {&Calculator::sin, "1.6e49", U::RAD},
+         .expected = "0.94469284609871794186112331663496334366321338589823"},
+        {.id = "sin :: 1e60",
+         .input = {&Calculator::sin, "1e60", U::RAD},
+         .expected = "0.83038976521934266466406178542132875664117585146307"},
+        {.id = "cos :: 1e60",
+         .input = {&Calculator::cos, "1e60", U::RAD},
+         .expected = "-0.55718294824856670897291642059139899268913289606719"},
+        {.id = "tan :: 1e60",
+         .input = {&Calculator::tan, "1e60", U::RAD},
+         .expected = "-1.4903359261613561946874765171973307646050131619834"},
+        {.id = "sin :: 1e71",
+         .input = {&Calculator::sin, "1e71", U::RAD},
+         .expected = "-0.99644574104414898731497705902023989943382425196741"},
+        // A turn first, as the double arm reduces: 10^60 is 280 degrees and 0 grads past turns.
+        {.id = "sin :: 1e60 in degrees",
+         .input = {&Calculator::sin, "1e60", U::DEG},
+         .expected = "-0.98480775301220805936674302458952301367064325171984"},
+        {.id = "sin :: 1e60+100 in grads",
+         .input =
+             {&Calculator::sin,
+              "1000000000000000000000000000000000000000000000000000000000100",
+              U::GRAD},
+         .expected = "1"},
     };
     for (const auto &tc : big_unit_cases) {
         test_detail::with_case(ctx, std::string("bigreal :: ") + tc.id, [&] {
@@ -311,16 +338,96 @@ void unit_trig(TestContext &ctx) {
         });
     }
     // The only BigReal kernel that returns a BigComplex, so it fits neither table.
-    test_detail::with_case(ctx, "bigreal :: polar of 3^40", [&] {
-        const BigComplex expected(
-            "-0.79395154561310137945025714164232995555222171688787",
-            "-0.60798103853538672650605094618831138931943084400439");
+    // polar takes the same step as sin and cos, past Boost's line and modulo a turn.
+    struct PolarCase {
+        const char *id;
+        const char *input;
+        Calculator::AngleUnit unit;
+        const char *cos;
+        const char *sin;
+    };
+    const std::vector<PolarCase> polar_cases = {
+        {.id = "3^40",
+         .input = "12157665459056928801",
+         .unit = U::RAD,
+         .cos = "-0.79395154561310137945025714164232995555222171688787",
+         .sin = "-0.60798103853538672650605094618831138931943084400439"},
+        {.id = "1e60",
+         .input = "1e60",
+         .unit = U::RAD,
+         .cos = "-0.55718294824856670897291642059139899268913289606719",
+         .sin = "0.83038976521934266466406178542132875664117585146307"},
+        {.id = "1e60 in degrees",
+         .input = "1e60",
+         .unit = U::DEG,
+         .cos = "0.17364817766693034885171662676931479600037567718407",
+         .sin = "-0.98480775301220805936674302458952301367064325171984"},
+    };
+    for (const auto &tc : polar_cases) {
+        test_detail::with_case(ctx, std::string("bigreal :: polar of ") + tc.id, [&] {
+            const BigComplex z = c.polar(BigReal(tc.input), tc.unit);
+            EXPECT_TRUE(
+                ctx, big_close(BigReal(z.real()), tc.cos) && big_close(BigReal(z.imag()), tc.sin));
+        });
+    }
+
+    // calc_detail::wide_sin_cos against python-flint at 50 digits: an integer past 10^72 at each
+    // width of its ladder (512, 4096, past 4096 bits), and its sign by parity.
+    struct WideCase {
+        const char *id;
+        int sign;
+        unsigned ten;
+        const char *sin;
+        const char *cos;
+    };
+    const std::vector<WideCase> wide_cases = {
+        {.id = "10^75",
+         .sign = 1,
+         .ten = 75,
+         .sin = "0.98915122516842896728603477898107725702195701083192",
+         .cos = "0.14690082963617304342776407256130049604717259289688"},
+        {.id = "-10^75",
+         .sign = -1,
+         .ten = 75,
+         .sin = "-0.98915122516842896728603477898107725702195701083192",
+         .cos = "0.14690082963617304342776407256130049604717259289688"},
+        {.id = "10^400",
+         .sign = 1,
+         .ten = 400,
+         .sin = "-0.99853823198309772291615928069189819569651330348634",
+         .cos = "-0.054049970102390581728124336218853050044319132461052"},
+        {.id = "10^4900",
+         .sign = 1,
+         .ten = 4900,
+         .sin = "-0.60217379350574447641480121407209634915029920367512",
+         .cos = "0.79836503080664862712645413595666062123702842751217"},
+    };
+    for (const auto &tc : wide_cases) {
+        test_detail::with_case(ctx, std::string("wide_sin_cos :: ") + tc.id, [&] {
+            using BigInt = boost::multiprecision::cpp_int;
+            const auto [sin, cos] =
+                calc_detail::wide_sin_cos(tc.sign * boost::multiprecision::pow(BigInt(10), tc.ten));
+            EXPECT_TRUE(ctx, big_close(sin, tc.sin) && big_close(cos, tc.cos));
+        });
+    }
+    // The BigReal overload, a held value with a fraction: a signature of its own.
+    test_detail::with_case(ctx, "wide_sin_cos :: held 10^60/7", [&] {
+        const auto [sin, cos] = calc_detail::wide_sin_cos(BigReal(
+            "142857142857142857142857142857142857142857142857142857142857.1428571428571428"));
         EXPECT_TRUE(
             ctx,
-            approx_big(
-                c.polar(BigReal("12157665459056928801"), U::RAD),
-                expected,
-                boost::multiprecision::cpp_bin_float_50("1e-45")));
+            big_close(sin, "0.93434778309374409596004202601444174395337467295334") &&
+                big_close(cos, "0.35636248431590794281280906235007814752657274058093"));
+    });
+
+    // 10^20+170 degrees is 90 past whole turns: a pole, as tan(90) is in the double arm.
+    test_detail::with_case(ctx, "bigreal :: tan at a quarter turn past whole turns", [&] {
+        EXPECT_THROWS(ctx, c.tan(BigReal("100000000000000000170"), U::DEG));
+    });
+    // Past 10^72 a BigReal is no integer the wide reduction can trust, and inf is none at all:
+    // Boost's own answer stands.
+    test_detail::with_case(ctx, "bigreal :: sin of inf is Boost's nan", [&] {
+        EXPECT_TRUE(ctx, boost::multiprecision::isnan(c.sin(BigReal("inf"), U::RAD)));
     });
 
     // BigComplex kernels against python-flint at 50 digits, each part within its own

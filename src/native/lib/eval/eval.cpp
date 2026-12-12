@@ -200,6 +200,12 @@ Value widen_escaped(
     Arm wide_arm,
     Value (*lift)(const Value &),
     Calculator::AngleUnit unit) {
+    // An op reading the low digits of a double of at least 1 has read them all: a zero sine is a
+    // whole number of turns, fmod is exact below DBL_MIN too, and a rerun from the shortest text
+    // would read another number (mod(1e100,3e-308)).
+    if (const auto *d = std::get_if<double>(&args.front());
+        d != nullptr && std::fabs(*d) >= 1.0 && ops::has_trait(id, ops::Trait::ReadsLowDigits))
+        return result;
     if (!escaped_double_range(narrow, args, ops::has_trait(id, ops::Trait::ExactZero)))
         return result;
     if (!has_arm(ops::arms_of(id), wide_arm))
@@ -488,7 +494,16 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // no exact arm, and that downcast is the moment the rule can first see the value. An
     // op that does have an exact arm keeps its Rational here and gets first refusal on it,
     // which is what leaves `\root{-8}{3}` an exact -2 instead of a complex root.
+    // Read as it arrived, since coerce lifts a double to BigReal by its shortest text
+    // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
+    // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
+    // #260).
+    const auto *arrived = std::get_if<BigReal>(&args.front());
+    const bool past_line = ops::has_trait(id, ops::Trait::ReadsLowDigits) && arrived != nullptr &&
+                           calc_detail::past_exact_digits(*arrived);
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
+    if (past_line)
+        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     if (promote_complex(id, dispatch_args))
         dispatch_args = coerce(id, dispatch_args);
 
@@ -643,20 +658,6 @@ Value make_collection(CollectionKind kind, std::vector<CollectionItem> items) {
     }
 }
 
-/// One element of a paren group or one call argument: a single token stands on its own,
-/// a token run is a row.
-Value eval_element(
-    const parser::ParenElement &element, const Calculator &c, Calculator::AngleUnit unit) {
-    if (const auto *tok = std::get_if<Token>(&element))
-        return eval_rpn(
-            std::span<const Token>(tok, 1), c, unit); /// Element has one token, pass shunting_yard
-
-    const auto &row = std::get<std::vector<Token>>(element); /// Element has many tokens
-    if (row.empty())
-        throw_invalid(std::string(errmsg::kEmptyElement));
-    return eval_row(row, c, unit);
-}
-
 /// The two classes a collection may hold. A list is uniform in one of them.
 enum class ItemClass : std::uint8_t { None, Scalar, Point };
 
@@ -670,7 +671,7 @@ Value eval_elements(
     // One group, no comma: grouping, `(x)` is `x`, which is why mean([1,2,3]) reads like
     // mean[1,2,3]. A bracket wraps only a collection: `[5]` is 5, `[[1,2]]` is rejected.
     if (elements.size() == 1) {
-        Value v = eval_element(elements[0], c, unit);
+        Value v = eval_element(parser::element_tokens(elements.front()), c, unit);
         const auto *inner = std::get_if<Collection>(&v);
         if (inner == nullptr || kind != parser::ParenKind::Bracket)
             return v;
@@ -696,7 +697,7 @@ Value eval_elements(
     ItemClass expected = ItemClass::None;
 
     for (const auto &element : elements) {
-        const Value v = eval_element(element, c, unit);
+        const Value v = eval_element(parser::element_tokens(element), c, unit);
         const auto *coll = std::get_if<Collection>(&v);
         const ItemClass got = coll != nullptr ? ItemClass::Point : ItemClass::Scalar;
 
@@ -725,7 +726,7 @@ Value call_dataset(
     if (args.size() != 1)
         return eval_elements(args, parser::ParenKind::Bracket, c, unit);
 
-    Value v = eval_element(args[0], c, unit);
+    Value v = eval_element(parser::element_tokens(args.front()), c, unit);
     if (std::holds_alternative<Collection>(v))
         return v;
     return make_collection(CollectionKind::List, {collection_item(v)});
@@ -744,7 +745,7 @@ call_operands(const parser::CallToken &call, const Calculator &c, Calculator::An
     std::vector<Value> args;
     args.reserve(call.args.size());
     for (const auto &arg : call.args) {
-        Value v = eval_element(arg, c, unit);
+        Value v = eval_element(parser::element_tokens(arg), c, unit);
         if (std::holds_alternative<Collection>(v))
             throw_invalid(errmsg::not_for_list_or_point(spec.symbol));
         args.push_back(std::move(v));
@@ -977,6 +978,17 @@ Value iterate(
 }
 
 } // namespace
+
+/// One element of a paren group or one call argument: a single token stands on its own,
+/// a token run is a row.
+Value eval_element(
+    std::span<const Token> element, const Calculator &c, Calculator::AngleUnit unit) {
+    if (element.size() == 1)
+        return eval_rpn(element, c, unit); /// Element has one token, pass shunting_yard
+    if (element.empty())
+        throw_invalid(std::string(errmsg::kEmptyElement));
+    return eval_row(element, c, unit);
+}
 
 void set_closed_forms_enabled(bool on) {
     closed_forms_flag() = on;

@@ -117,7 +117,12 @@ BigReal Calculator::pow(const BigReal &a, const BigReal &b) const {
 
 BigReal Calculator::mod(const BigReal &a, const BigReal &b) const {
     calc_detail::require_nonzero(b);
-    return calc_detail::trunc_div(a, b).rem;
+    BigReal rem = calc_detail::trunc_div(a, b).rem;
+    // A quotient past BigReal's digits leaves its rounding, not below the divisor even after
+    // trunc_div's step: mod(1,3e-400) was 1e-72 (#291).
+    if (boost::multiprecision::abs(rem) >= boost::multiprecision::abs(b))
+        throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
+    return rem;
 }
 
 BigReal Calculator::trunc(const BigReal &a) const {

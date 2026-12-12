@@ -57,29 +57,6 @@ Value at_half_turns(const Calculator &c, Calculator::TrigFn fn, const Rational &
     return exact ? Value{*exact} : Value{c.real_half_turns(fn, t)};
 }
 
-/// Radians, read from the argument's own tokens: a rational multiple of pi survives here, the
-/// collapsed double does not.
-std::optional<Value> trig_from_tokens(
-    OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
-    if (unit != Calculator::AngleUnit::RAD)
-        return std::nullopt;
-    const auto fn = trig_fn_of(id);
-    if (!fn)
-        return std::nullopt;
-    // A lone Number or Char holds no constant, and that is what an iterated loop passes a
-    // million times, so it must not reach the allocating walk.
-    if (arg.size() == 1 && arg[0].kind != TokenKind::Const && arg[0].kind != TokenKind::Paren &&
-        arg[0].kind != TokenKind::Latex)
-        return std::nullopt;
-    const auto s = scalar_of_tokens(shunting_yard(arg));
-    if (!s)
-        return std::nullopt;
-    const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD);
-    if (!t)
-        return std::nullopt;
-    return at_half_turns(c, *fn, *t);
-}
-
 /// Degrees and grads, read from the already-evaluated operand: no token walk needed.
 std::optional<Value>
 trig_from_value(OpId id, const Value &arg, const Calculator &c, Calculator::AngleUnit unit) {
@@ -287,33 +264,39 @@ std::optional<Value> log_of_power(
     return k;
 }
 
-/// The forms gcd and lcm read from their tokens, since past 72 digits their value reaches the
-/// kernel rounded (#247).
+/// The forms gcd, lcm, mod and an angle read from their tokens, since past 72 digits their value
+/// reaches the kernel rounded (#247, #291, #260).
 enum class IntForm : std::uint8_t { Power, Factorial };
 
-/// A power or a factorial argument without its parens and a leading minus, which the
-/// magnitude gcd and lcm read drops.
+/// A power or a factorial argument without its parens and its leading minus.
 struct IntRow {
     IntForm form;
     std::span<const Token> row;
+    bool negative;
 };
 
 bool is_op(const Token &t, OpId id) {
     return t.kind == TokenKind::Op && std::get<parser::OpToken>(t.data).op_id == id;
 }
 
+/// The row without its parens and a leading minus, and whether it had the minus.
+std::pair<std::span<const Token>, bool> unsigned_row(std::span<const Token> row) {
+    row = unwrap_paren(row);
+    if (row.empty() || !is_op(row.front(), OpId::Negate))
+        return {row, false};
+    return {unwrap_paren(row.subspan(1)), true};
+}
+
 /// A power with an empty side is not one: its side defaults to 0 (2^{} is 1).
 std::optional<IntRow> int_row(std::span<const Token> row) {
-    row = unwrap_paren(row);
-    if (!row.empty() && is_op(row[0], OpId::Negate))
-        row = unwrap_paren(row.subspan(1));
-    if (row.size() == 1 && row[0].kind == TokenKind::Latex) {
-        const auto &lx = std::get<parser::LatexToken>(row[0].data);
+    const auto [inner, negative] = unsigned_row(row);
+    if (inner.size() == 1 && inner.front().kind == TokenKind::Latex) {
+        const auto &lx = std::get<parser::LatexToken>(inner.front().data);
         if (lx.kind == LatexKind::Pow && !lx.left.empty() && !lx.right.empty())
-            return IntRow{IntForm::Power, row};
+            return IntRow{IntForm::Power, inner, negative};
     }
-    if (row.size() == 2 && is_op(row[1], OpId::Fact))
-        return IntRow{IntForm::Factorial, row};
+    if (inner.size() == 2 && is_op(inner.back(), OpId::Fact))
+        return IntRow{IntForm::Factorial, inner, negative};
     return std::nullopt;
 }
 
@@ -343,13 +326,16 @@ std::optional<BigInt> exact_factorial(const Value &x) {
 /// A power or a factorial whose base, exponent or n shows it is no integer, at any precision.
 struct NotInteger {};
 
-/// m^e past kMaxIntBits, never built: gcd reads it modulo the other arguments.
+/// m^e past kMaxIntBits, never built: gcd, mod and an angle in degrees read it modulo another
+/// number.
 struct HugePower {
     std::uint64_t base;
     std::uint64_t exponent;
+    bool negative;
 };
 
-/// A gcd or lcm argument: the exact integer its tokens name, or the value it evaluated to.
+/// A gcd, lcm, mod or angle argument: the exact integer its tokens name, or the value it evaluated
+/// to.
 using Arg = std::variant<BigInt, Value, NotInteger, HugePower>;
 
 /// A power from its evaluated base and exponent.
@@ -373,14 +359,27 @@ Arg power_arg(Value base, Value exponent, const Calculator &c, Calculator::Angle
         // would become 0^{0}. Their value is exact.
         if (m >= 2) {
             const auto e64 = static_cast<std::uint64_t>(*e);
+            const bool negative = *b < 0 && calc_detail::odd_integer(*e);
             // m^e has e*log2(m) bits past its msb, so the msb bound the others read is this.
             if (static_cast<double>(e64) * std::log2(static_cast<double>(m)) >=
                 static_cast<double>(calc_detail::kMaxIntBits + 1))
-                return HugePower{m, e64};
-            return BigInt(boost::multiprecision::pow(BigInt(m), static_cast<unsigned>(e64)));
+                return HugePower{m, e64, negative};
+            BigInt power = boost::multiprecision::pow(BigInt(m), static_cast<unsigned>(e64));
+            return negative ? BigInt(-power) : power;
         }
     }
     return apply(c, OpId::Pow, std::vector<Value>{std::move(base), std::move(exponent)}, unit);
+}
+
+/// The row's own minus, on whichever arm it read; a NotInteger has no sign to keep.
+Arg negated(Arg arg, const Calculator &c, Calculator::AngleUnit unit) {
+    if (auto *n = std::get_if<BigInt>(&arg))
+        *n = -*n;
+    else if (auto *h = std::get_if<HugePower>(&arg))
+        h->negative = !h->negative;
+    else if (auto *v = std::get_if<Value>(&arg))
+        *v = apply(c, OpId::Negate, std::vector<Value>{std::move(*v)}, unit);
+    return arg;
 }
 
 /// Each operand row is evaluated once: the exact integer is built from the base and exponent,
@@ -410,6 +409,8 @@ Arg read_int_row(const IntRow &r, const Calculator &c, Calculator::AngleUnit uni
         break;
     }
     }
+    if (r.negative)
+        return negated(std::move(arg), c, unit);
     return arg;
 }
 
@@ -479,6 +480,194 @@ std::optional<Value> fold_rule(
     return to_value(calc_detail::item_of(acc));
 }
 
+/// A Number token too short, with no exponent, to name an integer past 10^72.
+bool short_number(const Token &t) {
+    const std::string &text = std::get<parser::NumberToken>(t.data).value;
+    return text.size() <= static_cast<std::size_t>(calc_detail::kExactBigDigits) &&
+           text.find_first_of("eE") == std::string::npos;
+}
+
+/// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and
+/// no integer past 10^72, so it leaves before any reader runs (20 ns of mod(30,7), findings).
+bool plain_operand(std::span<const Token> row) {
+    return row.size() == 1 && row.front().kind != TokenKind::Latex &&
+           row.front().kind != TokenKind::Paren &&
+           (row.front().kind != TokenKind::Number || short_number(row.front()));
+}
+
+/// The text of a lone literal, its minus and parens aside, long enough to name an integer past
+/// 10^72; null for any other row.
+const std::string *long_literal(std::span<const Token> row) {
+    const auto inner = unsigned_row(row).first;
+    if (inner.size() != 1 || inner.front().kind != TokenKind::Number || short_number(inner.front()))
+        return nullptr;
+    return &std::get<parser::NumberToken>(inner.front().data).value;
+}
+
+/// The integer of a lone literal BigReal holds whole (9e400), from its value and its text
+/// (long_literal's; none for a null one), whose digits are counted and exponent never parsed
+/// (#333).
+std::optional<BigInt> held_literal(const std::string *text, const Value &value) {
+    // 1e1000000000 would build a billion-digit integer; gcd builds none past this either.
+    static const BigReal kBuiltBelow =
+        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits + 1));
+    const auto *b = std::get_if<BigReal>(&value);
+    if (text == nullptr || b == nullptr || !calc_detail::whole(*b) ||
+        boost::multiprecision::abs(*b) >= kBuiltBelow ||
+        tcalc::detail::significant_digits(*text) > calc_detail::kExactBigDigits)
+        return std::nullopt;
+    const BigInt n = calc_detail::whole_of(*b);
+    return *b < 0 ? BigInt(-n) : n;
+}
+
+/// The divisor as an exact rational: an integer or a fraction, a whole double below 2^53 (2e0),
+/// a whole BigReal below 10^72 (3^{100}), or a literal BigReal holds whole (3e400), whose sign
+/// the remainder never reads.
+std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) {
+    if (auto r = const_coeff(d))
+        return r;
+    if (const auto *x = std::get_if<double>(&d);
+        x != nullptr && calc_detail::whole(*x) &&
+        std::fabs(*x) < static_cast<double>(kExactIntLimit))
+        return CppRat(static_cast<std::int64_t>(*x));
+    const auto *b = std::get_if<BigReal>(&d);
+    if (b == nullptr)
+        return std::nullopt;
+    if (calc_detail::past_exact_digits(*b))
+        return held_literal(long_literal(row), d);
+    const BigReal n = calc_detail::snap_integer(*b);
+    if (!calc_detail::whole(n))
+        return std::nullopt;
+    return CppRat(calc_detail::whole_of(n));
+}
+
+/// m^e mod p/q, truncated toward zero and signed as m^e, without building m^e.
+CppRat huge_mod(const HugePower &a, const BigInt &p, const BigInt &q) {
+    const BigInt modulus = boost::multiprecision::abs(p);
+    BigInt rest =
+        boost::multiprecision::powm(BigInt(a.base), a.exponent, modulus) * (q % modulus) % modulus;
+    return CppRat(a.negative ? BigInt(-rest) : rest, q);
+}
+
+/// A BigInt or a HugePower past 10^72 mod p/q, truncated toward zero and signed as it.
+CppRat exact_rest(const Arg &a, const BigInt &p, const BigInt &q) {
+    if (const auto *n = std::get_if<BigInt>(&a))
+        return CppRat(*n * q % p, q);
+    return huge_mod(std::get<HugePower>(a), p, q);
+}
+
+/// mod whose dividend its tokens name: past 10^72 the remainder is taken exactly, since it is
+/// made of the digits BigReal would lose (#291); below, the value takes master's path.
+std::optional<Value> mod_rule(
+    OpId id,
+    std::span<const parser::ParenElement> args,
+    const Calculator &c,
+    Calculator::AngleUnit unit) {
+    // mod(2^{3}) is the call's arity error, mod(2^{3},) its empty element.
+    if (args.size() != ops::kBinaryOperands)
+        return std::nullopt;
+    const auto top = parser::element_tokens(args.front());
+    const auto bottom = parser::element_tokens(args.back());
+    if (top.empty() || bottom.empty())
+        return std::nullopt;
+    if (plain_operand(top))
+        return std::nullopt;
+    // A literal is read once: held whole it is the integer, else its value takes master's path.
+    Arg dividend;
+    if (const auto shape = int_row(top)) {
+        dividend = read_int_row(*shape, c, unit);
+    } else if (const std::string *text = long_literal(top)) {
+        Value value = eval_element(top, c, unit);
+        const auto n = held_literal(text, value);
+        dividend = n ? Arg{*n} : Arg{std::move(value)};
+    } else {
+        return std::nullopt;
+    }
+    // A power that is no integer (2.5^{3}) has no value here; the call takes it.
+    if (std::holds_alternative<NotInteger>(dividend))
+        return std::nullopt;
+    Value divisor = eval_element(bottom, c, unit);
+    // mod(2^{3},[1,2]) and mod(2^{300},i) are the call's own errors.
+    if (!is_num_or_big(divisor))
+        return std::nullopt;
+
+    const auto *n = std::get_if<BigInt>(&dividend);
+    if (n != nullptr && !calc_detail::past_exact_digits(*n))
+        return apply(c, id, args_of(value_from_big_rational(CppRat(*n)), std::move(divisor)), unit);
+    if (auto *v = std::get_if<Value>(&dividend))
+        return apply(c, id, args_of(std::move(*v), std::move(divisor)), unit);
+    // mod(2^{300},π): the remainder is made of digits the divisor does not hold.
+    const auto y = exact_divisor(divisor, bottom);
+    if (!y)
+        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
+    calc_detail::require(*y != 0);
+    const auto [p, q] = calc_detail::rational_parts(*y);
+    const CppRat rest = exact_rest(dividend, p, q);
+    // As wide as a held divisor (mod(1e400,3e400)), the remainder is item_of's to round: BigReal
+    // of a cpp_int puts noise in the guard digits.
+    if (const BigInt &r = boost::multiprecision::numerator(rest); calc_detail::past_exact_digits(r))
+        return to_value(calc_detail::item_of(r));
+    return Value{cpp_rat_to_big(rest)};
+}
+
+/// sin, cos, tan or ∠ of a power, a factorial or a long literal, evaluated once. A BigReal past
+/// 10^72 has lost the turns they read, so the integer its tokens name is read again from them,
+/// exactly (#260). Any other row, a stray paren the infix form hands over included, is the call's.
+std::optional<Value>
+angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
+    if (plain_operand(arg))
+        return std::nullopt;
+    const auto shape = int_row(arg);
+    const std::string *text = shape ? nullptr : long_literal(arg);
+    if (!shape && text == nullptr)
+        return std::nullopt;
+    Value v = eval_element(arg, c, unit);
+    if (const auto *b = std::get_if<BigReal>(&v);
+        b != nullptr && calc_detail::past_exact_digits(*b)) {
+        // A power that is no integer (2.5^{200}) names none, and apply answers it nmm.
+        Arg read = NotInteger{};
+        if (shape)
+            read = read_int_row(*shape, c, unit);
+        else if (const auto held = held_literal(text, v))
+            read = *held;
+        const auto *n = std::get_if<BigInt>(&read);
+        if (unit != Calculator::AngleUnit::RAD &&
+            (n != nullptr || std::holds_alternative<HugePower>(read))) {
+            // Whole turns off, exactly: the BigReal kernel reads the rest in full, as it reads 280.
+            const auto turn = static_cast<std::int64_t>(calc_detail::turn_of(unit));
+            v = Value{cpp_rat_to_big(exact_rest(read, turn, 1))};
+        } else if (n != nullptr) {
+            const auto h = calc_detail::wide_sin_cos(*n);
+            const auto fn = trig_fn_of(id);
+            // ∠ has no trig function of its own: its value is cos + i sin.
+            return fn ? Value{calc_detail::trig_of(*fn, h)}
+                      : Value{calc_detail::big_complex(h.cos, h.sin)};
+        }
+        // m^e past kMaxIntBits in radians costs more than the 4.6 ms measured at 10^4900.
+    }
+    if (auto t = trig_from_value(id, v, c, unit))
+        return t;
+    return apply(c, id, args_of(std::move(v)), unit);
+}
+
+/// Radians, read from the argument's own tokens: a rational multiple of pi survives here, the
+/// collapsed double does not. Any other argument is angle_of's.
+std::optional<Value> trig_from_tokens(
+    OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
+    const auto fn = trig_fn_of(id);
+    if (!fn)
+        return std::nullopt;
+    // A lone Number or Char holds no constant, and that is what an iterated loop passes a
+    // million times, so it must not reach the allocating walk.
+    if (unit == Calculator::AngleUnit::RAD &&
+        (arg.size() != 1 || arg.front().kind == TokenKind::Const ||
+         arg.front().kind == TokenKind::Paren || arg.front().kind == TokenKind::Latex))
+        if (const auto s = scalar_of_tokens(shunting_yard(arg)))
+            if (const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD))
+                return at_half_turns(c, *fn, *t);
+    return angle_of(id, arg, c, unit);
+}
+
 struct ExactRow {
     OpId id;
     TokenRule from_tokens;
@@ -500,6 +689,8 @@ constexpr std::array kExactRows{
     ExactRow{OpId::Sqrt, exp_const_power<1, kSquare>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Cbrt, exp_const_power<1, kCube>, nullptr, nullptr, nullptr},
     ExactRow{OpId::Log, nullptr, nullptr, log_of_power, nullptr},
+    ExactRow{OpId::Polar, angle_of, nullptr, nullptr, nullptr},
+    ExactRow{OpId::Mod, nullptr, nullptr, nullptr, mod_rule},
     ExactRow{
         OpId::Gcd,
         nullptr,

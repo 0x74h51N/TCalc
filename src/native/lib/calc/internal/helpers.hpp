@@ -271,6 +271,56 @@ template <class T, class I> QuarterFold<T> fold_to_quarter(I p, const I &q) {
         .eps = boost::math::constants::pi<T>() * (static_cast<T>(near) / static_cast<T>(two_q))};
 }
 
+/// sin and cos past a quadrant's start, from the sine s and cosine k of the rest.
+template <class T> HalfTurns<T> from_quadrant(std::int64_t quadrant, const T &s, const T &k) {
+    return {
+        .sin = quadrant == 0   ? s
+               : quadrant == 1 ? k
+               : quadrant == 2 ? T(-s)
+                               : T(-k),
+        .cos = quadrant == 0   ? k
+               : quadrant == 1 ? T(-s)
+               : quadrant == 2 ? T(-k)
+                               : s};
+}
+
+inline constexpr double kDegreesPerHalfTurn = 180.0;
+inline constexpr double kGradsPerHalfTurn = 200.0;
+inline constexpr double kDegreesPerFullTurn = 2.0 * kDegreesPerHalfTurn;
+inline constexpr double kGradsPerFullTurn = 2.0 * kGradsPerHalfTurn;
+
+/// A full turn in the argument's own unit, or 0 when the unit has no exact one.
+constexpr double turn_of(Calculator::AngleUnit unit) noexcept {
+    switch (unit) {
+    case Calculator::AngleUnit::DEG:
+        return kDegreesPerFullTurn;
+    case Calculator::AngleUnit::GRAD:
+        return kGradsPerFullTurn;
+    case Calculator::AngleUnit::RAD:
+    default:
+        return 0.0;
+    }
+}
+
+/// One trig function of a sine and cosine pair; tan at a zero cosine is a pole.
+template <class T> T trig_of(Calculator::TrigFn fn, const HalfTurns<T> &h) {
+    switch (fn) {
+    case Calculator::TrigFn::Sin:
+        return h.sin;
+    case Calculator::TrigFn::Cos:
+        return h.cos;
+    case Calculator::TrigFn::Tan:
+        break;
+    }
+    require(h.cos != 0);
+    return T(h.sin / h.cos);
+}
+
+inline BigComplex big_complex(const BigReal &re, const BigReal &im) {
+    return BigComplex(
+        tcalc::detail::BigComplexComponent(re), tcalc::detail::BigComplexComponent(im));
+}
+
 /// sin and cos of pi*t from its quarter-turn fold. int64 is the path taken and int256_t the
 /// fallback where the fold would overflow int64, because a wide-rational route measured 3.3x
 /// an int64 one.
@@ -286,16 +336,14 @@ template <class T> HalfTurns<T> fold_half_turns(const Rational &t) {
     // upper_half swap is the same identity applied a second time, at the finer pi/4 boundary.
     const T s = upper_half ? c0 : s0;
     const T k = upper_half ? s0 : c0;
-    return {
-        .sin = quadrant == 0   ? s
-               : quadrant == 1 ? k
-               : quadrant == 2 ? -s
-                               : -k,
-        .cos = quadrant == 0   ? k
-               : quadrant == 1 ? -s
-               : quadrant == 2 ? -k
-                               : s};
+    return from_quadrant(quadrant, s, k);
 }
+
+/// sin and cos of a radian argument past Boost's line (#260), reduced modulo pi/2 in a binary
+/// type wide enough for its integer part, the rest in BigReal. An integer, never 0 (msb), is read
+/// whole; a BigReal below 10^72 is held whole.
+HalfTurns<BigReal> wide_sin_cos(const boost::multiprecision::cpp_int &n);
+HalfTurns<BigReal> wide_sin_cos(const BigReal &x);
 
 /// floor(m^(1/q)) for m >= 2, q >= 2, over exact big integers. Only a floor estimate; the
 /// caller is what verifies r^q == m. Boost has an exact integer square root but no general
@@ -519,6 +567,20 @@ using BigStep = boost::multiprecision::cpp_int (*)(
 /// 1 ms, most of it Boost's division in each gcd step.
 inline constexpr std::size_t kMaxIntBits = 16384;
 
+/// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
+/// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
+/// (2^{265} loses its last 7 digits).
+inline constexpr int kExactBigDigits = 72;
+
+/// |x| of a finite, whole x, read from the digits BigReal holds.
+boost::multiprecision::cpp_int whole_of(const BigReal &x);
+/// |x| at or past 10^kExactBigDigits (an infinity too): a BigReal there may be a rounded integer,
+/// an integer built exactly is one BigReal would round.
+template <class T> bool past_exact_digits(const T &x) {
+    static const T kRoundedFrom = boost::multiprecision::pow(T(kDecimalBase), kExactBigDigits);
+    return T(boost::multiprecision::abs(x)) >= kRoundedFrom;
+}
+
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
 /// A whole magnitude: an Int64, a whole double, or a whole BigReal below 10^72, from where a
@@ -560,7 +622,7 @@ gcd_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint6
 /// A multiple of m^e, so past kMaxIntBits too, unless the fold is 0.
 boost::multiprecision::cpp_int
 lcm_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint64_t e);
-/// An Int64 when it fits, else its text rounded to a BigReal; past kMaxIntBits it throws
+/// An Int64 when it fits, else its text rounded to a BigReal, signed; past kMaxIntBits it throws
 /// kNeedsMultiprecision.
 CollectionItem item_of(const boost::multiprecision::cpp_int &n);
 

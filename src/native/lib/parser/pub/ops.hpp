@@ -958,6 +958,9 @@ enum class Trait : std::uint8_t {
     ExactFraction,
     /// The Rational kernel's throw is the error: the double path would check ln(0)'s zero again.
     RationalFinal,
+    /// The op reads its first operand's lowest digits, a remainder or a turn: past 10^72 a BigReal
+    /// may have lost them, and the answer is the multiprecision mode's.
+    ReadsLowDigits,
     Count,
 };
 using TraitMask = std::uint8_t;
@@ -1191,7 +1194,10 @@ inline constexpr std::array kOpRows = {
                 c, std::get<Rational>(args[0]), Rational(degree.denominator(), degree.numerator()));
         }),
     with_retry_arm(
-        with_trait(binary(OpId::Mod, TCALC_CALL(mod)), Trait::ExactZero), detail::retry_in_big),
+        with_trait(
+            with_trait(binary(OpId::Mod, TCALC_CALL(mod)), Trait::ExactZero),
+            Trait::ReadsLowDigits),
+        detail::retry_in_big),
     with_retry_arm(
         with_trait(
             with_range(
@@ -1201,9 +1207,9 @@ inline constexpr std::array kOpRows = {
         detail::retry_in_big),
 
     // trig, angle-taking
-    unary_angle(OpId::Sin, TCALC_CALL(sin)),
-    unary_angle(OpId::Cos, TCALC_CALL(cos)),
-    unary_angle(OpId::Tan, TCALC_CALL(tan)),
+    with_trait(unary_angle(OpId::Sin, TCALC_CALL(sin)), Trait::ReadsLowDigits),
+    with_trait(unary_angle(OpId::Cos, TCALC_CALL(cos)), Trait::ReadsLowDigits),
+    with_trait(unary_angle(OpId::Tan, TCALC_CALL(tan)), Trait::ReadsLowDigits),
     with_domain(
         unary_angle(OpId::Asin, TCALC_CALL(asin)),
         [](const auto &x, const auto &) {
@@ -1217,7 +1223,7 @@ inline constexpr std::array kOpRows = {
             return abs(x) > 1.0;
         }),
     unary_angle(OpId::Atan, TCALC_CALL(atan)),
-    unary_angle(OpId::Polar, TCALC_CALL(polar)),
+    with_trait(unary_angle(OpId::Polar, TCALC_CALL(polar)), Trait::ReadsLowDigits),
 
     // hyperbolic / transcendental
     unary(OpId::Sinh, TCALC_CALL(sinh)),
