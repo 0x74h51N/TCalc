@@ -23,7 +23,7 @@ else
   OS=""
   echo "Unsupported OS: system packages are not installed. Install these yourself:"
   echo "  python3.14 with its headers and venv, cmake, ninja, a C++20 compiler,"
-  echo "  Boost 1.90 or newer, entr, run-clang-tidy"
+  echo "  Boost 1.90 or newer, entr"
 fi
 
 if [[ "$OS" == "macos" ]] && ! command -v brew >/dev/null 2>&1; then
@@ -81,7 +81,6 @@ case $OS in
   check_and_ins "gcc-c++"
   check_and_ins "boost-devel"
   check_and_ins "python3.14-devel"
-  check_and_ins "clang-tools-extra"
   # Qt xcb platform plugin (Qt >= 6.5)
   check_and_ins "xcb-util-cursor"
   ;;
@@ -91,8 +90,6 @@ case $OS in
   check_and_ins "libboost-dev"
   check_and_ins "python3.14-dev"
   check_and_ins "python3.14-venv"
-  # run-clang-tidy (clang-tidy itself is pinned in the venv)
-  check_and_ins "clang-tidy"
   # Qt xcb platform plugin (Qt >= 6.5)
   check_and_ins "libxcb-cursor0"
   ;;
