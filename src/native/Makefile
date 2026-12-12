@@ -50,19 +50,23 @@ cpp-format-check:
 	@$(CLANG_FORMAT) --dry-run --Werror $(CPP_FORMAT_FILES)
 
 BASE_REF ?= origin/master
+# The drivers come with the pinned clang-tidy; files past the header filter of .clang-tidy are not reported
+TIDY_ARGS := -clang-tidy-binary $(abspath $(CLANG_TIDY)) -config-file=$(CURDIR)/.clang-tidy \
+	-extra-arg=-w -quiet -j $(shell nproc) $(CPP_TIDY_WARNS)
 
-cpp-tidy:
-	@if [ ! -f "$(BUILD_DIR)/compile_commands.json" ]; then \
-	  $(MAKE) configure; \
-	fi
-	@BUILD_DIR="$(CURDIR)/$(BUILD_DIR)" ROOT="$(ROOT)" CLANG_TIDY="$(abspath $(CLANG_TIDY))" CPP_TIDY_WARNS="$(CPP_TIDY_WARNS)" bash "$(ROOT)/scripts/cpp_tidy"
+$(BUILD_DIR)/compile_commands.json:
+	$(MAKE) configure
 
-cpp-tidy-diff:
-	@if [ ! -f "$(BUILD_DIR)/compile_commands.json" ]; then \
-	  $(MAKE) configure; \
-	fi
-	@BUILD_DIR="$(CURDIR)/$(BUILD_DIR)" ROOT="$(ROOT)" CLANG_TIDY="$(abspath $(CLANG_TIDY))" CPP_TIDY_WARNS="$(CPP_TIDY_WARNS)" BASE_REF="$(BASE_REF)" bash "$(ROOT)/scripts/cpp_tidy" --diff
+cpp-tidy: $(BUILD_DIR)/compile_commands.json
+	$(dir $(CLANG_TIDY))run-clang-tidy.py -p $(BUILD_DIR) $(TIDY_ARGS) '/src/native/(lib|python)/'
 
+# Only the lines the branch changed since it left BASE_REF
+cpp-tidy-diff: SHELL := /bin/bash
+cpp-tidy-diff: .SHELLFLAGS := -o pipefail -c
+cpp-tidy-diff: $(BUILD_DIR)/compile_commands.json
+	git diff -U0 --relative $(BASE_REF)...HEAD -- lib python \
+		| $(dir $(CLANG_TIDY))clang-tidy-diff.py -p1 -regex '(lib|python)/.*' -only-check-in-db \
+			-path $(BUILD_DIR) $(TIDY_ARGS)
 
 stub-gen: $(SO_FILE)
 	PYTHONPATH=$(ROOT)/src $(PYTHON) -m pybind11_stubgen calc_native -o $(STUBS_DIR)
