@@ -255,7 +255,7 @@ jobs:
           . .venv/bin/activate
           python -m pip install "pip>=26.2,<26.3"
           # Same pins as pyproject; run-clang-tidy comes from the apt clang-tidy
-          pip install "pybind11>=3.1,<3.2" "clang-tidy>=21.1,<21.2"
+          pip install "pybind11>=3.1,<3.2" "clang-tidy>=22.1,<22.2"
 
       - name: Cache Boost headers
         id: boost-cache

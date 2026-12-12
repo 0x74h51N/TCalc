@@ -41,13 +41,6 @@ else
     | grep -E '\.(c|cc|cpp|cxx|h|hpp)$' || true)"
 fi
 
-# A diff reports the headers the branch changed, not every header its files include.
-if [[ "$MODE" == "diff" ]]; then
-  CHANGED_HEADERS="$(grep -E '\.(h|hpp)$' <<<"$FILES" | sed 's/[.]/\\./g' | paste -sd'|' || true)"
-  HEADER_FILTER="${CHANGED_HEADERS:+.*/($CHANGED_HEADERS)\$}"
-  HEADER_FILTER="${HEADER_FILTER:-^\$}"
-fi
-
 if [[ -z "${FILES// }" ]]; then
   echo "No matching files, skipping clang-tidy"
   exit 0
@@ -57,10 +50,25 @@ echo "clang-tidy mode: $MODE"
 echo "$FILES"
 
 # From clang-tidy 22 a run from the root enables no check without the config named.
-run-clang-tidy -p "$BUILD_DIR" -j "$(nproc)" -quiet \
-  -clang-tidy-binary "$CLANG_TIDY" \
-  -config-file="src/native/.clang-tidy" \
-  -extra-arg=-w \
-  -header-filter="$HEADER_FILTER" \
-  $CPP_TIDY_WARNS \
-  $FILES
+TIDY_CONFIG="src/native/.clang-tidy"
+
+if [[ "$MODE" == "full" ]]; then
+  run-clang-tidy -p "$BUILD_DIR" -j "$(nproc)" -quiet \
+    -clang-tidy-binary "$CLANG_TIDY" \
+    -config-file="$TIDY_CONFIG" \
+    -extra-arg=-w \
+    -header-filter="$HEADER_FILTER" \
+    $CPP_TIDY_WARNS \
+    $FILES
+else
+  # A diff reports only the lines the branch changed: clang-tidy-diff, which comes with the
+  # pinned clang-tidy, turns git diff's hunks into clang-tidy's line filter.
+  # shellcheck disable=SC2086
+  git diff -U0 "$BASE_SHA...HEAD" -- $FILES \
+    | "$(dirname "$CLANG_TIDY")/clang-tidy-diff.py" -p1 -path "$BUILD_DIR" -only-check-in-db \
+      -j "$(nproc)" -quiet \
+      -clang-tidy-binary "$CLANG_TIDY" \
+      -config-file="$TIDY_CONFIG" \
+      -extra-arg=-w \
+      $CPP_TIDY_WARNS
+fi
