@@ -26,7 +26,7 @@ dev = [
   "pybind11-stubgen>=3.0,<3.1",
   "ruff==0.17.5",
   "clang-format>=21.1,<21.2",
-  "clang-tidy>=21.1,<21.2",
+  "clang-tidy>=22.1,<22.2",
   "pytest>=9.1,<9.2",
   "python-flint>=0.9,<0.10",
   "pytest-benchmark>=5.3,<5.4",
