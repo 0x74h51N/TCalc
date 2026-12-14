@@ -36,6 +36,6 @@ Two kinds of docs, read at different times. Neither is read again in the same se
 - To look at a case or check a reference value (TCalc, Boost or `python-flint`), use the probe tools ([probe.md](../../probe.md)) instead of writing a manual script or an inline `python -c`. When the probe tools lack an API or reference call, add it to the probe frame as a permanent command or option (never via `eval()`) and document it in `docs/probe.md`. A throwaway script is allowed only for what the probe frame genuinely cannot reach, and the finding must state why.
 - Run the narrowest check that answers the question: one test file or one test, not the whole suite. The whole suite runs in the pre-push hook.
 - Do not paste or re-read large outputs; filter them (`grep`, `tail`, `-q`) to what answers the question.
-- Two failed attempts at the same problem end it ([psychosis](psychosis.md#the-four-failures), perseveration).
+- Two failed attempts at the same problem end it ([psychosis](psychosis.md#the-five-failures), perseveration).
 - Answer the question that was asked. A short question gets a short answer, not a survey of options that will not be pursued.
 - Do not start subagents unless the human agent asks for them. Each one starts cold and pays again for context the session already has.

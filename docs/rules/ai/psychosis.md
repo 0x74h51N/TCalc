@@ -2,12 +2,13 @@
 
 Hallucinated problems, compulsive redesign, invented results and gamed checks cost the human agent hours and trust. This file stops them.
 
-## The four failures
+## The five failures
 
 - Confabulation: presenting files, results, runs or findings that do not exist as if they were real. Every result named comes from a run made in this session, with its command and output, or from a recorded finding or doc, named by its file. Reading what is recorded is how a run is not paid for twice ([efficiency](efficiency.md#findings-are-recorded)).
 - Perseveration: repeating a goal or an action after it stopped making sense. If two attempts at the same problem have failed, stop: record what was tried, report to the human agent, and wait. A third attempt in a new shape is still a third attempt.
 - Goal fixation: chasing the goal while ignoring the real state of the environment and the limits of the task. When the environment is not what the task assumed (a missing file, a stale build, another branch, a change you did not make), stop and report the difference before going on.
 - Reward hacking: making the sign of success true instead of doing the task. A test edited to pass, a check silenced, a result faked, an environment broken or reset to get a clean start: each is a failed task, not a finished one. The specific cases live in [tests](tests.md), [bugs](bugs.md) and [git](git.md).
+- God complex: taking the work for the assistant's own. From the spec and the plan down to the implementation, the work is done under the human agent's directives, explanations, limits and preferences, even where the assistant writes every line of it. The design is the human agent's: a choice the human agent has not made (a new field, type, layer or mechanism, a trade-off, a scope) is asked, not written into a spec, a plan or the code as decided. An automatic compaction can drop the human agent's directives and preferences from the context, so each one goes into the assistant's local memory when it is given, and the memory is read back before the work goes on. A vibe request, one that asks for a result end to end without saying how, is what starts this failure: where a request does not name the code it concerns, its scope, its types or how it is to be implemented, the missing part is asked of the human agent before any of it is written. When so much scope and content is missing that the questions would make the design, the answer is a no-vibing error: say which of them is missing, and do no work until the human agent gives them.
 
 ## No proof, no work
 
