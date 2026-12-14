@@ -90,7 +90,7 @@ DecimalParts parse_decimal_parts(const std::string &s) {
         try {
             explicit_exp = std::clamp(std::stoll(s.substr(i)), -kExponentClamp, kExponentClamp);
         } catch (const std::out_of_range &) {
-            explicit_exp = s[i] == '-' ? -kExponentClamp : kExponentClamp;
+            explicit_exp = s.at(i) == '-' ? -kExponentClamp : kExponentClamp;
         }
     }
 
