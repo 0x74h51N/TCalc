@@ -589,6 +589,22 @@ def _eval(expr: str) -> object:
             "(1e400i)^{2}", "BigComplex", "-1e+800+0i", id="imaginary-literal-past-double-squared"
         ),
         param("1e400+1e400i", "BigComplex", "1e+400+1e+400i", id="bigreal-plus-imaginary-literal"),
+        # ----------------------------
+        # a literal at the edge of BigReal's exponent range (#333)
+        # ----------------------------
+        param(
+            "1e288230376151711744",
+            "BigReal",
+            "1e+288230376151711744",
+            id="literal-at-bigreal-max-exponent",
+        ),
+        param(
+            "1.5e-9999999999999999999999", "float", 0.0, id="dot-literal-exponent-past-int64-min"
+        ),
+        param("1.5e-9223372036854775808", "float", 0.0, id="dot-literal-exponent-int64-min"),
+        param(
+            "0.0e9999999999999999999999", "float", 0.0, id="zero-dot-literal-exponent-past-int64"
+        ),
         param("1e200i*1e200i", "BigComplex", "-1e+400+0i", id="complex-mul-overflow"),
         param("1e-200i*1e-200i", "BigComplex", "-1e-400+0i", id="complex-mul-underflow"),
         param("(2i)^{2000}", "BigComplex", "1.148130695274255e+602+0i", id="complex-pow-overflow"),
@@ -1206,6 +1222,54 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
             "e^{ln([1,2])}",
             "not defined for a list or point",
             id="log-inverse-keeps-ln-of-list-error",
+        ),
+        # ----------------------------
+        # a literal past BigReal's exponent range has no value here (#333)
+        # ----------------------------
+        param(
+            "1.5e9999999999999999999999",
+            "Invalid expression: Undefined",
+            id="dot-literal-exponent-past-int64",
+        ),
+        param(
+            "1e9999999999999999999999",
+            "Invalid expression: Undefined",
+            id="literal-exponent-past-int64",
+        ),
+        param(
+            "1.5E9999999999999999999999",
+            "Invalid expression: Undefined",
+            id="dot-literal-capital-exponent-past-int64",
+        ),
+        param(
+            "1.5e9223372036854775808",
+            "Invalid expression: Undefined",
+            id="dot-literal-exponent-int64-max-plus-one",
+        ),
+        param(
+            "15e9223372036854775807",
+            "Invalid expression: Undefined",
+            id="literal-digits-push-exponent-past-int64",
+        ),
+        param(
+            "1e1000000000000000000",
+            "Invalid expression: Undefined",
+            id="literal-exponent-past-bigreal-in-int64",
+        ),
+        param(
+            "1e288230376151711745",
+            "Invalid expression: Undefined",
+            id="literal-past-bigreal-max-exponent",
+        ),
+        param(
+            "1.5e9999999999999999999999i",
+            "Invalid expression: Undefined",
+            id="imaginary-literal-exponent-past-int64",
+        ),
+        param(
+            "2·1.5e9999999999999999999999",
+            "Invalid expression: Undefined",
+            id="dot-literal-exponent-past-int64-in-product",
         ),
         # ----------------------------
         # Variable assignment errors

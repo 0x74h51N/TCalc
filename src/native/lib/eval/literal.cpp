@@ -6,6 +6,7 @@
 
 #include "eval/pub/literal.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -16,6 +17,8 @@
 
 #include <boost/multiprecision/cpp_int.hpp>
 
+#include "calc/pub/error_messages.hpp"
+#include "calc/pub/errors.hpp"
 #include "parser/pub/consts.hpp"
 
 namespace tcalc::eval {
@@ -27,6 +30,10 @@ using BigInt = boost::multiprecision::cpp_int;
 /// A decimal whose adjusted exponent runs past int64's ~19 significant digits cannot fit a
 /// Rational, so the exact path bails at this magnitude.
 constexpr long long kMaxRationalExp = 18;
+
+/// A typed exponent is held within this, past BigReal's range whatever the digits beside it, and
+/// far enough from int64's edge that adding a digit count cannot overflow (#333).
+constexpr long long kExponentClamp = 2 * std::numeric_limits<BigReal>::max_exponent10;
 
 /// True when c is the imaginary unit's symbol or one of its aliases. Read from the
 /// constants table rather than hard-coded, so "i"/"I"/"j" stay in sync with consts.hpp.
@@ -80,7 +87,11 @@ DecimalParts parse_decimal_parts(const std::string &s) {
     long long explicit_exp = 0;
     if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
         ++i;
-        explicit_exp = std::stoll(s.substr(i));
+        try {
+            explicit_exp = std::clamp(std::stoll(s.substr(i)), -kExponentClamp, kExponentClamp);
+        } catch (const std::out_of_range &) {
+            explicit_exp = s.at(i) == '-' ? -kExponentClamp : kExponentClamp;
+        }
     }
 
     const std::string digit_string = int_part + frac_part;
@@ -89,6 +100,11 @@ DecimalParts parse_decimal_parts(const std::string &s) {
     const std::string digits =
         first_nonzero == std::string::npos ? "0" : digit_string.substr(first_nonzero);
     return {digits, exponent, neg};
+}
+
+/// The power of ten of the literal's leading digit: 1.5e3 and 15e2 are both 3.
+long long leading_exponent(const DecimalParts &parts) {
+    return parts.exponent + static_cast<long long>(parts.digits.size()) - 1;
 }
 
 /// digits * 10^abs(exp), computed with arbitrary precision so overflow past int64 is
@@ -105,8 +121,7 @@ BigInt pow10(long long exp) {
 /// numerator/denominator, so the caller falls back to the real reader.
 std::optional<Rational> exact_decimal(const std::string &s) {
     const DecimalParts parts = parse_decimal_parts(s);
-    const long long digit_count = static_cast<long long>(parts.digits.size());
-    const long long adjusted = parts.exponent + digit_count - 1;
+    const long long adjusted = leading_exponent(parts);
     if (adjusted > kMaxRationalExp || adjusted < -kMaxRationalExp)
         return std::nullopt;
 
@@ -165,6 +180,13 @@ Value parse_real(const std::string &s) {
         const bool literal_is_zero = literal_digits_are_zero(s);
         const bool float_ok = std::isfinite(f) && (f != 0.0 || literal_is_zero);
         if (!float_ok) {
+            // Boost's reader wraps an exponent near int64's edge into zero
+            // (15e9223372036854775807), so the range is read before the text reaches it.
+            const long long leading = leading_exponent(parse_decimal_parts(s));
+            if (leading > std::numeric_limits<BigReal>::max_exponent10)
+                throw CalculatorError(std::string(errmsg::kUndefined), ErrorKind::Invalid);
+            if (leading < std::numeric_limits<BigReal>::min_exponent10)
+                return Value{f}; // past BigReal too, so the double's zero
             try {
                 return Value{BigReal(s)};
             } catch (const std::exception &) {
