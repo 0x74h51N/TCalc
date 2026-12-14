@@ -127,7 +127,10 @@ inline std::string iterated_range_too_large(std::string_view op) {
     return std::string(op) + " range is too large to compute.";
 }
 
+/// A value TCalc has no number for.
+inline constexpr std::string_view kUndefined = "Undefined";
+
 /// An evaluation ran past its wall-clock budget and was stopped.
-inline constexpr std::string_view kEvalTimedOut = "Undefined";
+inline constexpr std::string_view kEvalTimedOut = kUndefined;
 
 } // namespace tcalc::errmsg
