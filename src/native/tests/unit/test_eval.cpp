@@ -21,6 +21,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
 #include "eval/internal/closed_forms.hpp"
@@ -152,6 +153,15 @@ constexpr auto kGrad = Calculator::AngleUnit::GRAD;
 /// Evaluate a source string the way the application does: tokenize, then eval_row.
 Value eval_text(const Calculator &c, const char *src, Calculator::AngleUnit u = kRad) {
     return eval_row(tcalc::parser::tokenize(src).tokens, c, u);
+}
+
+/// A literal as the evaluator reads it: the one number token tokenize gives.
+Value read_literal(const char *text) {
+    const auto branch = tcalc::parser::tokenize(text);
+    // 1.5e tokenizes to 1.5 and e, and would read as 1.5
+    if (branch.tokens.size() != 1)
+        throw std::logic_error(std::string("not one number token: ") + text);
+    return literal_value(std::get<tcalc::parser::NumberToken>(branch.tokens.front().data).value);
 }
 
 /// A whole row, assignment peel included: tokenize, then evaluate.
@@ -1252,18 +1262,65 @@ void unit_eval(TestContext &ctx) {
         {.id = "scientific past a double's digits is a BigReal",
          .input = "1.0000000000123456789e20",
          .expected = Value{BigReal("100000000001234567890")}},
-        {.id = "imaginary unit", .input = "i", .expected = Value{Complex(0.0, 1.0)}},
         {.id = "imaginary suffix", .input = "3i", .expected = Value{Complex(0.0, 3.0)}},
-        {.id = "imaginary prefix", .input = "i3", .expected = Value{Complex(0.0, 3.0)}},
-        {.id = "negative imaginary", .input = "-2i", .expected = Value{Complex(0.0, -2.0)}},
         {.id = "imaginary 2^53",
          .input = "9007199254740992i",
          .expected = Value{Complex(0.0, 9007199254740992.0)}},
+        {.id = "a zero with a large exponent is a double",
+         .input = "0.0e50",
+         .expected = Value{0.0}},
+        {.id = "a zero with a small exponent is exact",
+         .input = "0.0e-5",
+         .expected = Value{Rational(0)}},
+        {.id = "a dotted 10^18 is exact",
+         .input = "1.0e18",
+         .expected = Value{Rational(1000000000000000000)}},
+        {.id = "a dotted value past int64 is a double",
+         .input = "9.9e18",
+         .expected = Value{9.9e18}},
+        {.id = "a fraction past int64 digits is a double",
+         .input = "0.1000000000000000000",
+         .expected = Value{0.1}},
+        {.id = "trailing zeros a double holds",
+         .input = "1.000000000000000000000",
+         .expected = Value{1.0}},
+        {.id = "leading zeros of an integer", .input = "007", .expected = Value{std::int64_t{7}}},
+        {.id = "leading zeros of a decimal", .input = "007.5", .expected = Value{Rational(15, 2)}},
+        {.id = "an empty integer part", .input = ".5", .expected = Value{Rational(1, 2)}},
+        {.id = "an empty fraction", .input = "5.", .expected = Value{Rational(5)}},
+        {.id = "an empty fraction with an exponent",
+         .input = "1.e5",
+         .expected = Value{Rational(100000)}},
+        {.id = "an uppercase exponent without a dot", .input = "1E5", .expected = Value{100000.0}},
+        {.id = "an uppercase exponent with a dot",
+         .input = "2.5E3",
+         .expected = Value{Rational(2500)}},
+        {.id = "an empty integer part with an exponent",
+         .input = ".5e3",
+         .expected = Value{Rational(500)}},
+        {.id = "a plus exponent sign", .input = "1e+5", .expected = Value{100000.0}},
+        {.id = "a zero with an empty fraction", .input = "0.e0", .expected = Value{Rational(0)}},
+        {.id = "a dotted imaginary with an exponent",
+         .input = "1.5e-5i",
+         .expected = Value{Complex(0.0, 1.5e-5)}},
+        {.id = "a bare dot", .input = ".", .expected = Value{Rational(0)}},
+        {.id = "the smallest subnormal double stays a double",
+         .input = "5e-324",
+         .expected = Value{5e-324}},
+        {.id = "an uppercase E subnormal losing digits in double is a BigReal",
+         .input = "1.2345678901234E-320",
+         .expected = Value{BigReal("1.2345678901234e-320")}},
+        {.id = "a lowercase e subnormal losing digits in double is a BigReal",
+         .input = "1.2345678901234e-320",
+         .expected = Value{BigReal("1.2345678901234e-320")}},
+        {.id = "a dotted zero with an underflowing exponent past int64 is zero",
+         .input = "0.0e-99999999999999999999",
+         .expected = Value{0.0}},
     };
 
     for (const auto &tc : literal_cases) {
         test_detail::with_case(ctx, std::string("literal_value :: ") + tc.id, [&] {
-            EXPECT_EQ(ctx, literal_value(tc.input), tc.expected);
+            EXPECT_EQ(ctx, read_literal(tc.input), tc.expected);
         });
     }
 
@@ -1283,16 +1340,53 @@ void unit_eval(TestContext &ctx) {
          .input = "9007199254740993i",
          .expected = Arm::BigCx},
         {.id = "an imaginary int64 max", .input = "9223372036854775807i", .expected = Arm::BigCx},
-        {.id = "an imaginary int64 min", .input = "-9223372036854775808i", .expected = Arm::BigCx},
+        {.id = "a dotted literal whose integer is past int64",
+         .input = "12345678901234567890.5",
+         .expected = Arm::Big},
+        {.id = "leading zeros do not count toward the range",
+         .input = "01e288230376151711744",
+         .expected = Arm::Big},
+        {.id = "an integer past int64 is not a zero",
+         .input = "99999999999999999999e-400",
+         .expected = Arm::Big},
+        {.id = "a nonzero literal below the smallest subnormal is a BigReal",
+         .input = "1e-324",
+         .expected = Arm::Big},
+        {.id = "an imaginary subnormal losing digits in double is a BigComplex",
+         .input = "1.2345678901234E-320i",
+         .expected = Arm::BigCx},
     };
 
     for (const auto &tc : literal_arm_cases) {
         test_detail::with_case(ctx, std::string("literal_value :: ") + tc.id, [&] {
-            EXPECT_EQ(ctx, arm_of(literal_value(tc.input)), tc.expected);
+            EXPECT_EQ(ctx, arm_of(read_literal(tc.input)), tc.expected);
         });
     }
 
+    // Leading zeros do not count, and an exponent at int64's edge is clamped before the
+    // digit count is added to it.
+    test_detail::with_case(ctx, "literal_value :: past BigReal's range", [&] {
+        EXPECT_THROWS(ctx, read_literal("01e288230376151711745"));
+        EXPECT_THROWS(ctx, read_literal("11e9223372036854775807"));
+    });
+
+    // Only the arm is asserted, as the literal arm table did before the row moved here.
+    test_detail::with_case(ctx, "eval :: a negated imaginary int64 min is a BigComplex", [&] {
+        const Calculator c;
+        EXPECT_EQ(ctx, arm_of(eval_text(c, "-9223372036854775808i")), Arm::BigCx);
+    });
+
+    // A dotted decimal past double's max without an exponent promotes instead of returning inf
+    // (#346).
+    test_detail::with_case(
+        ctx, "literal_value :: dotted overflow without exponent is a BigReal", [&] {
+            const std::string huge = "1" + std::string(400, '0') + ".0";
+            EXPECT_EQ(ctx, arm_of(read_literal(huge.c_str())), Arm::Big);
+        });
+
     test_detail::with_case(ctx, "literal_value :: text that is not a number is rejected", [&] {
+        EXPECT_THROWS(ctx, literal_value(""));
+        EXPECT_THROWS(ctx, literal_value("i"));
         EXPECT_THROWS(ctx, literal_value("si"));
     });
 
@@ -1312,6 +1406,13 @@ void unit_eval(TestContext &ctx) {
 
     const std::vector<EvalCase> rpn_cases = {
         {.id = "a number", .input = "42", .expected = Value{std::int64_t{42}}},
+        {.id = "the imaginary unit", .input = "i", .expected = Value{Complex(0.0, 1.0)}},
+        {.id = "the imaginary unit before a number",
+         .input = "i3",
+         .expected = Value{Complex(0.0, 3.0)}},
+        {.id = "a negated imaginary literal",
+         .input = "-2i",
+         .expected = Value{Complex(0.0, -2.0)}},
         {.id = "precedence", .input = "2+3*4", .expected = Value{Rational(14)}},
         {.id = "a fraction", .input = "\\frac{1}{3}", .expected = Value{Rational(1, 3)}},
         {.id = "a root with no degree is square",
