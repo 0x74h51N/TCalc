@@ -84,6 +84,24 @@ ITERATED_SUM_BRUTE_EXPRESSIONS = {
 }
 
 
+# //// Literal reading in a brute loop \\\\\\\\\\\\\\\\\\
+# The brute loop reads its literals again every step. The tiers follow the brute bodies above
+# with their integers turned into decimal literals, more of them and on dearer paths of the
+# reader at each tier: a short decimal, a longer one, a dot with an exponent, and one past a
+# double's digits. sick is the worst body squared.
+_LITERAL_BODIES = {
+    "simple": "0.5n",
+    "medium": "(0.5n^{2}+1.5n)",
+    "complex": "((2.5n+1.5)^{3}+0.25n)",
+    "heavy": "(3.14159n+1.5e-5)^{4}(2.71828n-2.5e3)^{4}",
+    "sick": "((3.14159n+1.5e-5)^{4}(2.71828n-0.1234567890123456789012)^{4})^{2}",
+}
+ITERATED_LITERAL_EXPRESSIONS = {
+    tier: f"\\sum_{{n=1}}^{{{_ITERATED_BRUTE_RANGE}}} {body}"
+    for tier, body in _LITERAL_BODIES.items()
+}
+
+
 ITERATED_CLOSED_THRESHOLDS_MS = {
     "simple": 1,
     "medium": 2,
