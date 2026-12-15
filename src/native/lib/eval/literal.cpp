@@ -7,248 +7,216 @@
 #include "eval/pub/literal.hpp"
 
 #include <algorithm>
-#include <cctype>
+#include <array>
+#include <charconv>
 #include <cmath>
-#include <cstdlib>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 
-#include <boost/multiprecision/cpp_int.hpp>
-
+#include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
 #include "calc/pub/errors.hpp"
-#include "parser/pub/consts.hpp"
 
 namespace tcalc::eval {
 
 namespace {
 
-using BigInt = boost::multiprecision::cpp_int;
-
-/// A decimal whose adjusted exponent runs past int64's ~19 significant digits cannot fit a
-/// Rational, so the exact path bails at this magnitude.
-constexpr long long kMaxRationalExp = 18;
-
 /// A typed exponent is held within this, past BigReal's range whatever the digits beside it, and
 /// far enough from int64's edge that adding a digit count cannot overflow (#333).
 constexpr long long kExponentClamp = 2 * std::numeric_limits<BigReal>::max_exponent10;
 
-/// True when c is the imaginary unit's symbol or one of its aliases. Read from the
-/// constants table rather than hard-coded, so "i"/"I"/"j" stay in sync with consts.hpp.
-bool is_imag_unit_char(char c) {
-    const auto *spec = consts::const_spec(consts::ConstId::Imaginary);
-    if (spec->symbol.size() == 1 && spec->symbol[0] == c)
-        return true;
-    for (const auto &alias : spec->aliases)
-        if (alias.size() == 1 && alias[0] == c)
-            return true;
-    return false;
+/// Largest power of ten that fits a signed 64-bit integer (10^18 < INT64_MAX < 10^19).
+constexpr long long kMaxPowerOfTen = 18;
+
+constexpr auto kInt64Max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+constexpr __int128 kMaxInt64_128 = std::numeric_limits<std::int64_t>::max();
+
+constexpr auto make_powers_of_ten() {
+    std::array<std::int64_t, static_cast<std::size_t>(kMaxPowerOfTen) + 1> table{};
+    table[0] = 1;
+    for (std::size_t i = 1; i < table.size(); ++i) {
+        table[i] = table[i - 1] * kDecimalBase;
+    }
+    return table;
 }
 
-/// True when a literal's digits (ignoring sign, dot and any exponent) are all zero,
-/// i.e. the literal denotes zero rather than a value too small for a double to hold.
-bool literal_digits_are_zero(const std::string &s) {
-    const auto e_pos = s.find_first_of("eE");
-    const std::string_view mantissa =
-        e_pos == std::string::npos ? std::string_view(s) : std::string_view(s).substr(0, e_pos);
-    for (const char c : mantissa)
-        if (c >= '1' && c <= '9')
+constexpr auto kPowersOfTen = make_powers_of_ten();
+
+std::int64_t power_of_ten(long long exp) {
+    return kPowersOfTen[static_cast<std::size_t>(exp)];
+}
+
+struct UintRead {
+    std::string_view rest;
+    bool fits_int64 = false;
+};
+
+/// Parse leading unsigned digits into out; 0 digits yields rest == text and fits_int64 == true.
+UintRead read_uint(std::string_view text, std::uint64_t &out) {
+    out = 0;
+    const char *const end = std::to_address(text.end());
+    const auto [ptr, ec] = std::from_chars(text.data(), end, out);
+    return {std::string_view(ptr, end), ec != std::errc::result_out_of_range && out <= kInt64Max};
+}
+
+bool read_clamped_exponent(std::string_view text, long long &out) {
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-')) {
             return false;
+        }
+    }
+    long long raw = 0;
+    const char *const end = std::to_address(text.end());
+    const auto [ptr, ec] = std::from_chars(text.data(), end, raw);
+    if (ptr != end || ec == std::errc::invalid_argument) {
+        return false;
+    }
+    if (ec == std::errc::result_out_of_range) {
+        out = text.starts_with('-') ? -kExponentClamp : kExponentClamp;
+        return true;
+    }
+    out = std::clamp(raw, -kExponentClamp, kExponentClamp);
     return true;
 }
 
-/// A decimal literal split the way Decimal does: significant digits (leading zeros
-/// stripped, "0" for a zero value) and the power of ten applied to them, so that the
-/// value equals `digits * 10^exponent`.
-struct DecimalParts {
-    std::string digits;
-    long long exponent = 0;
-    bool negative = false;
-};
-
-DecimalParts parse_decimal_parts(const std::string &s) {
-    std::size_t i = 0;
-    bool neg = false;
-    if (i < s.size() && (s[i] == '+' || s[i] == '-')) {
-        neg = s[i] == '-';
-        ++i;
-    }
-    std::string int_part;
-    while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])))
-        int_part += s[i++];
-    std::string frac_part;
-    if (i < s.size() && s[i] == '.') {
-        ++i;
-        while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])))
-            frac_part += s[i++];
-    }
-    long long explicit_exp = 0;
-    if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
-        ++i;
-        try {
-            explicit_exp = std::clamp(std::stoll(s.substr(i)), -kExponentClamp, kExponentClamp);
-        } catch (const std::out_of_range &) {
-            explicit_exp = s.at(i) == '-' ? -kExponentClamp : kExponentClamp;
-        }
-    }
-
-    const std::string digit_string = int_part + frac_part;
-    const long long exponent = explicit_exp - static_cast<long long>(frac_part.size());
-    const auto first_nonzero = digit_string.find_first_not_of('0');
-    const std::string digits =
-        first_nonzero == std::string::npos ? "0" : digit_string.substr(first_nonzero);
-    return {digits, exponent, neg};
-}
-
-/// The power of ten of the literal's leading digit: 1.5e3 and 15e2 are both 3.
-long long leading_exponent(const DecimalParts &parts) {
-    return parts.exponent + static_cast<long long>(parts.digits.size()) - 1;
-}
-
-/// digits * 10^abs(exp), computed with arbitrary precision so overflow past int64 is
-/// detected exactly rather than wrapping.
-BigInt pow10(long long exp) {
-    BigInt result(1);
-    for (long long i = 0; i < exp; ++i)
-        result *= kDecimalBase;
-    return result;
-}
-
-/// The exact-fraction path for a decimal literal: Rational(num, den) with Boost
-/// reducing by GCD. Returns nullopt when the fraction could not fit an int64
-/// numerator/denominator, so the caller falls back to the real reader.
-std::optional<Rational> exact_decimal(const std::string &s) {
-    const DecimalParts parts = parse_decimal_parts(s);
-    const long long adjusted = leading_exponent(parts);
-    if (adjusted > kMaxRationalExp || adjusted < -kMaxRationalExp)
+/// Exact Rational path for a dotted real literal whose unscaled value and power of ten fit int64.
+std::optional<Rational>
+try_dotted_rational(std::uint64_t whole, bool whole_fits, std::string_view after_dot) {
+    if (!whole_fits) {
         return std::nullopt;
-
-    const BigInt coeff(parts.digits);
-    BigInt num;
-    BigInt den;
-    if (parts.exponent >= 0) {
-        num = coeff * pow10(parts.exponent);
-        den = 1;
-    } else {
-        num = coeff;
-        den = pow10(-parts.exponent);
     }
-    if (parts.negative)
-        num = -num;
-
-    static const BigInt kMax(std::numeric_limits<std::int64_t>::max());
-    static const BigInt kMin(std::numeric_limits<std::int64_t>::min());
-    if (num > kMax || num < kMin || den > kMax)
+    std::uint64_t fraction = 0;
+    const auto [after_frac, frac_fits] = read_uint(after_dot, fraction);
+    if (!frac_fits) {
         return std::nullopt;
+    }
+    const auto frac_len = static_cast<long long>(after_dot.size() - after_frac.size());
 
-    return Rational(num.convert_to<std::int64_t>(), den.convert_to<std::int64_t>());
+    long long exp = 0;
+    if (!after_frac.empty()) {
+        if ((!after_frac.starts_with('e') && !after_frac.starts_with('E')) ||
+            !read_clamped_exponent(after_frac.substr(1), exp)) {
+            return std::nullopt;
+        }
+    }
+
+    __int128 coeff = fraction;
+    if (whole != 0) {
+        if (frac_len > kMaxPowerOfTen) {
+            return std::nullopt;
+        }
+        coeff += static_cast<__int128>(whole) * power_of_ten(frac_len);
+    }
+
+    const long long power = exp - frac_len;
+    if (power < -kMaxPowerOfTen || power > kMaxPowerOfTen || coeff > kMaxInt64_128) {
+        return std::nullopt;
+    }
+
+    if (power < 0) {
+        return Rational(static_cast<std::int64_t>(coeff), power_of_ten(-power));
+    }
+    const __int128 num = coeff * power_of_ten(power);
+    if (num > kMaxInt64_128) {
+        return std::nullopt;
+    }
+    return Rational(static_cast<std::int64_t>(num));
 }
 
-/// The real reader: no '.' and no 'e' is an integer (int64, or BigReal past int64's
-/// range); otherwise a double, promoted to BigReal when the literal has an exponent
-/// and the double came out non-finite, or came out zero although the literal is not
-/// itself zero (an underflow, the reason 1e-400 must not collapse to 0.0), or carries
-/// more digits than the double does.
-Value parse_real(const std::string &s) {
-    const bool has_dot = s.find('.') != std::string::npos;
-    const bool has_e = s.find('e') != std::string::npos || s.find('E') != std::string::npos;
-
-    if (!has_dot && !has_e) {
-        try {
-            std::size_t pos = 0;
-            const long long v = std::stoll(s, &pos);
-            if (pos == s.size())
-                return Value{static_cast<std::int64_t>(v)};
-        } catch (const std::exception &) {
-            return Value{BigReal(s)}; // too many digits for int64; BigReal holds it
-        }
-        return Value{BigReal(s)};
+/// Leading base-10 power of a literal whose double conversion overflowed or underflowed.
+long long leading_power(std::string_view number) {
+    const auto e_pos = number.find_first_of("eE");
+    const std::string_view mantissa = number.substr(0, e_pos);
+    long long exp = 0;
+    if (e_pos != std::string_view::npos) {
+        read_clamped_exponent(number.substr(e_pos + 1), exp);
     }
-
-    // strtod, not stod: over/underflow must not throw, it must report through the
-    // result itself (inf, or a finite zero), the same way Python's float(s) never
-    // raises for either case.
-    char *end = nullptr;
-    const double f = std::strtod(s.c_str(), &end);
-    // c_str is null-terminated, so a fully consumed literal leaves end on the '\0'.
-    if (*end != '\0')
-        return Value{BigReal(s)};
-
-    if (has_e) {
-        const bool literal_is_zero = literal_digits_are_zero(s);
-        const bool float_ok = std::isfinite(f) && (f != 0.0 || literal_is_zero);
-        if (!float_ok) {
-            // Boost's reader wraps an exponent near int64's edge into zero
-            // (15e9223372036854775807), so the range is read before the text reaches it.
-            const long long leading = leading_exponent(parse_decimal_parts(s));
-            if (leading > std::numeric_limits<BigReal>::max_exponent10)
-                throw CalculatorError(std::string(errmsg::kUndefined), ErrorKind::Invalid);
-            if (leading < std::numeric_limits<BigReal>::min_exponent10)
-                return Value{f}; // past BigReal too, so the double's zero
-            try {
-                return Value{BigReal(s)};
-            } catch (const std::exception &) {
-                return Value{f}; // BigReal could not parse it either; keep the double
-            }
-        }
+    const auto dot = std::min(mantissa.find('.'), mantissa.size());
+    const auto first_nz = mantissa.find_first_not_of("0.");
+    if (first_nz == std::string_view::npos) {
+        return 0;
     }
-    // The double holds the literal only when its shortest decimal is the literal's value;
-    // 0.1234567890123456789012 has more digits than a double carries (#264). Up to digits10
-    // digits it always is, and the iterated brute loop reads its literals every step.
-    if (tcalc::detail::significant_digits(s) > std::numeric_limits<double>::digits10) {
-        if (BigReal exact(s); exact != to_big(f))
+    if (first_nz < dot) {
+        return exp + static_cast<long long>(dot - first_nz) - 1;
+    }
+    return exp - static_cast<long long>(first_nz - dot);
+}
+
+Value real_double_or_big(std::string_view number) {
+    double d = 0.0;
+    const char *const end = std::to_address(number.end());
+    const auto [ptr, ec] = std::from_chars(number.data(), end, d);
+    if (ptr != end || ec == std::errc::invalid_argument) {
+        // Non-numeric fallback tokens ("€", "si", "") let Boost throw its runtime error
+        // (TODO(#347)).
+        return Value{BigReal(std::string(number))};
+    }
+    if (ec == std::errc::result_out_of_range) {
+        const long long leading = leading_power(number);
+        if (leading > std::numeric_limits<BigReal>::max_exponent10) {
+            throw CalculatorError(std::string(errmsg::kUndefined), ErrorKind::Invalid);
+        }
+        if (leading < std::numeric_limits<BigReal>::min_exponent10) {
+            return Value{0.0};
+        }
+        return Value{BigReal(std::string(number))};
+    }
+    // digits10 holds only for normal doubles; a subnormal can lose digits below that (#264, #345).
+    if (std::fpclassify(d) == FP_SUBNORMAL ||
+        tcalc::detail::significant_digits(number) > std::numeric_limits<double>::digits10) {
+        if (BigReal exact{std::string(number)}; exact != to_big(d)) {
             return Value{exact};
+        }
     }
-    return Value{f};
+    return Value{d};
+}
+
+Value lift_imaginary(const Value &real) {
+    if (const auto *i = std::get_if<std::int64_t>(&real)) {
+        return past_exact_int(real) ? Value{calc_detail::big_complex(BigReal(0), to_big(*i))}
+                                    : Value{Complex(0.0, to_double(*i))};
+    }
+    if (const auto *d = std::get_if<double>(&real)) {
+        return Value{Complex(0.0, *d)};
+    }
+    return Value{calc_detail::big_complex(BigReal(0), std::get<BigReal>(real))};
 }
 
 } // namespace
 
 Value literal_value(std::string_view text) {
-    std::string s(text);
-    if (s.empty())
-        return parse_real(s);
-
-    if (is_imag_unit_char(s.front()))
-        s = s.substr(1) + s.front();
-
-    if (is_imag_unit_char(s.back())) {
-        const std::string real_part = s.substr(0, s.size() - 1);
-        double magnitude = 1.0;
-        if (!real_part.empty()) {
-            // parse_real only ever returns an Int64, Double or BigReal. A BigReal, or an Int64
-            // past 2^53, is a value a double cannot carry exactly, so it keeps its magnitude
-            // the way `i·1e400` does.
-            const Value real = parse_real(real_part);
-            if (const auto *i = std::get_if<std::int64_t>(&real)) {
-                if (past_exact_int(real))
-                    return Value{BigComplex(0, detail::BigComplexComponent(to_big(*i)))};
-                magnitude = to_double(*i);
-            } else if (const auto *d = std::get_if<double>(&real))
-                magnitude = to_double(*d);
-            else
-                return Value{BigComplex(0, detail::BigComplexComponent(std::get<BigReal>(real)))};
-        }
-        return Value{Complex(0.0, magnitude)};
+    const bool imaginary = !text.empty() && text.back() == 'i';
+    if (imaginary) {
+        text.remove_suffix(1);
+    }
+    if (text.empty()) {
+        return Value{BigReal("")};
     }
 
-    if (s.find('.') == std::string::npos) {
-        try {
-            std::size_t pos = 0;
-            const long long v = std::stoll(s, &pos);
-            if (pos == s.size())
-                return Value{static_cast<std::int64_t>(v)};
-        } catch (const std::exception &) {
-            return parse_real(s); // too big for int64; the real reader promotes it
-        }
-        return parse_real(s);
+    std::uint64_t whole = 0;
+    const auto [rest, whole_fits] = read_uint(text, whole);
+    if (rest.empty()) {
+        const Value real = whole_fits ? Value{static_cast<std::int64_t>(whole)}
+                                      : Value{BigReal(std::string(text))};
+        return imaginary ? lift_imaginary(real) : real;
     }
 
-    if (const auto exact = exact_decimal(s))
-        return Value{*exact};
-    return parse_real(s);
+    if (!imaginary && rest.starts_with('.')) {
+        if (const auto exact = try_dotted_rational(whole, whole_fits, rest.substr(1))) {
+            return Value{*exact};
+        }
+    }
+
+    const Value real = real_double_or_big(text);
+    return imaginary ? lift_imaginary(real) : real;
 }
 
 } // namespace tcalc::eval
