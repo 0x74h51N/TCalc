@@ -1,0 +1,185 @@
+# Direct `<charconv>` Literal Reading Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Replace `literal.cpp`'s `DecimalParts` parser loop, `cpp_int` `pow10` loop, `stoll` exceptions and `strtod` scans with direct C++20 `<charconv>` (`std::from_chars` on `uint64_t`, `long long` and `double`) conversions over `std::string_view`, then measure micro, collection and iterated benchmarks against the `5d09a31` baseline with noise controls.
+
+**Architecture:** `tokenize` and `NumberToken` stay untouched. `tcalc::detail::significant_digits` (`src/native/lib/value.hpp`) widens to `std::string_view` (`e` and `E`, zero allocations), and `tcalc::eval::literal_value(std::string_view)` converts directly in one `<charconv>` pass for integers and `double`/scientific/imaginary literals or bounded slice `<charconv>` + `__int128` `kPowersOfTen` lookup for dotted `Rational` literals, lifting imaginary arms via `calc_detail::big_complex`.
+
+**Tech Stack:** C++20 (`CMAKE_CXX_STANDARD 20`, `CMAKE_CXX_EXTENSIONS OFF`, GCC 16, `-Wall -Wextra -Wconversion -Wsign-conversion -Wold-style-cast`), `<charconv>`, `__int128`, Boost.Multiprecision, pytest-benchmark.
+
+**Spec:** `docs/superpowers/specs/2026-12-14-number-token-parts-design.md`
+
+## Global Constraints
+
+- `tokenize`, `NumberToken`, the UI, the expression node, the LaTeX parser, Python production code, history, pickle state and `.pyi` stubs do not change.
+- No intermediate parser struct (`DecimalParts`, `LiteralParts`) and no character-by-character string-building loop, `cpp_int`, `stoll` or `strtod` in `src/native/lib/eval/literal.cpp`.
+- No pointer arithmetic in `src/native/lib/` (`cppcoreguidelines-pro-bounds-pointer-arithmetic`, enforced as an error by `src/native/.clang-tidy`): pass `(view.data(), std::to_address(view.end()))` to `std::from_chars` and slice results with C++20 iterator-pair `std::string_view(first, ptr)` and `std::string_view(ptr, last)` (no `ptr - first` or `ptr + 1`).
+- No magic numbers in `src/native/lib/` (`cppcoreguidelines-avoid-magic-numbers`): keep `kExponentClamp` and `constexpr long long kMaxPowerOfTen = 18` as named `constexpr` constants, and build `kPowersOfTen` ($10^0$ to $10^{18}$) from `kDecimalBase` (`src/native/lib/types.hpp`).
+- Imaginary construction reuses existing `calc_detail::big_complex` (`src/native/lib/calc/internal/helpers.hpp`), `past_exact_int`, `to_big` and `to_double` (`src/native/lib/value.hpp`).
+- No defensive dead `try / catch` fallback without a concrete input (`docs/rules/ai/bugs.md`).
+- No commit without showing the diff to the human agent and receiving explicit approval. Never run clang-tidy directly.
+
+## Review Focus
+
+- Subnormal double vs underflow-to-zero boundary (`5e-324` stays `Arm::Double` `5e-324` as `min(5e-324, 1)` requires; `1e-324` underflows double to `0.0` and promotes to `Arm::Big` `BigReal("1e-324")`).
+- Dotted zero with huge negative exponent (`0.0e-99999999999999999999` returns `Value{0.0}`, `Arm::Double`, not `BigReal` or `Undefined`).
+- 401-digit dotted decimal without `e` (`1` + 400 `'0'`s + `".0"`, #346: `from_chars(double)` reports `result_out_of_range` and promotes to `Arm::Big` instead of `float inf`).
+- Lossy subnormals (`1.2345678901234E-320` and `1.2345678901234e-320` promote to `BigReal`, `1.2345678901234E-320i` promotes to `BigComplex`), while exact shortest-decimal subnormals (`5e-324`, `1e-320`) equal `to_big(d)` and stay `Arm::Double`.
+- Direct non-token calls to `literal_value("")` and `literal_value("i")` throw cleanly without out-of-bounds access on `text.back()`.
+
+Each line above is pinned by a test in Task 2.
+
+### Task 1: Snapshot Release baseline from restored `HEAD` (`5d09a31`) `literal.cpp`
+
+**Files:**
+- No repository file modified; copies compiled Release baseline artifacts to `/tmp/tcalc-baseline-5d09a31/` before `literal.cpp` changes.
+
+**Interfaces:**
+- Consumes: Restored `HEAD` (`5d09a31`) `src/native/lib/eval/literal.cpp` and `src/native/lib/eval/pub/literal.hpp`, plus current `src/native/tools/probe/main.cpp`
+- Produces: `/tmp/tcalc-baseline-5d09a31/native_probe` and `/tmp/tcalc-baseline-5d09a31/src/` (`calc_native` Release `.so` + symlinked `tcalc`) ready for side-by-side comparison in Task 3
+
+- [ ] **Step 1: Verify `literal.cpp` and `literal.hpp` match `HEAD` (`5d09a31`)**
+
+Run: `git diff src/native/lib/eval/literal.cpp src/native/lib/eval/pub/literal.hpp`
+Expected: empty diff.
+
+- [ ] **Step 2: Build Release module and `native_probe`, then copy baseline binaries to `/tmp/tcalc-baseline-5d09a31`**
+
+Run:
+- `make native-build NATIVE_BUILD_TYPE=Release`
+- `make native-probe`
+- Copy `src/native/build/native/native_probe` to `/tmp/tcalc-baseline-5d09a31/native_probe`, copy `src/calc_native*.so` into `/tmp/tcalc-baseline-5d09a31/src/`, and symlink `src/tcalc` into `/tmp/tcalc-baseline-5d09a31/src/tcalc`.
+
+Expected: `/tmp/tcalc-baseline-5d09a31/native_probe literal 0.5` prints `Rational 1/2`.
+
+### Task 2: Zero-allocation `significant_digits` and direct `<charconv>` `literal_value`
+
+**Files:**
+- Modify: `src/native/lib/value.hpp:266-272`
+- Modify: `src/native/lib/eval/pub/literal.hpp:1-14`
+- Modify: `src/native/lib/eval/literal.cpp`
+- Test: `src/native/tests/unit/test_eval.cpp:1251-1364`
+
+**Interfaces:**
+- Produces: `inline int tcalc::detail::significant_digits(std::string_view text)` in `src/native/lib/value.hpp`
+- Produces: `tcalc::Value tcalc::eval::literal_value(std::string_view text)` in `src/native/lib/eval/pub/literal.hpp` and `src/native/lib/eval/literal.cpp`
+- Consumes: `calc_detail::big_complex` (`src/native/lib/calc/internal/helpers.hpp`), `tcalc::past_exact_int`, `tcalc::to_big`, `tcalc::to_double` (`src/native/lib/value.hpp`), `Value read_literal(const char *text)` (`src/native/tests/unit/test_eval.cpp:160`)
+
+- [ ] **Step 1: Add the failing Review Focus test rows to `src/native/tests/unit/test_eval.cpp`**
+
+Add to `literal_cases` (`src/native/tests/unit/test_eval.cpp` around line 1306):
+
+```cpp
+{.id = "the smallest subnormal double stays a double",
+ .input = "5e-324",
+ .expected = Value{5e-324}},
+{.id = "a dotted zero with an underflowing exponent past int64 is zero",
+ .input = "0.0e-99999999999999999999",
+ .expected = Value{0.0}},
+```
+
+Add to `literal_arm_cases` (`src/native/tests/unit/test_eval.cpp` around line 1340):
+
+```cpp
+{.id = "a nonzero literal below the smallest subnormal is a BigReal",
+ .input = "1e-324",
+ .expected = Arm::Big},
+{.id = "an uppercase E subnormal of 14 digits stays a double",
+ .input = "1.2345678901234E-320",
+ .expected = Arm::Double},
+```
+
+Add the `#346` 401-digit dotted overflow check and direct `""` / `"i"` rejection to the single-case checks (`src/native/tests/unit/test_eval.cpp` around line 1361):
+
+```cpp
+// A dotted decimal past double's max without an exponent promotes instead of returning inf (#346).
+test_detail::with_case(ctx, "literal_value :: dotted overflow without exponent is a BigReal", [&] {
+    const std::string huge = "1" + std::string(400, '0') + ".0";
+    EXPECT_EQ(ctx, arm_of(read_literal(huge.c_str())), Arm::Big);
+});
+
+test_detail::with_case(ctx, "literal_value :: text that is not a number is rejected", [&] {
+    EXPECT_THROWS(ctx, literal_value(""));
+    EXPECT_THROWS(ctx, literal_value("i"));
+    EXPECT_THROWS(ctx, literal_value("si"));
+});
+```
+
+- [ ] **Step 2: Build Debug and run `literal_value` tests to verify the red rows fail on original `literal.cpp`**
+
+Run: `make native-build && src/native/build/native/native_tests --case "unit eval :: literal_value" -v`
+Expected: FAIL on `an uppercase E subnormal of 14 digits stays a double` (`Arm::Big` instead of `Arm::Double`), `dotted overflow without exponent is a BigReal` (`Arm::Double` `inf` instead of `Arm::Big`), and `literal_value("i")` (returns `Complex(0, 1)` on original `literal.cpp` instead of throwing).
+
+- [ ] **Step 3: Widen `tcalc::detail::significant_digits` to `std::string_view` in `src/native/lib/value.hpp`**
+
+Update `src/native/lib/value.hpp:266-272` to take `std::string_view text`:
+- `const std::string_view mantissa = text.substr(0, text.find_first_of("eE"));`
+- `const auto last_nz = mantissa.find_last_not_of("0.");`
+- If `last_nz == std::string_view::npos`, return `0`; otherwise count ASCII digits `'0'` to `'9'` in `mantissa.substr(0, last_nz + 1)` with zero `std::string` allocations.
+
+- [ ] **Step 4: Update `src/native/lib/eval/pub/literal.hpp` doc comment and implement direct `<charconv>` `literal_value` in `src/native/lib/eval/literal.cpp`**
+
+In `src/native/lib/eval/pub/literal.hpp`:
+- Keep `Value literal_value(std::string_view text);` and update the doc comment example from `such as "3i" or "i"` to `such as "3i"` (since `"i"` is a `ConstToken`, not a `NumberToken`).
+
+In `src/native/lib/eval/literal.cpp`:
+- Replace `DecimalParts`, `parse_decimal_parts`, `leading_exponent`, `pow10`, `exact_decimal`, `literal_digits_are_zero`, `is_imag_unit_char`, `parse_real` and unused includes (`<boost/multiprecision/cpp_int.hpp>`, `<cctype>`, `<cmath>`, `<cstdlib>`, `<stdexcept>`, `"parser/pub/consts.hpp"`).
+- Include `<array>`, `<charconv>`, `<cstddef>`, `<cstdint>`, `<memory>`, `<string_view>`, `<system_error>`, `<utility>`, and `"calc/internal/helpers.hpp"`.
+- Keep `kExponentClamp`, define `constexpr long long kMaxPowerOfTen = 18;` and `constexpr auto kPowersOfTen` ($10^0$ to $10^{18}$ from `kDecimalBase`), plus `constexpr auto kInt64Max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());`.
+- Implement:
+  - `read_uint(std::string_view text, std::uint64_t &out)`: initialize `out = 0`, run `std::from_chars(first, last, out)`, return `{std::string_view(ptr, last), ec != std::errc::result_out_of_range && out <= kInt64Max}` (returns remaining unconsumed view `rest` and `true` both when digits fit `int64` and when 0 digits were present before `.` or `e`, so `.5`, `5.`, `1.e5` and `.` work with no special flag).
+  - `read_clamped_exponent(std::string_view text, long long &out)`: skip leading `'+'`, run `std::from_chars(first, last, raw)`, return `false` when `ptr != last || ec == std::errc::invalid_argument`, clamp `out` to `[-kExponentClamp, kExponentClamp]` (or `text.starts_with('-') ? -kExponentClamp : kExponentClamp` on `result_out_of_range`), and return `true`.
+  - `try_dotted_rational(std::uint64_t whole, bool whole_fits, std::string_view after_dot)`: bail if `!whole_fits`; call `read_uint(after_dot, fraction)` to get `{after_frac, frac_fits}` and `frac_len = static_cast<long long>(after_dot.size() - after_frac.size())`; bail if `!frac_fits`; if `!after_frac.empty()`, require `(after_frac.starts_with('e') || after_frac.starts_with('E')) && read_clamped_exponent(after_frac.substr(1), exp)`. Compute `__int128 coeff = fraction` (adding `static_cast<__int128>(whole) * power_of_ten(frac_len)` when `whole != 0`, bailing if `frac_len > kMaxPowerOfTen`), check `power = exp - frac_len` in `[-kMaxPowerOfTen, kMaxPowerOfTen]` and `coeff <= kMaxInt64_128`, and return `Rational` (`power < 0` divides by `power_of_ten(-power)`; `power >= 0` multiplies `coeff * power_of_ten(power)` and checks `<= kMaxInt64_128`).
+  - `leading_power(std::string_view number)`: split `mantissa` and optional exponent at `find_first_of("eE")`, parse optional exponent via `read_clamped_exponent`, compute `dot = std::min(mantissa.find('.'), mantissa.size())` and `first_nz = mantissa.find_first_not_of("0.")`, and return `exp + (first_nz < dot ? static_cast<long long>(dot - first_nz) - 1 : -static_cast<long long>(first_nz - dot))`.
+  - `real_double_or_big(std::string_view number)`: run `std::from_chars(first, last, d)` (`double d = 0.0`). Note that `from_chars` leaves `d` unmodified on `result_out_of_range`:
+    - If `ptr != last || ec == std::errc::invalid_argument`: return `Value{BigReal(std::string(number))}` (throws Boost's runtime error on non-numbers, `TODO(#347)`).
+    - If `ec == std::errc::result_out_of_range`: check `leading = leading_power(number)`; if `leading > BigReal::max_exponent10` throw `CalculatorError(std::string(errmsg::kUndefined), ErrorKind::Invalid)`; if `leading < BigReal::min_exponent10` return `Value{0.0}`; else return `Value{BigReal(std::string(number))}`.
+    - If `tcalc::detail::significant_digits(number) > std::numeric_limits<double>::digits10`: if `BigReal exact{std::string(number)}; exact != to_big(d)` return `Value{exact}`.
+    - Return `Value{d}`.
+  - `lift_imaginary(const Value &real)`: `int64` -> `past_exact_int(real) ? Value{calc_detail::big_complex(BigReal(0), to_big(*i))} : Value{Complex(0.0, to_double(*i))}`; `double` -> `Value{Complex(0.0, *d)}`; `BigReal` -> `Value{calc_detail::big_complex(BigReal(0), std::get<BigReal>(real))}`.
+  - `literal_value(std::string_view text)`: peel trailing `'i'`; if `text.empty()` return `Value{BigReal("")}`; run `read_uint(text, whole)` -> `{rest, whole_fits}`; if `rest.empty()` return `whole_fits ? Value{static_cast<std::int64_t>(whole)} : Value{BigReal(std::string(text))}` (wrapped with `lift_imaginary` when `imaginary`); if `!imaginary && rest.starts_with('.')`, try `try_dotted_rational(whole, whole_fits, rest.substr(1))`; otherwise compute `real_double_or_big(text)` (wrapped with `lift_imaginary` when `imaginary`).
+
+- [ ] **Step 5: Format, build Debug, and run native + 6 Python e2e checks + lint/typecheck**
+
+Run:
+- `make cpp-format`
+- `make native-build && make native-test`
+- Each of the 6 e2e files in its own pytest process (`PYTHONPATH=src .venv/bin/python -m pytest -q <file>`):
+  1. `tests/py/e2e/test_eval_e2e.py`
+  2. `tests/py/e2e/test_reductions_e2e.py`
+  3. `tests/py/e2e/test_collection_bindings.py`
+  4. `tests/py/e2e/ui/test_format_result_e2e.py`
+  5. `tests/py/e2e/ui/test_controller_status.py`
+  6. `tests/py/e2e/ui/test_history.py`
+- `make py-lint && make typecheck`
+
+Expected: zero compiler warnings, all native tests pass, all 6 Python e2e suites pass, ruff and mypy pass.
+
+### Task 3: Controlled Release benchmarks (baseline vs Approach 1) and findings update
+
+**Files:**
+- Modify: `docs/superpowers/findings/literal-reading.md`
+
+**Interfaces:**
+- Consumes: `/tmp/tcalc-baseline-5d09a31/` from Task 1 and Release build of Task 2
+- Produces: Recorded baseline (`HEAD` `5d09a31`) vs Approach 1 Release tables (including unchanged `Tokenize` control groups) in `docs/superpowers/findings/literal-reading.md`
+
+- [ ] **Step 1: Build Release in the main workspace for Approach 1**
+
+Run: `make native-build NATIVE_BUILD_TYPE=Release && make native-probe`
+Expected: Release `calc_native` and `native_probe` built cleanly.
+
+- [ ] **Step 2: Run micro, collection, and iterated benchmarks on both Release builds (with Tokenize control groups)**
+
+Run against `/tmp/tcalc-baseline-5d09a31` (`PYTHONPATH=/tmp/tcalc-baseline-5d09a31/src`) and main workspace (`PYTHONPATH=src`), saving JSON output to `/tmp/`:
+1. `<side_probe> literal 123 0.5 3.14159 1.5e-5 2.5e3 1e5 1e-3 5e-324 1e400 0.5i 1.5e-5i 0.1000000000000000000 0.1234567890123456789012 --time 1000000`
+2. `.venv/bin/python -m pytest tests/benchmark/perf/test_collection_pipeline.py -k "test_tokenize_collection_scalar or test_collection_e2e_scalar or (test_collection_aggregation_hot and mean and (decimal or int))" --benchmark-json=/tmp/<side>_collection.json -q`
+3. `.venv/bin/python -m pytest tests/benchmark/perf/test_iterated_pipeline.py -k "literal" --benchmark-json=/tmp/<side>_iterated.json -q`
+
+Remove `/tmp/tcalc-baseline-5d09a31` and `/tmp/*_collection.json` `/tmp/*_iterated.json` after recording.
+
+- [ ] **Step 3: Restore Debug build in the main workspace and record findings**
+
+Run: `make native-build`
+Update `docs/superpowers/findings/literal-reading.md` with the exact commands, commit `5d09a31`, and side-by-side Release medians (including the `Tokenize` control groups). Show the complete diff to the human agent and wait for review/commit instructions.
