@@ -264,9 +264,13 @@ namespace detail {
 inline constexpr std::int64_t kScientificFrom = 10'000'000'000;
 
 // The digits of a decimal text before its exponent, trailing zeros dropped.
-inline int significant_digits(const std::string &text) {
-    const std::string mantissa = text.substr(0, text.find('e'));
-    const std::string kept = mantissa.substr(0, mantissa.find_last_not_of("0.") + 1);
+inline int significant_digits(std::string_view text) {
+    const std::string_view mantissa = text.substr(0, text.find_first_of("eE"));
+    const auto last_nz = mantissa.find_last_not_of("0.");
+    if (last_nz == std::string_view::npos) {
+        return 0;
+    }
+    const std::string_view kept = mantissa.substr(0, last_nz + 1);
     return static_cast<int>(
         std::ranges::count_if(kept, [](char c) { return c >= '0' && c <= '9'; }));
 }
