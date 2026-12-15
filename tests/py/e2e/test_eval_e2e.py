@@ -1465,6 +1465,16 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             "0",
             id="scientific-past-double-digits-diff",
         ),
+        param(
+            "1.2345678901234E-320",
+            "1.2345678901234e-320",
+            id="subnormal-uppercase-e-past-subnormal-digits",
+        ),
+        param(
+            "1.2345678901234e-320",
+            "1.2345678901234e-320",
+            id="subnormal-lowercase-e-past-subnormal-digits",
+        ),
         param("lcm(10^19,3)-3*10^19", "0", id="lcm-bigreal-result-diff"),
         param("lcm(1e19,2)-10^19", "0", id="lcm-double-past-2-63-diff"),
         param("lcm(10^19+2,4)-20000000000000000004", "0", id="lcm-bigreal-past-int64-diff"),
