@@ -257,6 +257,13 @@ def make_pipeline_func(expr: str):
     return evaluate
 
 
+def make_eval_func(expr: str):
+    branch = tokenize(expr)
+    calc = calc_native.Calculator()
+    unit = calc_native.AngleUnit.RAD
+    return lambda: evaluate_branch(branch, calc, unit)
+
+
 def make_tokenize_func(expr: str):
     return lambda: tokenize_string(expr)
 
