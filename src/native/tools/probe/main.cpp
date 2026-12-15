@@ -154,11 +154,20 @@ std::vector<std::string> words(std::string_view line) {
     return out;
 }
 
+// The literal is read from the token tokenize gives, as the evaluator reads it, so --time
+// times only what an eval pays per literal.
 std::vector<Row> run_literal(const Options &options) {
     std::vector<Row> rows;
     for (const auto &text : texts(options)) {
-        rows.push_back(
-            value_row(text, "literal", options, [&] { return tcalc::eval::literal_value(text); }));
+        const auto branch = tcalc::parser::tokenize(text);
+        if (branch.tokens.size() != 1 ||
+            !std::holds_alternative<tcalc::parser::NumberToken>(branch.tokens.front().data)) {
+            rows.push_back({text, "probe", "ProbeError", "tokenize gives no single number", {}});
+            continue;
+        }
+        const auto &token = std::get<tcalc::parser::NumberToken>(branch.tokens.front().data);
+        rows.push_back(value_row(
+            text, "literal", options, [&] { return tcalc::eval::literal_value(token.value); }));
     }
     return rows;
 }
@@ -474,7 +483,9 @@ std::vector<Row> run_tokens(const Options &options) {
     std::vector<Row> rows;
     for (const auto &text : texts(options)) {
         const auto branch = tcalc::parser::tokenize(text);
-        rows.push_back(tokens_row(text, "tokenize", branch.tokens));
+        Row tokenized = tokens_row(text, "tokenize", branch.tokens);
+        add_time(tokenized, options, [&] { return tcalc::parser::tokenize(text); });
+        rows.push_back(std::move(tokenized));
         std::string_view stage = "normalize";
         try {
             rows.push_back(tokens_row(text, stage, tcalc::eval::normalize(branch.tokens)));
@@ -555,8 +566,8 @@ constexpr std::array kCommands{
     Command{
         "tokens",
         "an expression's tokens after tokenize, normalize and shunting_yard: EXPR...",
-        "native_probe tokens '2sin 30'",
-        0,
+        "native_probe tokens '2sin 30' --time 1000",
+        flag_bit(Flag::Time),
         run_tokens},
     Command{
         "promote",

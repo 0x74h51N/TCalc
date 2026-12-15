@@ -15,6 +15,7 @@ from tests.benchmark.expressions import (
     PAREN_EXPRESSIONS,
     PIPELINE_EXPRESSIONS,
     PIPELINE_THRESHOLDS_MS,
+    make_eval_func,
     make_pipeline_func,
     make_shunting_func,
     make_tokenize_func,
@@ -32,6 +33,17 @@ def test_calc_pipeline_benchmark(benchmark, name: str):
         group="Calc Pipeline",
         name=name,
         threshold_ms=PIPELINE_THRESHOLDS_MS[name],
+    )
+
+
+@pytest.mark.benchmark
+@pytest.mark.parametrize("name", list(PIPELINE_EXPRESSIONS))
+def test_calc_eval_benchmark(benchmark, name: str):
+    run_benchmark(
+        benchmark,
+        make_eval_func(PIPELINE_EXPRESSIONS[name]),
+        group="Calc Eval",
+        name=name,
     )
 
 
