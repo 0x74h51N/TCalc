@@ -86,3 +86,14 @@ Command: `scripts/native_probe literal ... --time 1000000` (Release build, media
 | 1.5e-5i                  | complex  | 134          | 32            | -102    | -76.1  |
 | 0.1000000000000000000    | float    | 321          | 58            | -263    | -81.9  |
 | 0.1234567890123456789012 | BigReal  | 943          | 599           | -344    | -36.5  |
+
+## The double read back on `strtod` (2026-12-16)
+
+A code review of `refactor/number-token-parts` flagged `std::from_chars(..., double &)` in `real_double_or_big`: libc++ adds the floating-point overloads in LLVM 20, behind an availability macro (`_LIBCPP_INTRODUCED_IN_LLVM_20`, `libcxx/src/include/from_chars_floating_point.h`), and no source names the Xcode release that ships them. CI runs only on Ubuntu, so a macOS build was not tried. On the human agent's decision the double read went back to `strtod` on a `std::string` copy; the integer and dotted `Rational` paths keep `from_chars`.
+
+- `strtod` sets `ERANGE` for a subnormal too, where `from_chars` gave a value: with `errno == ERANGE` alone, `literal_value :: the smallest subnormal double stays a double` and five e2e rows (`mod-subnormal-stays-float`, `reduction-guard-min-subnormal-item`, `reduction-wide-sum-keeps-small-imag`, `reduction-wide-sum-keeps-small-term`, `reduction-wide-sum-keeps-two-small-terms`) went red. The range branch takes `ERANGE` only with a zero or infinite result.
+- The locale does not reach it: with `LC_ALL=de_DE.UTF-8`, after a `QApplication` set `LC_NUMERIC` to `de_DE.UTF-8`, master's `strtod` reader and this branch read `3.14159e-20*1`, `0.1234567890123456789012*1` and `2.5e-19*4` the same (`float 3.14159e-20`, `BigReal 0.1234567890123457`, `float 1e-18`); a throwaway script, since the probe frame builds no `QApplication`.
+
+`scripts/native_probe literal 1e16 2.5e18 0.1234567890123456789012 3.14159e-20 1e400 5e-324 --time 1000000`, Release, medians in ns, `from_chars` then `strtod`, same values: `1e16` `29`, `52`; `2.5e18` (`Rational`) `27`, `27`; `0.1234567890123456789012` `623`, `670`; `3.14159e-20` `47`, `117`; `1e400` `101`, `112`; `5e-324` `243`, `420`. The benchmark groups were not run again.
+
+The same review found four branches no token reaches, and they were taken out: the `+-` exponent check (`tokenize` cuts `1e+-3` into `1 e + - 3`), the non-`e` suffix after a fraction (`1.5x3` and `1.5.3` are cut too), `leading_power`'s all-zero return (`0e99999999999999999999` is `float 0.0`, never out of range), and `literal_value`'s empty-text branch (`i` alone is no number token; only the direct `literal_value("")` and `literal_value("i")` calls of `test_eval.cpp` reached it, and they went with it).
