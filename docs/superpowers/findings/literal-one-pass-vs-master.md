@@ -97,3 +97,29 @@ A code review of `refactor/number-token-parts` flagged `std::from_chars(..., dou
 `scripts/native_probe literal 1e16 2.5e18 0.1234567890123456789012 3.14159e-20 1e400 5e-324 --time 1000000`, Release, medians in ns, `from_chars` then `strtod`, same values: `1e16` `29`, `52`; `2.5e18` (`Rational`) `27`, `27`; `0.1234567890123456789012` `623`, `670`; `3.14159e-20` `47`, `117`; `1e400` `101`, `112`; `5e-324` `243`, `420`. The benchmark groups were not run again.
 
 The same review found four branches no token reaches, and they were taken out: the `+-` exponent check (`tokenize` cuts `1e+-3` into `1 e + - 3`), the non-`e` suffix after a fraction (`1.5x3` and `1.5.3` are cut too), `leading_power`'s all-zero return (`0e99999999999999999999` is `float 0.0`, never out of range), and `literal_value`'s empty-text branch (`i` alone is no number token; only the direct `literal_value("")` and `literal_value("i")` calls of `test_eval.cpp` reached it, and they went with it).
+
+## The double read against master, and Clinger's fast path (2026-12-16)
+
+`scripts/native_probe literal 1e16 1e5 1e-3 2.5e18 3.14159e-20 5e-324 1e-320 1e400 1e-400 0.5i 1.5e-5i 0.1234567890123456789012 123 0.5 3.14159 --time 1000000`, Release, medians in ns, run one after another: master (`origin/master` native code), the `from_chars` reader (`b4a2017`), the `strtod` reader (`962044a`), and the `strtod` reader with the fast path (plan Task 4).
+
+| Literal | master | from_chars | strtod | fast path |
+|---|---|---|---|---|
+| 1e16 | 71 | 28 | 51 | 29 |
+| 1e5 | 70 | 27 | 52 | 28 |
+| 1e-3 | 110 | 29 | 87 | 29 |
+| 0.5i | 95 | 29 | 84 | 23 |
+| 1.5e-5i | 127 | 31 | 108 | 29 |
+| 3.14159e-20 | 170 | 46 | 115 | 120 |
+| 5e-324 | 224 | 236 | 417 | 428 |
+| 1e-320 | 214 | 193 | 365 | 381 |
+| 1e400 | 143 | 98 | 104 | 115 |
+| 1e-400 | 144 | 100 | 104 | 114 |
+| 0.1234567890123456789012 | 892 | 613 | 677 | 677 |
+| 2.5e18 | 141 | 27 | 26 | 27 |
+| 123 | 30 | 17 | 17 | 18 |
+| 0.5 | 91 | 43 | 46 | 44 |
+| 3.14159 | 158 | 89 | 91 | 90 |
+
+- The `strtod` reader is faster than master on every double but the subnormals; on `5e-324` and `1e-320` glibc's `strtod` takes about 180 ns more than `from_chars`, so they read slower than on master.
+- Floating-point `from_chars` in libc++ carries `_LIBCPP_AVAILABILITY_FROM_CHARS_FLOATING_POINT`, which on Apple is `_LIBCPP_INTRODUCED_IN_LLVM_20`: a macOS 26.0 deployment target (`libcxx/include/__configuration/availability.h`, main). libc++ defines no `__cpp_lib_to_chars`, so no feature-test macro tells the two apart.
+- The fast path (spec step 3): a literal that reads as `coeff * 10^power` with `coeff < 10^15` and `|power| <= 22` is one multiply or divide of two exact doubles, which rounds as `strtod` does. It brings `1e16`, `1e5`, `1e-3`, `0.5i` and `1.5e-5i` to the `from_chars` times. What it leaves to `strtod` (`3.14159e-20`, subnormals, past a double's range) pays the decimal read before it, 5 to 16 ns in this run. The `Rational` and integer rows do not change; the iterated benchmark bodies read `Rational` literals, so their groups were not run again.
