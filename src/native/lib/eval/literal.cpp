@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -151,15 +153,18 @@ long long leading_power(std::string_view number) {
 }
 
 Value real_double_or_big(std::string_view number) {
-    double d = 0.0;
-    const char *const end = std::to_address(number.end());
-    const auto [ptr, ec] = std::from_chars(number.data(), end, d);
-    if (ptr != end || ec == std::errc::invalid_argument) {
-        // Non-numeric fallback tokens ("€", "si", "") let Boost throw its runtime error
+    // strtod, not from_chars: libc++ has from_chars for double only from LLVM 20 (macOS).
+    const std::string text(number);
+    char *stop = nullptr;
+    errno = 0;
+    const double d = std::strtod(text.c_str(), &stop);
+    if (stop != std::to_address(text.end())) {
+        // Non-numeric fallback tokens ("€", "si") let Boost throw its runtime error
         // (TODO(#347)).
-        return Value{BigReal(std::string(number))};
+        return Value{BigReal(text)};
     }
-    if (ec == std::errc::result_out_of_range) {
+    // ERANGE also marks a subnormal, which stays a double below.
+    if (errno == ERANGE && (d == 0.0 || std::isinf(d))) {
         const long long leading = leading_power(number);
         if (leading > std::numeric_limits<BigReal>::max_exponent10) {
             throw CalculatorError(std::string(errmsg::kUndefined), ErrorKind::Invalid);
@@ -167,12 +172,12 @@ Value real_double_or_big(std::string_view number) {
         if (leading < std::numeric_limits<BigReal>::min_exponent10) {
             return Value{0.0};
         }
-        return Value{BigReal(std::string(number))};
+        return Value{BigReal(text)};
     }
     // digits10 holds only for normal doubles; a subnormal can lose digits below that (#264, #345).
     if (std::fpclassify(d) == FP_SUBNORMAL ||
         tcalc::detail::significant_digits(number) > std::numeric_limits<double>::digits10) {
-        if (BigReal exact{std::string(number)}; exact != to_big(d)) {
+        if (BigReal exact{text}; exact != to_big(d)) {
             return Value{exact};
         }
     }
