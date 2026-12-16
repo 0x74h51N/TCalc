@@ -71,9 +71,6 @@ UintRead read_uint(std::string_view text, std::uint64_t &out) {
 bool read_clamped_exponent(std::string_view text, long long &out) {
     if (text.starts_with('+')) {
         text.remove_prefix(1);
-        if (text.starts_with('-')) {
-            return false;
-        }
     }
     long long raw = 0;
     const char *const end = std::to_address(text.end());
@@ -103,11 +100,8 @@ try_dotted_rational(std::uint64_t whole, bool whole_fits, std::string_view after
     const auto frac_len = static_cast<long long>(after_dot.size() - after_frac.size());
 
     long long exp = 0;
-    if (!after_frac.empty()) {
-        if ((!after_frac.starts_with('e') && !after_frac.starts_with('E')) ||
-            !read_clamped_exponent(after_frac.substr(1), exp)) {
-            return std::nullopt;
-        }
+    if (!after_frac.empty() && !read_clamped_exponent(after_frac.substr(1), exp)) {
+        return std::nullopt;
     }
 
     __int128 coeff = fraction;
@@ -143,9 +137,6 @@ long long leading_power(std::string_view number) {
     }
     const auto dot = std::min(mantissa.find('.'), mantissa.size());
     const auto first_nz = mantissa.find_first_not_of("0.");
-    if (first_nz == std::string_view::npos) {
-        return 0;
-    }
     if (first_nz < dot) {
         return exp + static_cast<long long>(dot - first_nz) - 1;
     }
@@ -202,10 +193,6 @@ Value literal_value(std::string_view text) {
     if (imaginary) {
         text.remove_suffix(1);
     }
-    if (text.empty()) {
-        return Value{BigReal("")};
-    }
-
     std::uint64_t whole = 0;
     const auto [rest, whole_fits] = read_uint(text, whole);
     if (rest.empty()) {

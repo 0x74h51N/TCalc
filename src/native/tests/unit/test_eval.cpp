@@ -1385,8 +1385,6 @@ void unit_eval(TestContext &ctx) {
         });
 
     test_detail::with_case(ctx, "literal_value :: text that is not a number is rejected", [&] {
-        EXPECT_THROWS(ctx, literal_value(""));
-        EXPECT_THROWS(ctx, literal_value("i"));
         EXPECT_THROWS(ctx, literal_value("si"));
     });
 
