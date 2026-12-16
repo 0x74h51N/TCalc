@@ -30,4 +30,8 @@ template <class... Vs> std::vector<Value> args_of(Vs &&...vs) {
 Value eval_element(
     std::span<const parser::Token> element, const Calculator &c, Calculator::AngleUnit unit);
 
+/// Lets a brute loop shunt each row once instead of on every step.
+std::span<const parser::Token>
+rpn_of(std::span<const parser::Token> tokens, std::vector<parser::Token> &scratch);
+
 } // namespace tcalc::eval
