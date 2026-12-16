@@ -2393,6 +2393,109 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, after != nullptr && *after == Value{std::int64_t{9}}, true);
         });
 
+    // Bodies the brute loop walks step by step, pinned at their value before any preparation of
+    // the body: calls, collections, nested loops, exact rules, and a raw call argument exact.cpp
+    // shunts on its own.
+    const std::vector<UnitEvalCase> iterated_body_cases = {
+        {.id = "one-argument call",
+         .input = {"\\sum_{n=1}^{2} sin(90*n)", kDeg},
+         .expected = Value{Rational(1)}},
+        {.id = "two-argument call",
+         .input = {"\\sum_{n=1}^{5} max(0.5n, 1.5)", kRad},
+         .expected = Value{9.0}},
+        {.id = "list reduction",
+         .input = {"\\sum_{n=1}^{4} mean([0.5n, 1.5])", kRad},
+         .expected = Value{5.5}},
+        {.id = "nested sum",
+         .input = {"\\sum_{n=1}^{4} \\sum_{m=1}^{3} (0.5n + 1.5m)", kRad},
+         .expected = Value{Rational(51)}},
+        {.id = "shadowed variable",
+         .input = {"\\sum_{n=1}^{2} \\sum_{n=1}^{3} (0.5n)", kRad},
+         .expected = Value{Rational(6)}},
+        {.id = "inner empty range",
+         .input = {"\\sum_{n=1}^{3} \\sum_{m=5}^{2} (0.5n + m)", kRad},
+         .expected = Value{Rational(0)}},
+        {.id = "call token rule",
+         .input = {"\\sum_{n=1}^{3} (n * sin(π))", kRad},
+         .expected = Value{Rational(0)}},
+        {.id = "bare infix token rule",
+         .input = {"\\sum_{n=1}^{3} (n * sin π)", kRad},
+         .expected = Value{Rational(0)}},
+        {.id = "mod call rule",
+         .input = {"\\sum_{n=1}^{3} mod(10^{n+80}, 7)", kRad},
+         .expected = Value{BigReal("15")}},
+        {.id = "power of a log",
+         .input = {"\\sum_{n=1}^{3} 10^{log(0.5n)}", kRad},
+         .expected = Value{Rational(3)}},
+        {.id = "log of a power",
+         .input = {"\\sum_{n=1}^{3} log_{2}(2^{n})", kRad},
+         .expected = Value{Rational(6)}},
+        {.id = "root and power of e",
+         .input = {"\\sum_{n=1}^{1} ((e)⌄(1/1000) - e^{1000})", kRad},
+         .expected = Value{BigReal("0")}},
+        {.id = "factorial in a raw call argument",
+         .input = {"\\sum_{n=1}^{3} mod((n+2)!, 7)", kRad},
+         .expected = Value{Rational(10)}},
+    };
+    const std::vector<MsgCase> iterated_body_invalid_cases = {
+        {.id = "empty point", .input = "\\sum_{n=1}^{3} (1 + ())", .expected = "empty Point"},
+        {.id = "empty element", .input = "\\sum_{n=1}^{3} [0.5n, ]", .expected = "empty element"},
+        {.id = "undefined name before an out-of-range literal",
+         .input = "\\sum_{n=1}^{3} (u + 1e99999999999999999999)",
+         .expected = "undefined variable u"},
+    };
+    const std::vector<MsgCase> iterated_body_math_cases = {
+        {.id = "point plus a number",
+         .input = "\\sum_{n=1}^{3} (0.5n, 1.5)",
+         .expected = "unsupported operand type for add"},
+        {.id = "division by zero",
+         .input = "\\sum_{n=1}^{3} (0.5 / (n - 2))",
+         .expected = "Math error"},
+    };
+    // The message and its kind are the contract, as in iterated_msg_cases.
+    const auto expect_message = [&](const char *input, const char *expected, ErrorKind kind) {
+        EXPECT_THROWS(ctx, eval_text(c, input));
+        try {
+            eval_text(c, input);
+        } catch (const CalculatorError &e) {
+            EXPECT_EQ(ctx, std::string(e.what()), std::string(expected));
+            EXPECT_EQ(ctx, e.kind(), kind);
+        }
+    };
+
+    tcalc::eval::set_closed_forms_enabled(false);
+    for (const auto &tc : iterated_body_cases)
+        test_detail::with_case(ctx, std::string("iterated body :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, eval_text(c, tc.input.src, tc.input.unit), tc.expected);
+        });
+    for (const auto &tc : iterated_body_invalid_cases)
+        test_detail::with_case(ctx, std::string("iterated body rejects :: ") + tc.id, [&] {
+            expect_message(tc.input, tc.expected, ErrorKind::Invalid);
+        });
+    for (const auto &tc : iterated_body_math_cases)
+        test_detail::with_case(ctx, std::string("iterated body rejects :: ") + tc.id, [&] {
+            expect_message(tc.input, tc.expected, ErrorKind::MathErr);
+        });
+    // The only Malformed row: the shunt leaves + without its second operand.
+    test_detail::with_case(ctx, "iterated body :: a malformed body", [&] {
+        expect_message(
+            "\\sum_{n=1}^{3} (n +)", "Pop operand, not operand in stack.", ErrorKind::Malformed);
+    });
+    tcalc::eval::set_closed_forms_enabled(true);
+
+    // Each inner sum has a closed form whose trig_arg_phi walks a temporary row on every outer
+    // step (findings).
+    test_detail::with_case(
+        ctx, "iterated body :: closed-form inner sums in a brute outer body", [&] {
+            EXPECT_EQ(
+                ctx,
+                eval_text(
+                    c,
+                    "\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} "
+                    "cos(1.5m))"),
+                Value{16.173424387386035});
+        });
+
     test_detail::with_case(ctx, "closed_forms :: value_from_big_rational lattice", [&] {
         using tcalc::eval::CppRat;
         using tcalc::eval::value_from_big_rational;

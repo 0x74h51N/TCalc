@@ -939,6 +939,15 @@ def _eval(expr: str) -> object:
             "1e+20",
             id="closed-form-past-int64-periodic-trig-coefficient",
         ),
+        param("\\sum_{n=1}^{5} max(0.5n, 1.5)", "float", 9.0, id="iterated-sum-call-arg"),
+        param("\\sum_{n=1}^{4} mean([0.5n, 1.5])", "float", 5.5, id="iterated-sum-collection"),
+        param("\\sum_{n=1}^{3} 10^{log(0.5n)}", "Rational", "3", id="iterated-sum-exact-log"),
+        param(
+            "\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} cos(1.5m))",
+            "float",
+            16.173424387386035,
+            id="iterated-sum-closed-inner-sums",
+        ),
         param("sum(1e308i,1e308i)", "BigComplex", "2e+308i", id="reduction-past-double-sum-imag"),
         param(
             "sum(1e308+1e308i,1e308)",
