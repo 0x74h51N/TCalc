@@ -40,16 +40,24 @@ constexpr long long kMaxPowerOfTen = 18;
 constexpr auto kInt64Max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
 constexpr __int128 kMaxInt64_128 = std::numeric_limits<std::int64_t>::max();
 
-constexpr auto make_powers_of_ten() {
-    std::array<std::int64_t, static_cast<std::size_t>(kMaxPowerOfTen) + 1> table{};
+/// Largest power of ten a double holds exactly, so one multiply or divide by it rounds once.
+constexpr long long kMaxExactDoublePower = 22;
+
+template <typename T, long long MaxPower> constexpr auto make_powers_of_ten() {
+    std::array<T, static_cast<std::size_t>(MaxPower) + 1> table{};
     table.at(0) = 1;
     for (std::size_t i = 1; i < table.size(); ++i) {
-        table.at(i) = table.at(i - 1) * kDecimalBase;
+        table.at(i) = table.at(i - 1) * static_cast<T>(kDecimalBase);
     }
     return table;
 }
 
-constexpr auto kPowersOfTen = make_powers_of_ten();
+constexpr auto kPowersOfTen = make_powers_of_ten<std::int64_t, kMaxPowerOfTen>();
+constexpr auto kDoublePowersOfTen = make_powers_of_ten<double, kMaxExactDoublePower>();
+
+/// Below this a coefficient has at most digits10 digits, all of which a double keeps.
+constexpr std::int64_t kShortDoubleCoeffLimit =
+    kPowersOfTen.at(std::numeric_limits<double>::digits10);
 
 std::int64_t power_of_ten(long long exp) {
     return kPowersOfTen.at(static_cast<std::size_t>(exp));
@@ -86,18 +94,25 @@ bool read_clamped_exponent(std::string_view text, long long &out) {
     return true;
 }
 
-/// Exact Rational path for a dotted real literal whose unscaled value and power of ten fit int64.
-std::optional<Rational>
-try_dotted_rational(std::uint64_t whole, bool whole_fits, std::string_view after_dot) {
+/// A literal as coeff * 10^power.
+struct Decimal {
+    std::int64_t coeff = 0;
+    long long power = 0;
+};
+
+/// Reads the fraction digits and exponent after the integer digits (and the dot) when the
+/// unscaled value fits int64.
+std::optional<Decimal>
+read_decimal(std::uint64_t whole, bool whole_fits, std::string_view after_whole) {
     if (!whole_fits) {
         return std::nullopt;
     }
     std::uint64_t fraction = 0;
-    const auto [after_frac, frac_fits] = read_uint(after_dot, fraction);
+    const auto [after_frac, frac_fits] = read_uint(after_whole, fraction);
     if (!frac_fits) {
         return std::nullopt;
     }
-    const auto frac_len = static_cast<long long>(after_dot.size() - after_frac.size());
+    const auto frac_len = static_cast<long long>(after_whole.size() - after_frac.size());
 
     long long exp = 0;
     if (!after_frac.empty() && !read_clamped_exponent(after_frac.substr(1), exp)) {
@@ -111,20 +126,38 @@ try_dotted_rational(std::uint64_t whole, bool whole_fits, std::string_view after
         }
         coeff += static_cast<__int128>(whole) * power_of_ten(frac_len);
     }
-
-    const long long power = exp - frac_len;
-    if (power < -kMaxPowerOfTen || power > kMaxPowerOfTen || coeff > kMaxInt64_128) {
+    if (coeff > kMaxInt64_128) {
         return std::nullopt;
     }
+    return Decimal{.coeff = static_cast<std::int64_t>(coeff), .power = exp - frac_len};
+}
 
-    if (power < 0) {
-        return Rational(static_cast<std::int64_t>(coeff), power_of_ten(-power));
+/// Exact Rational when the power of ten and the scaled numerator fit int64.
+std::optional<Rational> exact_rational(Decimal decimal) {
+    if (decimal.power < -kMaxPowerOfTen || decimal.power > kMaxPowerOfTen) {
+        return std::nullopt;
     }
-    const __int128 num = coeff * power_of_ten(power);
+    if (decimal.power < 0) {
+        return Rational(decimal.coeff, power_of_ten(-decimal.power));
+    }
+    const __int128 num = static_cast<__int128>(decimal.coeff) * power_of_ten(decimal.power);
     if (num > kMaxInt64_128) {
         return std::nullopt;
     }
     return Rational(static_cast<std::int64_t>(num));
+}
+
+/// Clinger's fast path: both operands are exact doubles, so the result has strtod's bits.
+std::optional<double> short_double(Decimal decimal) {
+    if (decimal.coeff >= kShortDoubleCoeffLimit || decimal.power < -kMaxExactDoublePower ||
+        decimal.power > kMaxExactDoublePower) {
+        return std::nullopt;
+    }
+    const double coeff = to_double(decimal.coeff);
+    if (decimal.power < 0) {
+        return coeff / kDoublePowersOfTen.at(static_cast<std::size_t>(-decimal.power));
+    }
+    return coeff * kDoublePowersOfTen.at(static_cast<std::size_t>(decimal.power));
 }
 
 /// Leading base-10 power of a literal whose double conversion overflowed or underflowed.
@@ -201,9 +234,15 @@ Value literal_value(std::string_view text) {
         return imaginary ? lift_imaginary(real) : real;
     }
 
-    if (!imaginary && rest.starts_with('.')) {
-        if (const auto exact = try_dotted_rational(whole, whole_fits, rest.substr(1))) {
-            return Value{*exact};
+    const bool dotted = rest.starts_with('.');
+    if (const auto decimal = read_decimal(whole, whole_fits, dotted ? rest.substr(1) : rest)) {
+        if (!imaginary && dotted) {
+            if (const auto exact = exact_rational(*decimal)) {
+                return Value{*exact};
+            }
+        }
+        if (const auto d = short_double(*decimal)) {
+            return imaginary ? lift_imaginary(Value{*d}) : Value{*d};
         }
     }
 
