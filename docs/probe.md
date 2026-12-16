@@ -132,7 +132,7 @@ It builds itself on first use (`make native-probe`, after `make native-build` ha
 - `literal TEXT... [--time N]`: what a number literal denotes (`literal_value`), read from the token `tokenize` gives, as the evaluator reads it; `--time` times the reading alone. Text that does not tokenize to one number (`-2i`, `i3`, `1.5e`) is a `probe` row.
 - `apply OP OPERAND...`: one op on typed operands through `eval::apply`, as the evaluator calls it.
 - `eval EXPR...`: `tokenize` and `evaluate`; `--no-closed-forms` sums and multiplies term by term.
-- `tokens EXPR... [--time N]`: the tokens after `tokenize`, `normalize`, and `shunting_yard`; `--time` adds the median nanoseconds of `tokenize` to its row.
+- `tokens EXPR... [--time N]`: the tokens after `tokenize`, `normalize`, and `shunting_yard`; `--time` adds the median nanoseconds of `tokenize`, `normalize` and `shunting_yard` to their rows; the `shunting_yard` median includes its own `normalize`.
 - `promote OP OPERAND...`: the operands after each of `apply`'s promotion steps.
 - `kernel OP OPERAND... [--arms]`: the kernel alone, on operands of one arm the op has; `--arms` lifts them to each arm with `value.hpp`'s own lifts.
 - `boost NAME TYPE ARG...`: a row of `kBoostRows` on `double`, `ldbl`, `dec50`, or `bin`; an unknown NAME lists the rows. `--time` times the whole row, its arguments read from text included.
