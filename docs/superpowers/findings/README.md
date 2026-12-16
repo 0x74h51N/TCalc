@@ -37,3 +37,4 @@ One line per findings file: the file, then the subject in a few words. Read this
 - [literal-range.md](literal-range.md): a literal whose exponent is past int64 or BigReal's exponent range, Boost's reader wrapping it into zero, and why the multiprecision mode cannot hold it (#333).
 - [literal-reading.md](literal-reading.md): where a number literal is read after tokenize and why there (the port of the Python reader), what each read costs, and its share of a brute loop and of a single expression.
 - [literal-one-pass-vs-master.md](literal-one-pass-vs-master.md): the `<charconv>` literal reader measured against `5d09a31` and master: iterated and single-eval benchmarks, and the read alone.
+- [flat-token-model.md](flat-token-model.md): the flat token stream tried in place of nested Latex and Paren tokens, rejected by measurement (2026-09-09), and where the evaluation and render costs really are.
