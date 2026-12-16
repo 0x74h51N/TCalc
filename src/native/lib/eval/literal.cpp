@@ -42,9 +42,9 @@ constexpr __int128 kMaxInt64_128 = std::numeric_limits<std::int64_t>::max();
 
 constexpr auto make_powers_of_ten() {
     std::array<std::int64_t, static_cast<std::size_t>(kMaxPowerOfTen) + 1> table{};
-    table[0] = 1;
+    table.at(0) = 1;
     for (std::size_t i = 1; i < table.size(); ++i) {
-        table[i] = table[i - 1] * kDecimalBase;
+        table.at(i) = table.at(i - 1) * kDecimalBase;
     }
     return table;
 }
@@ -52,7 +52,7 @@ constexpr auto make_powers_of_ten() {
 constexpr auto kPowersOfTen = make_powers_of_ten();
 
 std::int64_t power_of_ten(long long exp) {
-    return kPowersOfTen[static_cast<std::size_t>(exp)];
+    return kPowersOfTen.at(static_cast<std::size_t>(exp));
 }
 
 struct UintRead {
@@ -64,7 +64,7 @@ struct UintRead {
 UintRead read_uint(std::string_view text, std::uint64_t &out) {
     out = 0;
     const char *const end = std::to_address(text.end());
-    const auto [ptr, ec] = std::from_chars(text.data(), end, out);
+    const auto [ptr, ec] = std::from_chars(std::to_address(text.begin()), end, out);
     return {std::string_view(ptr, end), ec != std::errc::result_out_of_range && out <= kInt64Max};
 }
 
@@ -74,7 +74,7 @@ bool read_clamped_exponent(std::string_view text, long long &out) {
     }
     long long raw = 0;
     const char *const end = std::to_address(text.end());
-    const auto [ptr, ec] = std::from_chars(text.data(), end, raw);
+    const auto [ptr, ec] = std::from_chars(std::to_address(text.begin()), end, raw);
     if (ptr != end || ec == std::errc::invalid_argument) {
         return false;
     }
