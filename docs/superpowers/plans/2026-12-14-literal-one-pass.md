@@ -183,3 +183,32 @@ Remove `/tmp/tcalc-baseline-5d09a31` and `/tmp/*_collection.json` `/tmp/*_iterat
 
 Run: `make native-build`
 Update `docs/superpowers/findings/literal-reading.md` with the exact commands, commit `5d09a31`, and side-by-side Release medians (including the `Tokenize` control groups). Show the complete diff to the human agent and wait for review/commit instructions.
+
+### Task 4: The short double (Clinger's fast path) (2026-12-16)
+
+Spec step 3. Builds on `read_uint`, `read_clamped_exponent`, `kPowersOfTen` and `try_dotted_rational` in `src/native/lib/eval/literal.cpp`; adds the two-field `Decimal{coeff, power}` return (approved by the human agent, 2026-12-16).
+
+**Files:**
+- Modify: `src/native/lib/eval/literal.cpp`
+- Test: `src/native/tests/unit/test_eval.cpp` (`literal_cases`)
+- Modify: `docs/superpowers/findings/literal-one-pass-vs-master.md`
+
+- [ ] **Step 1: Pin the double values at the fast path's edges**
+
+Add rows to `literal_cases`, each with its double as expected (exact equality): `1e22`, `1e-22`, `1e23` (past the edge), `123456789012345e-22`, `999999999999999e22`, `1234567890123456e-5` (16 digits, past the fast path), `0.5i`, `2.5e-3i`.
+
+Run: `make native-build && make native-test`
+Expected: all pass on the `strtod` reader; they pin the bits the fast path must keep.
+
+- [ ] **Step 2: Split the decimal reading out of `try_dotted_rational` and add the fast path**
+
+`std::optional<Decimal> read_decimal(std::uint64_t whole, bool whole_fits, std::string_view rest)`; `std::optional<Rational> exact_rational(Decimal)`; in `literal_value`, the `Rational` for a dotted non-imaginary literal, then `coeff < 10^15 && |power| <= 22` as a double from a `constexpr` table of $10^0$ to $10^{22}$, then `real_double_or_big`.
+
+Run: `make native-build && make native-test && PYTHONPATH=src .venv/bin/python -m pytest -q tests/py/e2e/test_eval_e2e.py`
+Expected: all pass, no build warning.
+
+- [ ] **Step 3: Measure**
+
+Run on a Release build: `scripts/native_probe literal 1e16 1e5 1e-3 2.5e18 3.14159e-20 5e-324 1e-320 1e400 1e-400 0.5i 1.5e-5i 0.1234567890123456789012 123 0.5 3.14159 --time 1000000`
+Expected: the fast-path rows (`1e16`, `1e5`, `1e-3`, `0.5i`, `1.5e-5i`) below the `strtod` reader's; the others unchanged. Record the table in the findings, then restore the Debug build.
+
