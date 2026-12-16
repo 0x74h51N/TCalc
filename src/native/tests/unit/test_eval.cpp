@@ -2483,17 +2483,23 @@ void unit_eval(TestContext &ctx) {
     });
     tcalc::eval::set_closed_forms_enabled(true);
 
-    // Each inner sum has a closed form whose trig_arg_phi walks a temporary row on every outer
-    // step (findings).
-    test_detail::with_case(
-        ctx, "iterated body :: closed-form inner sums in a brute outer body", [&] {
-            EXPECT_EQ(
-                ctx,
-                eval_text(
-                    c,
-                    "\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} "
-                    "cos(1.5m))"),
-                Value{16.173424387386035});
+    // Each inner sum has a closed form whose trig_arg_phi walks a row it frees on every outer
+    // step; with the row tables on there, the paren-argument row gave 9.430513157357542
+    // (findings).
+    const std::vector<UnitEvalCase> iterated_closed_inner_cases = {
+        {.id = "closed-form inner sums in a brute outer body",
+         .input =
+             {"\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} cos(1.5m))",
+              kRad},
+         .expected = Value{16.173424387386035}},
+        {.id = "closed-form inner sums with paren arguments",
+         .input =
+             {"\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))", kRad},
+         .expected = Value{10.831215110853602}},
+    };
+    for (const auto &tc : iterated_closed_inner_cases)
+        test_detail::with_case(ctx, std::string("iterated body :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, eval_text(c, tc.input.src, tc.input.unit), tc.expected);
         });
 
     test_detail::with_case(ctx, "closed_forms :: value_from_big_rational lattice", [&] {

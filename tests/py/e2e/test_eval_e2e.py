@@ -948,6 +948,12 @@ def _eval(expr: str) -> object:
             16.173424387386035,
             id="iterated-sum-closed-inner-sums",
         ),
+        param(
+            "\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))",
+            "float",
+            10.831215110853602,
+            id="iterated-sum-closed-inner-sums-paren-args",
+        ),
         param("sum(1e308i,1e308i)", "BigComplex", "2e+308i", id="reduction-past-double-sum-imag"),
         param(
             "sum(1e308+1e308i,1e308)",
