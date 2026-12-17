@@ -1334,6 +1334,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "a dotted imaginary with a small exponent",
          .input = "2.5e-3i",
          .expected = Value{Complex(0.0, 2.5e-3)}},
+        {.id = "a subnormal written with another exponent",
+         .input = "0.5e-323",
+         .expected = Value{5e-324}},
+        {.id = "leading zeros past fifteen digits",
+         .input = "0.00000000000000012345",
+         .expected = Value{1.2345e-16}},
     };
 
     for (const auto &tc : literal_cases) {
