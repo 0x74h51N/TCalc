@@ -263,16 +263,15 @@ namespace detail {
 // From here up a value whose digits end in zeros is written in scientific form.
 inline constexpr std::int64_t kScientificFrom = 10'000'000'000;
 
+// A decimal text's mantissa cut after its last non-zero digit; empty for a zero.
+inline std::string_view mantissa_to_last_nonzero(std::string_view text) {
+    const std::string_view mantissa = text.substr(0, text.find_first_of(kExponentMarks));
+    return mantissa.substr(0, mantissa.find_last_not_of(kZeroOrPoint) + 1);
+}
 // The digits of a decimal text before its exponent, trailing zeros dropped.
 inline int significant_digits(std::string_view text) {
-    const std::string_view mantissa = text.substr(0, text.find_first_of(kExponentMarks));
-    const auto last_nz = mantissa.find_last_not_of(kZeroOrPoint);
-    if (last_nz == std::string_view::npos) {
-        return 0;
-    }
-    const std::string_view kept = mantissa.substr(0, last_nz + 1);
-    return static_cast<int>(
-        std::ranges::count_if(kept, [](char c) { return c >= '0' && c <= '9'; }));
+    return static_cast<int>(std::ranges::count_if(
+        mantissa_to_last_nonzero(text), [](char c) { return c >= '0' && c <= '9'; }));
 }
 // Shared decimal formatter for BigReal (cpp_dec_float) and BigComplexComponent (cpp_bin_float).
 // Normalizes signed zero (-0 on cpp_bin_float) to "0" and leaves non-finite text untouched.
