@@ -939,6 +939,21 @@ def _eval(expr: str) -> object:
             "1e+20",
             id="closed-form-past-int64-periodic-trig-coefficient",
         ),
+        param("\\sum_{n=1}^{5} max(0.5n, 1.5)", "float", 9.0, id="iterated-sum-call-arg"),
+        param("\\sum_{n=1}^{4} mean([0.5n, 1.5])", "float", 5.5, id="iterated-sum-collection"),
+        param("\\sum_{n=1}^{3} 10^{log(0.5n)}", "Rational", "3", id="iterated-sum-exact-log"),
+        param(
+            "\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} cos(1.5m))",
+            "float",
+            16.173424387386035,
+            id="iterated-sum-closed-inner-sums",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))",
+            "float",
+            10.831215110853602,
+            id="iterated-sum-closed-inner-sums-paren-args",
+        ),
         param("sum(1e308i,1e308i)", "BigComplex", "2e+308i", id="reduction-past-double-sum-imag"),
         param(
             "sum(1e308+1e308i,1e308)",
@@ -1464,6 +1479,16 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             "100000000001234567890-1.0000000000123456789e20",
             "0",
             id="scientific-past-double-digits-diff",
+        ),
+        param(
+            "1.2345678901234E-320",
+            "1.2345678901234e-320",
+            id="subnormal-uppercase-e-past-subnormal-digits",
+        ),
+        param(
+            "1.2345678901234e-320",
+            "1.2345678901234e-320",
+            id="subnormal-lowercase-e-past-subnormal-digits",
         ),
         param("lcm(10^19,3)-3*10^19", "0", id="lcm-bigreal-result-diff"),
         param("lcm(1e19,2)-10^19", "0", id="lcm-double-past-2-63-diff"),

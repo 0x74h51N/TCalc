@@ -488,10 +488,14 @@ std::vector<Row> run_tokens(const Options &options) {
         rows.push_back(std::move(tokenized));
         std::string_view stage = "normalize";
         try {
-            rows.push_back(tokens_row(text, stage, tcalc::eval::normalize(branch.tokens)));
+            Row normalized = tokens_row(text, stage, tcalc::eval::normalize(branch.tokens));
+            add_time(normalized, options, [&] { return tcalc::eval::normalize(branch.tokens); });
+            rows.push_back(std::move(normalized));
             stage = "shunting_yard";
             // shunting_yard normalizes on its own, as evaluate calls it
-            rows.push_back(tokens_row(text, stage, tcalc::eval::shunting_yard(branch.tokens)));
+            Row shunted = tokens_row(text, stage, tcalc::eval::shunting_yard(branch.tokens));
+            add_time(shunted, options, [&] { return tcalc::eval::shunting_yard(branch.tokens); });
+            rows.push_back(std::move(shunted));
         } catch (const CalculatorError &error) {
             rows.push_back({text, std::string(stage), "CalculatorError", error.what(), {}});
         }

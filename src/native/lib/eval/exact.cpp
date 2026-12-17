@@ -484,7 +484,7 @@ std::optional<Value> fold_rule(
 bool short_number(const Token &t) {
     const std::string &text = std::get<parser::NumberToken>(t.data).value;
     return text.size() <= static_cast<std::size_t>(calc_detail::kExactBigDigits) &&
-           text.find_first_of("eE") == std::string::npos;
+           text.find_first_of(kExponentMarks) == std::string::npos;
 }
 
 /// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and
@@ -659,10 +659,11 @@ std::optional<Value> trig_from_tokens(
         return std::nullopt;
     // A lone Number or Char holds no constant, and that is what an iterated loop passes a
     // million times, so it must not reach the allocating walk.
+    std::vector<Token> scratch;
     if (unit == Calculator::AngleUnit::RAD &&
         (arg.size() != 1 || arg.front().kind == TokenKind::Const ||
          arg.front().kind == TokenKind::Paren || arg.front().kind == TokenKind::Latex))
-        if (const auto s = scalar_of_tokens(shunting_yard(arg)))
+        if (const auto s = scalar_of_tokens(rpn_of(arg, scratch)))
             if (const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD))
                 return at_half_turns(c, *fn, *t);
     return angle_of(id, arg, c, unit);

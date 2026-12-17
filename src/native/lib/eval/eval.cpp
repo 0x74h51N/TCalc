@@ -17,8 +17,11 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <boost/container_hash/hash.hpp>
 
 #include "calc/pub/error_messages.hpp"
 #include "eval/internal/closed_forms.hpp"
@@ -913,6 +916,35 @@ bool &closed_form_taken_flag() {
     return taken;
 }
 
+/// A row is keyed by its span: the body's tokens outlive the loop.
+using RowKey = std::pair<const Token *, std::size_t>;
+
+/// unordered_map never moves a stored row, so a span into one stays valid while the tables live.
+struct LoopTables {
+    std::unordered_map<RowKey, std::vector<Token>, boost::hash<RowKey>> rows;
+};
+
+/// static, not thread_local: a thread_local read in the module is a glibc call (spec).
+LoopTables *&loop_tables() {
+    static LoopTables *tables = nullptr;
+    return tables;
+}
+
+/// Puts the prior tables back on exit, a throw included, for nested loops and try_closed_form.
+class TablesScope {
+  public:
+    explicit TablesScope(LoopTables *tables)
+        : prior_(std::exchange(loop_tables(), tables)) {}
+    ~TablesScope() { loop_tables() = prior_; }
+    TablesScope(const TablesScope &) = delete;
+    TablesScope &operator=(const TablesScope &) = delete;
+    TablesScope(TablesScope &&) = delete;
+    TablesScope &operator=(TablesScope &&) = delete;
+
+  private:
+    LoopTables *prior_;
+};
+
 // Check the deadline once every this many brute iterations, so the clock read is amortized away.
 constexpr std::int64_t kDeadlineCheckStride = 1024;
 
@@ -939,14 +971,21 @@ Value iterate(
     // body is always one token (a user paren, a single char, whatever normalize left in
     // place); shunting_yard runs its own normalize + shunt over it. Hoisted out of the loop,
     // and shared by the closed-form matcher below.
-    const std::vector<Token> rpn = shunting_yard(body);
+    std::vector<Token> scratch;
+    const std::span<const Token> rpn = rpn_of(body, scratch);
     // The closed-form matcher is checked once here, before the loop (not per iteration).
     // A benchmark can force the brute path by turning it off; production leaves it on.
-    if (closed_forms_enabled())
-        if (auto closed = try_closed_form(tok.kind, rpn, var, first, last, c, unit)) {
-            closed_form_taken_flag() = true;
-            return *closed; // O(1) for a polynomial sum, exempt from any range limit
-        }
+    {
+        // trig_arg_phi walks rows it frees, whose addresses a later row can take.
+        const TablesScope off(nullptr);
+        if (closed_forms_enabled())
+            if (auto closed = try_closed_form(tok.kind, rpn, var, first, last, c, unit)) {
+                closed_form_taken_flag() = true;
+                return *closed; // O(1) for a polynomial sum, exempt from any range limit
+            }
+    }
+    LoopTables tables;
+    const TablesScope on(&tables);
 
     // The loop variable is a transient local bind: remember the caller's binding and put
     // it back on every exit, so a sum never leaks its index.
@@ -1275,11 +1314,24 @@ std::vector<Token> shunting_yard(std::span<const Token> tokens) {
     return shunt_normalized(normalize(tokens));
 }
 
+std::span<const Token> rpn_of(std::span<const Token> tokens, std::vector<Token> &scratch) {
+    LoopTables *const tables = loop_tables();
+    if (tables == nullptr) {
+        scratch = shunting_yard(tokens);
+        return scratch;
+    }
+    const RowKey key{tokens.data(), tokens.size()};
+    if (const auto it = tables->rows.find(key); it != tables->rows.end())
+        return it->second;
+    return tables->rows.emplace(key, shunting_yard(tokens)).first->second;
+}
+
 Value eval_row(std::span<const Token> tokens, const Calculator &c, Calculator::AngleUnit unit) {
     // Arms the wall-clock guard at the outermost row and reuses it for every nested row (a
     // paren, a latex side, a call arg), so the whole evaluation shares one deadline.
     const DeadlineScope deadline;
-    return eval_rpn(shunting_yard(tokens), c, unit);
+    std::vector<Token> scratch;
+    return eval_rpn(rpn_of(tokens, scratch), c, unit);
 }
 
 namespace {
