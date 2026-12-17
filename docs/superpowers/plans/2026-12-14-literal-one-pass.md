@@ -240,3 +240,48 @@ Expected: all pass, no build warning.
 The Task 4 `native_probe literal` command on a Release build.
 Expected: `5e-324`, `1e-320` and `0.1234567890123456789012` below their Task 4 times; the others unchanged. Record the table in the findings, then restore the Debug build.
 
+### Task 6: Literals past a double's digits, and the checks no token reaches (2026-12-17)
+
+Spec step 4. Builds on `mantissa_digits`, `leading_power` and the range escape of `real_double_or_big` in `src/native/lib/eval/literal.cpp`; approved by the human agent (2026-12-17) after a branch coverage run (`gcov -b` over `native_tests` built with `--coverage`).
+
+**Files:**
+- Modify: `src/native/lib/eval/literal.cpp`
+- Test: `src/native/tests/unit/test_eval.cpp` (`literal_cases`, `past BigReal's range`)
+- Modify: `docs/superpowers/findings/literal-one-pass-vs-master.md`
+
+- [ ] **Step 1: Pin the edges**
+
+Rows: `9223372036854775807.5` is `BigReal` (the coefficient check past int64, reached by no test before), `30000000000000004e-17` is the double `0.30000000000000004`, `300000000000000041e-18` is `BigReal("0.300000000000000041")`, `1.23456789012345678e-9999999999999999999999` is `0.0`; `1.23456789012345678e9999999999999999999999` throws; `#` throws (a one-symbol token reaches the empty-exponent check of `read_clamped_exponent`, reached by no test before); `1.2345678901234567e-30` is the double (17 digits around a dot); `18446744073709551616.0` is the double `2^64` (added after Step 5 found it promoted).
+
+Run: `make native-build && make native-test`
+Expected: all pass on the current reader.
+
+- [ ] **Step 2: Count the significant digits once and take the short way past 17**
+
+`mantissa_digits(number)` gives an empty range for a zero; the count is its `std::ranges::distance`. Past `max_digits10`, with a non-zero digit below its units (`leading_power < digits - 1`), the literal goes to the range rule and `BigReal(text)` without `strtod`; the range escape shares that rule (`big_in_range`). An integer-valued literal keeps `strtod`: `to_chars` writes an integer-valued double in full. The precision escape uses the same count. `same_decimal` becomes `same_digits`, without the leading power. Removed, no token reaches them: the `nullopt` on a bad exponent in `read_dotted_decimal`, `!text.empty()` in `literal_value`. `ec == invalid_argument` in `read_clamped_exponent` stays: `scripts/native_probe literal "#" "$"` shows one-symbol tokens reach it, and without it `#` would read as `0.0`.
+
+Run: `make native-build && make native-test` and the five literal e2e files
+Expected: all pass, no build warning.
+
+- [ ] **Step 3: Measure**
+
+The Task 4 `native_probe literal` command on a Release build, plus `300000000000000041e-18` and `30000000000000004e-17`.
+Expected: `0.1234567890123456789012` below its Task 5 time; the others unchanged.
+
+- [ ] **Step 3b: Review fixes (gemini-4-neon-high, 2026-12-17, approved by the human agent)**
+
+`read_uint` becomes `read_int` on `std::int64_t` (no `kInt64Max`, no casts); `kMaxInt64PowerOfTen` is `std::numeric_limits<std::int64_t>::digits10`; `lift_imaginary` asks `double_holds(*i)`; `big_in_range` takes the leading power its caller computed; `power_of_ten` (a forwarder) is inlined; `read_clamped_exponent` returns false on `invalid_argument` alone (`ptr != end` never decides for a token); `value.hpp`'s `mantissa_to_last_nonzero` is the step `significant_digits` and `mantissa_digits` share; `<utility>` dropped; comments say why. Tests: `si` (no tokenize output) becomes `€`; the leading-zero row moves to `0.00000000000000000012345`, which reaches `real_double_or_big`; the 18-digit overflow throw (an ERANGE path row twice) goes; `99999999999999999999` is a row. A second review of the checks (Gemini, and a mutation run of each condition) found two checks no row pinned: the `+` strip in `read_clamped_exponent` (`1.5e+3` reads as `3/2` without it) and `whole != 0` in `read_dotted_decimal` (`0.0000000000000000001e5` reads as the double `1e-14` instead of `1/100000000000000`, as on master); both are rows, each red with its check removed.
+
+Run: `make native-build && make native-test` and the five literal e2e files
+Expected: all pass, no build warning.
+
+- [ ] **Step 4: The eval layer against master**
+
+Run, one after another, on Release builds of master (`master-wt`) and of the branch: `make py-benchmark` limited with `-k` to `test_calc_eval_benchmark`, `test_calc_pipeline_benchmark` and the `Iterated Sum Literal Eval` group.
+Expected: no group slower than master beyond the control group's drift; a slower one is reported, not tuned.
+
+- [ ] **Step 5: Promotion by digit count**
+
+Run `scripts/native_probe literal` on master and on the branch over: `123456789012345`, `1234567890123456`, `12345678901234567`, `0.1234567890123456`, `0.12345678901234567`, `0.123456789012345678`, `30000000000000004e-17`, `300000000000000041e-18`, `0.00000000000000012345`, `1.00000000000000000000`, `0.1000000000000000055511151231257827021181583404541015625`, `18446744073709551616`, `18446744073709551616.0`.
+Expected: every arm as on master. An arm that differs is listed with whether a double or a `Rational` holds the literal; where the branch promotes and master does not, the expression `x·2` with that literal is timed on both with `scripts/native_probe eval`. Record the tables in the findings, then restore the Debug build.
+
