@@ -17,6 +17,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -172,6 +173,21 @@ long long leading_power(std::string_view number) {
     return exp - static_cast<long long>(first_nz - dot);
 }
 
+/// A non-zero decimal's mantissa without its dot and the zeros around its digits.
+auto mantissa_digits(std::string_view number) {
+    const std::string_view mantissa = number.substr(0, number.find_first_of("eE"));
+    const auto first = mantissa.find_first_not_of("0.");
+    const auto last = mantissa.find_last_not_of("0.");
+    return mantissa.substr(first, last - first + 1) |
+           std::views::filter([](char c) { return c != '.'; });
+}
+
+/// Whether two non-zero decimal texts are the same number, read in place.
+bool same_decimal(std::string_view a, std::string_view b) {
+    return leading_power(a) == leading_power(b) &&
+           std::ranges::equal(mantissa_digits(a), mantissa_digits(b));
+}
+
 Value real_double_or_big(std::string_view number) {
     // strtod, not from_chars: libc++ has from_chars for double only from LLVM 20 (macOS).
     const std::string text(number);
@@ -197,8 +213,8 @@ Value real_double_or_big(std::string_view number) {
     // digits10 holds only for normal doubles; a subnormal can lose digits below that (#264, #345).
     if (std::fpclassify(d) == FP_SUBNORMAL ||
         tcalc::detail::significant_digits(number) > std::numeric_limits<double>::digits10) {
-        if (BigReal exact{text}; exact != to_big(d)) {
-            return Value{exact};
+        if (!same_decimal(number, tcalc::detail::shortest_decimal(d))) {
+            return Value{BigReal(text)};
         }
     }
     return Value{d};
