@@ -35,13 +35,13 @@ namespace {
 constexpr long long kExponentClamp = 2 * std::numeric_limits<BigReal>::max_exponent10;
 
 /// Largest power of ten that fits a signed 64-bit integer (10^18 < INT64_MAX < 10^19).
-constexpr long long kMaxPowerOfTen = 18;
+constexpr long long kMaxInt64PowerOfTen = 18;
 
 constexpr auto kInt64Max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
 constexpr __int128 kMaxInt64_128 = std::numeric_limits<std::int64_t>::max();
 
 /// Largest power of ten a double holds exactly, so one multiply or divide by it rounds once.
-constexpr long long kMaxExactDoublePower = 22;
+constexpr long long kMaxDoublePowerOfTen = 22;
 
 template <typename T, long long MaxPower> constexpr auto make_powers_of_ten() {
     std::array<T, static_cast<std::size_t>(MaxPower) + 1> table{};
@@ -52,15 +52,16 @@ template <typename T, long long MaxPower> constexpr auto make_powers_of_ten() {
     return table;
 }
 
-constexpr auto kPowersOfTen = make_powers_of_ten<std::int64_t, kMaxPowerOfTen>();
-constexpr auto kDoublePowersOfTen = make_powers_of_ten<double, kMaxExactDoublePower>();
+constexpr auto kInt64PowersOfTen = make_powers_of_ten<std::int64_t, kMaxInt64PowerOfTen>();
+constexpr auto kDoublePowersOfTen = make_powers_of_ten<double, kMaxDoublePowerOfTen>();
 
-/// Below this a coefficient has at most digits10 digits, all of which a double keeps.
+/// Below 10^digits10 a literal has at most digits10 digits, so real_double_or_big would not
+/// promote it.
 constexpr std::int64_t kShortDoubleCoeffLimit =
-    kPowersOfTen.at(std::numeric_limits<double>::digits10);
+    kInt64PowersOfTen.at(std::numeric_limits<double>::digits10);
 
 std::int64_t power_of_ten(long long exp) {
-    return kPowersOfTen.at(static_cast<std::size_t>(exp));
+    return kInt64PowersOfTen.at(static_cast<std::size_t>(exp));
 }
 
 struct UintRead {
@@ -100,19 +101,14 @@ struct Decimal {
     long long power = 0;
 };
 
-/// Reads the fraction digits and exponent after the integer digits (and the dot) when the
-/// unscaled value fits int64.
-std::optional<Decimal>
-read_decimal(std::uint64_t whole, bool whole_fits, std::string_view after_whole) {
-    if (!whole_fits) {
-        return std::nullopt;
-    }
+/// Reads the fraction and exponent after a dot when the unscaled value fits int64.
+std::optional<Decimal> read_dotted_decimal(std::int64_t whole, std::string_view after_dot) {
     std::uint64_t fraction = 0;
-    const auto [after_frac, frac_fits] = read_uint(after_whole, fraction);
+    const auto [after_frac, frac_fits] = read_uint(after_dot, fraction);
     if (!frac_fits) {
         return std::nullopt;
     }
-    const auto frac_len = static_cast<long long>(after_whole.size() - after_frac.size());
+    const auto frac_len = static_cast<long long>(after_dot.size() - after_frac.size());
 
     long long exp = 0;
     if (!after_frac.empty() && !read_clamped_exponent(after_frac.substr(1), exp)) {
@@ -121,7 +117,7 @@ read_decimal(std::uint64_t whole, bool whole_fits, std::string_view after_whole)
 
     __int128 coeff = fraction;
     if (whole != 0) {
-        if (frac_len > kMaxPowerOfTen) {
+        if (frac_len > kMaxInt64PowerOfTen) {
             return std::nullopt;
         }
         coeff += static_cast<__int128>(whole) * power_of_ten(frac_len);
@@ -134,7 +130,7 @@ read_decimal(std::uint64_t whole, bool whole_fits, std::string_view after_whole)
 
 /// Exact Rational when the power of ten and the scaled numerator fit int64.
 std::optional<Rational> exact_rational(Decimal decimal) {
-    if (decimal.power < -kMaxPowerOfTen || decimal.power > kMaxPowerOfTen) {
+    if (decimal.power < -kMaxInt64PowerOfTen || decimal.power > kMaxInt64PowerOfTen) {
         return std::nullopt;
     }
     if (decimal.power < 0) {
@@ -149,8 +145,8 @@ std::optional<Rational> exact_rational(Decimal decimal) {
 
 /// Clinger's fast path: both operands are exact doubles, so the result has strtod's bits.
 std::optional<double> short_double(Decimal decimal) {
-    if (decimal.coeff >= kShortDoubleCoeffLimit || decimal.power < -kMaxExactDoublePower ||
-        decimal.power > kMaxExactDoublePower) {
+    if (decimal.coeff >= kShortDoubleCoeffLimit || decimal.power < -kMaxDoublePowerOfTen ||
+        decimal.power > kMaxDoublePowerOfTen) {
         return std::nullopt;
     }
     const double coeff = to_double(decimal.coeff);
@@ -234,15 +230,20 @@ Value literal_value(std::string_view text) {
         return imaginary ? lift_imaginary(real) : real;
     }
 
-    const bool dotted = rest.starts_with('.');
-    if (const auto decimal = read_decimal(whole, whole_fits, dotted ? rest.substr(1) : rest)) {
-        if (!imaginary && dotted) {
+    std::optional<Decimal> decimal;
+    if (whole_fits && rest.starts_with('.')) {
+        decimal = read_dotted_decimal(static_cast<std::int64_t>(whole), rest.substr(1));
+        if (decimal && !imaginary) {
             if (const auto exact = exact_rational(*decimal)) {
                 return Value{*exact};
             }
         }
+    } else if (long long exp = 0; whole_fits && read_clamped_exponent(rest.substr(1), exp)) {
+        decimal = Decimal{.coeff = static_cast<std::int64_t>(whole), .power = exp};
+    }
+    if (decimal) {
         if (const auto d = short_double(*decimal)) {
-            return imaginary ? lift_imaginary(Value{*d}) : Value{*d};
+            return imaginary ? Value{Complex(0.0, *d)} : Value{*d};
         }
     }
 
