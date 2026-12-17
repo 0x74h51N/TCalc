@@ -202,7 +202,7 @@ Expected: all pass on the `strtod` reader; they pin the bits the fast path must 
 
 - [ ] **Step 2: Split the decimal reading out of `try_dotted_rational` and add the fast path**
 
-`std::optional<Decimal> read_decimal(std::uint64_t whole, bool whole_fits, std::string_view rest)`; `std::optional<Rational> exact_rational(Decimal)`; in `literal_value`, the `Rational` for a dotted non-imaginary literal, then `coeff < 10^15 && |power| <= 22` as a double from a `constexpr` table of $10^0$ to $10^{22}$, then `real_double_or_big`.
+`std::optional<Decimal> read_dotted_decimal(std::int64_t whole, std::string_view after_dot)`; `std::optional<Rational> exact_rational(Decimal)`; in `literal_value`, which tells a dotted literal from an exponent-only one once (the human agent saw the fraction read without a dot and the nested flow; a Gemini review confirmed them, 2026-12-17), the `Rational` for a dotted non-imaginary literal, then `coeff < 10^15 && |power| <= 22` as a double from a `constexpr` table of $10^0$ to $10^{22}$, then `real_double_or_big`.
 
 Run: `make native-build && make native-test && PYTHONPATH=src .venv/bin/python -m pytest -q tests/py/e2e/test_eval_e2e.py`
 Expected: all pass, no build warning.
