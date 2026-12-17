@@ -195,8 +195,8 @@ Value real_double_or_big(std::string_view number) {
     errno = 0;
     const double d = std::strtod(text.c_str(), &stop);
     if (stop != std::to_address(text.end())) {
-        // Non-numeric fallback tokens ("€", "si") let Boost throw its runtime error
-        // (TODO(#347)).
+        // Non-numeric fallback tokens ("€", "si") throw Boost's runtime error, which the app
+        // shows as Invalid inputs.
         return Value{BigReal(text)};
     }
     // ERANGE also marks a subnormal, which stays a double below.
