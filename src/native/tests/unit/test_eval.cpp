@@ -1253,6 +1253,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "decimal is exact", .input = "3.14", .expected = Value{Rational(157, 50)}},
         {.id = "one tenth is exact", .input = "0.1", .expected = Value{Rational(1, 10)}},
         {.id = "scientific is a double", .input = "10e+1", .expected = Value{100.0}},
+        {.id = "a dotted decimal with a plus exponent is exact",
+         .input = "1.5e+3",
+         .expected = Value{Rational(1500)}},
+        {.id = "a zero whole with a long fraction and an exponent is exact",
+         .input = "0.0000000000000000001e5",
+         .expected = Value{Rational(1, 100000000000000)}},
         {.id = "a decimal past a double's digits is a BigReal",
          .input = "0.1234567890123456789012",
          .expected = Value{BigReal("0.1234567890123456789012")}},
@@ -1338,8 +1344,29 @@ void unit_eval(TestContext &ctx) {
          .input = "0.5e-323",
          .expected = Value{5e-324}},
         {.id = "leading zeros past fifteen digits",
-         .input = "0.00000000000000012345",
-         .expected = Value{1.2345e-16}},
+         .input = "0.00000000000000000012345",
+         .expected = Value{1.2345e-19}},
+        {.id = "an integer past int64",
+         .input = "99999999999999999999",
+         .expected = Value{BigReal("99999999999999999999")}},
+        {.id = "a dotted literal whose coefficient passes int64",
+         .input = "9223372036854775807.5",
+         .expected = Value{BigReal("9223372036854775807.5")}},
+        {.id = "seventeen digits a double holds",
+         .input = "30000000000000004e-17",
+         .expected = Value{0.30000000000000004}},
+        {.id = "seventeen digits around a dot a double holds",
+         .input = "1.2345678901234567e-30",
+         .expected = Value{1.2345678901234567e-30}},
+        {.id = "twenty digits of an integer a double holds",
+         .input = "18446744073709551616.0",
+         .expected = Value{18446744073709551616.0}},
+        {.id = "eighteen digits no double holds",
+         .input = "300000000000000041e-18",
+         .expected = Value{BigReal("0.300000000000000041")}},
+        {.id = "eighteen digits below BigReal's range are zero",
+         .input = "1.23456789012345678e-9999999999999999999999",
+         .expected = Value{0.0}},
     };
 
     for (const auto &tc : literal_cases) {
@@ -1409,7 +1436,8 @@ void unit_eval(TestContext &ctx) {
         });
 
     test_detail::with_case(ctx, "literal_value :: text that is not a number is rejected", [&] {
-        EXPECT_THROWS(ctx, literal_value("si"));
+        EXPECT_THROWS(ctx, literal_value("€"));
+        EXPECT_THROWS(ctx, literal_value("#"));
     });
 
     test_detail::with_case(ctx, "VarStore :: set, get, overwrite, unset, clear", [&] {
