@@ -484,7 +484,7 @@ std::optional<Value> fold_rule(
 bool short_number(const Token &t) {
     const std::string &text = std::get<parser::NumberToken>(t.data).value;
     return text.size() <= static_cast<std::size_t>(calc_detail::kExactBigDigits) &&
-           text.find_first_of("eE") == std::string::npos;
+           text.find_first_of(kExponentMarks) == std::string::npos;
 }
 
 /// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and

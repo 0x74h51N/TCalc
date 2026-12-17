@@ -79,7 +79,7 @@ UintRead read_uint(std::string_view text, std::uint64_t &out) {
 }
 
 bool read_clamped_exponent(std::string_view text, long long &out) {
-    if (text.starts_with('+')) {
+    if (text.starts_with(kPlusSign)) {
         text.remove_prefix(1);
     }
     long long raw = 0;
@@ -89,7 +89,7 @@ bool read_clamped_exponent(std::string_view text, long long &out) {
         return false;
     }
     if (ec == std::errc::result_out_of_range) {
-        out = text.starts_with('-') ? -kExponentClamp : kExponentClamp;
+        out = text.starts_with(kMinusSign) ? -kExponentClamp : kExponentClamp;
         return true;
     }
     out = std::clamp(raw, -kExponentClamp, kExponentClamp);
@@ -159,14 +159,14 @@ std::optional<double> short_double(Decimal decimal) {
 
 /// Leading base-10 power of a literal whose double conversion overflowed or underflowed.
 long long leading_power(std::string_view number) {
-    const auto e_pos = number.find_first_of("eE");
+    const auto e_pos = number.find_first_of(kExponentMarks);
     const std::string_view mantissa = number.substr(0, e_pos);
     long long exp = 0;
     if (e_pos != std::string_view::npos) {
         read_clamped_exponent(number.substr(e_pos + 1), exp);
     }
-    const auto dot = std::min(mantissa.find('.'), mantissa.size());
-    const auto first_nz = mantissa.find_first_not_of("0.");
+    const auto dot = std::min(mantissa.find(kDecimalPoint), mantissa.size());
+    const auto first_nz = mantissa.find_first_not_of(kZeroOrPoint);
     if (first_nz < dot) {
         return exp + static_cast<long long>(dot - first_nz) - 1;
     }
@@ -175,11 +175,11 @@ long long leading_power(std::string_view number) {
 
 /// A non-zero decimal's mantissa without its dot and the zeros around its digits.
 auto mantissa_digits(std::string_view number) {
-    const std::string_view mantissa = number.substr(0, number.find_first_of("eE"));
-    const auto first = mantissa.find_first_not_of("0.");
-    const auto last = mantissa.find_last_not_of("0.");
+    const std::string_view mantissa = number.substr(0, number.find_first_of(kExponentMarks));
+    const auto first = mantissa.find_first_not_of(kZeroOrPoint);
+    const auto last = mantissa.find_last_not_of(kZeroOrPoint);
     return mantissa.substr(first, last - first + 1) |
-           std::views::filter([](char c) { return c != '.'; });
+           std::views::filter([](char c) { return c != kDecimalPoint; });
 }
 
 /// Whether two non-zero decimal texts are the same number, read in place.
@@ -234,7 +234,7 @@ Value lift_imaginary(const Value &real) {
 } // namespace
 
 Value literal_value(std::string_view text) {
-    const bool imaginary = !text.empty() && text.back() == 'i';
+    const bool imaginary = !text.empty() && text.back() == kImaginarySuffix;
     if (imaginary) {
         text.remove_suffix(1);
     }
@@ -247,7 +247,7 @@ Value literal_value(std::string_view text) {
     }
 
     std::optional<Decimal> decimal;
-    if (whole_fits && rest.starts_with('.')) {
+    if (whole_fits && rest.starts_with(kDecimalPoint)) {
         decimal = read_dotted_decimal(static_cast<std::int64_t>(whole), rest.substr(1));
         if (decimal && !imaginary) {
             if (const auto exact = exact_rational(*decimal)) {

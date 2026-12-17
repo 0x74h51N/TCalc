@@ -4,6 +4,7 @@
 #include <complex>
 #include <cstdint>
 #include <limits>
+#include <string_view>
 #include <boost/multiprecision/cpp_complex.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
 #include <boost/rational.hpp>
@@ -12,6 +13,17 @@ constexpr int kBigRealPrecisionDigits = 50;
 
 /// The base of a decimal numeral, of a bare log and of ⏨.
 inline constexpr int kDecimalBase = 10;
+/// The point of a decimal numeral.
+inline constexpr char kDecimalPoint = '.';
+/// The letters that start a decimal numeral's exponent.
+inline constexpr std::string_view kExponentMarks = "eE";
+/// The characters around a decimal numeral's significant digits.
+inline constexpr std::string_view kZeroOrPoint = "0.";
+/// The signs an exponent may carry.
+inline constexpr char kPlusSign = '+';
+inline constexpr char kMinusSign = '-';
+/// The suffix of an imaginary number token.
+inline constexpr char kImaginarySuffix = 'i';
 /// The power of a square, and the degree of its root.
 inline constexpr int kSquare = 2;
 /// The power of a cube, and the degree of its root.

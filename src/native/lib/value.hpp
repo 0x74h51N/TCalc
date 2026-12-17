@@ -265,8 +265,8 @@ inline constexpr std::int64_t kScientificFrom = 10'000'000'000;
 
 // The digits of a decimal text before its exponent, trailing zeros dropped.
 inline int significant_digits(std::string_view text) {
-    const std::string_view mantissa = text.substr(0, text.find_first_of("eE"));
-    const auto last_nz = mantissa.find_last_not_of("0.");
+    const std::string_view mantissa = text.substr(0, text.find_first_of(kExponentMarks));
+    const auto last_nz = mantissa.find_last_not_of(kZeroOrPoint);
     if (last_nz == std::string_view::npos) {
         return 0;
     }
