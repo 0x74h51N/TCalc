@@ -212,3 +212,31 @@ Expected: all pass, no build warning.
 Run on a Release build: `scripts/native_probe literal 1e16 1e5 1e-3 2.5e18 3.14159e-20 5e-324 1e-320 1e400 1e-400 0.5i 1.5e-5i 0.1234567890123456789012 123 0.5 3.14159 --time 1000000`
 Expected: the fast-path rows (`1e16`, `1e5`, `1e-3`, `0.5i`, `1.5e-5i`) below the `strtod` reader's; the others unchanged. Record the table in the findings, then restore the Debug build.
 
+### Task 5: The precision escape without BigReal (2026-12-17)
+
+Spec step 4, precision escape. Builds on `detail::shortest_decimal` (`src/native/lib/value.hpp`) and `leading_power` in `src/native/lib/eval/literal.cpp`; adds `same_decimal`, approved by the human agent (2026-12-17).
+
+**Files:**
+- Modify: `src/native/lib/eval/literal.cpp`
+- Test: `src/native/tests/unit/test_eval.cpp` (`literal_cases`)
+- Modify: `docs/superpowers/findings/literal-one-pass-vs-master.md`
+
+- [ ] **Step 1: Pin literals written unlike their shortest decimal**
+
+Add rows: `0.5e-323` is `5e-324` (a subnormal with another exponent), `0.00000000000000012345` is `1.2345e-16` (leading zeros past 15 digits).
+
+Run: `make native-build && make native-test`
+Expected: all pass on the `BigReal` check.
+
+- [ ] **Step 2: Compare the literal with the double's shortest decimal in place**
+
+`bool same_decimal(std::string_view a, std::string_view b)`: equal `leading_power` and equal significant digits; `real_double_or_big` promotes to `BigReal(text)` when it is false.
+
+Run: `make native-build && make native-test` and the five literal e2e files
+Expected: all pass, no build warning.
+
+- [ ] **Step 3: Measure**
+
+The Task 4 `native_probe literal` command on a Release build.
+Expected: `5e-324`, `1e-320` and `0.1234567890123456789012` below their Task 4 times; the others unchanged. Record the table in the findings, then restore the Debug build.
+
