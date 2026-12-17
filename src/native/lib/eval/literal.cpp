@@ -192,6 +192,13 @@ Value big_in_range(const std::string &text, long long leading) {
 Value real_double_or_big(std::string_view number) {
     const std::string text(number);
     const auto digits = std::ranges::distance(mantissa_digits(number));
+    // Past max_digits10 no double's shortest decimal has a digit below its units; to_chars
+    // writes an integer-valued double in full (2^64 is 18446744073709551616).
+    if (digits > std::numeric_limits<double>::max_digits10) {
+        if (const long long leading = leading_power(number); leading < digits - 1) {
+            return big_in_range(text, leading);
+        }
+    }
     // strtod, not from_chars: libc++ has from_chars for double only from LLVM 20 (macOS).
     char *stop = nullptr;
     errno = 0;
