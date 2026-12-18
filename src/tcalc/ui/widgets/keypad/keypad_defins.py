@@ -69,12 +69,12 @@ MATH_OPERATOR_KEYS: list[KeyDef] = [
 
 EQUALS_KEYS: list[KeyDef] = [
     KeyDef(
-        label=Operation.EQUALS.symbol,
+        label=ENTER_LABEL,
         operation=Operation.EQUALS,
         row=3,
         col=3,
         rowspan=2,
-        tooltip="equals",
+        tooltip="enter",
     ),
 ]
 
@@ -105,7 +105,9 @@ ACTION_KEYS: list[KeyDef] = [
     ),
     KeyDef(label=Operation.CLEAR.symbol, operation=Operation.CLEAR, row=1, col=0, tooltip="clear"),
     KeyDef(label=NEGATE_LABEL, operation=Operation.NEGATE, row=2, col=0, tooltip="negate"),
-    KeyDef(label=ENTER_LABEL, operation=None, row=5, col=0, tooltip="enter"),
+    KeyDef(
+        label=Operation.ASSIGN.symbol, operation=Operation.ASSIGN, row=5, col=0, tooltip="assign"
+    ),
 ]
 
 

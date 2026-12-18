@@ -39,6 +39,20 @@ def isolated_app(monkeypatch, tmp_path):
 
 
 @pytest.fixture
+def window(qapp, isolated_app):
+    """A fresh MainWindow on settings and history of its own."""
+    from tcalc.ui.window import MainWindow
+
+    win = MainWindow()
+    win.show()
+    qapp.processEvents()
+    yield win
+    win.close()
+    win.deleteLater()
+    qapp.processEvents()
+
+
+@pytest.fixture
 def _user_themes(tmp_path, monkeypatch):
     """The user's own themes folder, empty, so tests never read the real one."""
     folder = tmp_path / "user-themes"

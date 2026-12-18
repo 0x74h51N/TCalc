@@ -42,20 +42,6 @@ DOCK_TOGGLES = [
 SPECS = [param(s, id=s.id) for s in DOCK_TOGGLES]
 
 
-@pytest.fixture
-def window(qapp, isolated_app):
-    """A fresh MainWindow on settings and history of its own."""
-    from tcalc.ui.window import MainWindow
-
-    win = MainWindow()
-    win.show()
-    qapp.processEvents()
-    yield win
-    win.close()
-    win.deleteLater()
-    qapp.processEvents()
-
-
 def _action(window, spec: ToggleSpec):
     # Retained on the menu controller -> no QMenu traversal (avoids PySide GC).
     return window.menubar.view_menu._toggle_actions[spec.fn]

@@ -177,7 +177,8 @@ def test_custom_theme_action_sets_the_theme(window, monkeypatch):
 
 def test_equals_key_paints_the_theme_primary(qapp, window, theme_table):
     apply_theme(qapp, theme_table({"colors": {"primary": "#123456"}}))
-    key = next(b for b in window.numpad._buttons.values() if b.text() == "=")
+    key = window.numpad.get_op_button(Operation.EQUALS)
+    assert key is not None
     # Beside the label and past the rounded corner: the key's own face
     pixel = key.grab().toImage().pixelColor(key.width() // 8, key.height() // 2)
     assert pixel.name() == "#123456"
