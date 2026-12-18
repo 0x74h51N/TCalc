@@ -21,6 +21,7 @@ from ..math_primitives import (
     PEN_WIDTH,
     SCRIPT_DROP,
     SCRIPT_GAP_X,
+    SIGMA_GLYPH_W,
     SQRT_LEFT_RATIO,
     SQRT_WIDTH,
     curly_brace_path,
@@ -193,6 +194,8 @@ class RootPaint(PaintNode):
 class IteratedPaint(PaintNode):
     """A sum or a product: the bounds over and under a fixed glyph; the body is the row after it."""
 
+    GLYPH_W: ClassVar[int]
+
     def _glyph_path(self, w: float, h: float) -> QPainterPath:
         raise NotImplementedError
 
@@ -201,7 +204,7 @@ class IteratedPaint(PaintNode):
         assert self.right is not None
         self.left.measure(fm_cache, script_level(level))
         self.right.measure(fm_cache, script_level(level))
-        self.w = max(ITERATED_GLYPH_W, self.left.w, self.right.w)
+        self.w = max(self.GLYPH_W, self.left.w, self.right.w)
         self.above = self.right.h + ITERATED_BOUND_GAP + ITERATED_GLYPH_H / 2.0
         self.below = ITERATED_GLYPH_H / 2.0 + ITERATED_BOUND_GAP + self.left.h
         self.h = self.above + self.below
@@ -217,12 +220,13 @@ class IteratedPaint(PaintNode):
 
     def paint(self, painter: QPainter) -> None:
         super().paint(painter)
-        path = self._glyph_path(ITERATED_GLYPH_W, ITERATED_GLYPH_H)
-        _stroke_path(painter, path, self.x + (self.w - ITERATED_GLYPH_W) / 2.0, self.glyph_y)
+        path = self._glyph_path(self.GLYPH_W, ITERATED_GLYPH_H)
+        _stroke_path(painter, path, self.x + (self.w - self.GLYPH_W) / 2.0, self.glyph_y)
 
 
 class SumPaint(IteratedPaint):
     LATEX_KIND = calc_native.LatexKind.Sum
+    GLYPH_W = SIGMA_GLYPH_W
 
     def _glyph_path(self, w: float, h: float) -> QPainterPath:
         return sigma_path(w, h)
@@ -230,6 +234,7 @@ class SumPaint(IteratedPaint):
 
 class ProdPaint(IteratedPaint):
     LATEX_KIND = calc_native.LatexKind.Prod
+    GLYPH_W = ITERATED_GLYPH_W
 
     def _glyph_path(self, w: float, h: float) -> QPainterPath:
         return pi_path(w, h)

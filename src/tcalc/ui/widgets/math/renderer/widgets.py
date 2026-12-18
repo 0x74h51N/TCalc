@@ -29,7 +29,6 @@ from ..math_primitives import (
     ITERATED_BOUND_GAP,
     ITERATED_GLYPH_FONT_H,
     ITERATED_GLYPH_H,
-    ITERATED_GLYPH_W,
     SCRIPT_DROP,
     SCRIPT_GAP_X,
     CurlyBrace,
@@ -356,7 +355,7 @@ class IteratedNode(ExpressionNode):
         row = self.parentWidget()
         assert isinstance(row, ExpressionSlot)
         scale = row.default_input().fontMetrics().height() / ITERATED_GLYPH_FONT_H
-        self.glyph.setFixedSize(round(ITERATED_GLYPH_W * scale), round(ITERATED_GLYPH_H * scale))
+        self.glyph.setFixedSize(round(self.glyph.GLYPH_W * scale), round(ITERATED_GLYPH_H * scale))
 
     def focus_default(self) -> None:
         if not self.lower_bound.to_plain_text() and self.upper_bound.to_plain_text():

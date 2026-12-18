@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from PySide6.QtGui import QPainter, QPainterPath, QPaintEvent, QPen, QTransform
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -20,8 +22,10 @@ CURLY_BRACE_WIDTH = 12
 PEN_WIDTH = 2
 
 # The Σ and Π glyph box (human agent), fixed whatever the body or the bounds hold.
-ITERATED_GLYPH_W = 24
-ITERATED_GLYPH_H = 33
+ITERATED_GLYPH_W = 26
+ITERATED_GLYPH_H = 36
+# Σ's box: its bars reach past the shared box to the right, its diagonals keep that box's shape (human agent).
+SIGMA_GLYPH_W = 30
 # The row font height (px) that box is drawn for, the default window's; the editor scales the box
 # by the row's font, so it follows the window (human agent).
 ITERATED_GLYPH_FONT_H = 26
@@ -70,7 +74,8 @@ def sigma_path(w: float, h: float) -> QPainterPath:
     path.moveTo(w - m, m + h * SIGMA_TICK)
     path.lineTo(w - m, m)
     path.lineTo(m, m)
-    path.lineTo(w * SIGMA_WAIST, h / 2)
+    # The diagonals are drawn in the shared box's width, so only the bars grow
+    path.lineTo(w * ITERATED_GLYPH_W / SIGMA_GLYPH_W * SIGMA_WAIST, h / 2)
     path.lineTo(m, h - m)
     path.lineTo(w - m, h - m)
     path.lineTo(w - m, h - m - h * SIGMA_TICK)
@@ -204,17 +209,23 @@ class SquareBracket(ParenGlyph):
 
 
 class IteratedSymbol(MathPrimitive):
+    GLYPH_W: ClassVar[int]
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._pen_width = PEN_WIDTH
-        self.setFixedSize(ITERATED_GLYPH_W, ITERATED_GLYPH_H)
+        self.setFixedSize(self.GLYPH_W, ITERATED_GLYPH_H)
 
 
 class SumSymbol(IteratedSymbol):
+    GLYPH_W = SIGMA_GLYPH_W
+
     def build_path(self, w: float, h: float) -> QPainterPath:
         return sigma_path(w, h)
 
 
 class ProdSymbol(IteratedSymbol):
+    GLYPH_W = ITERATED_GLYPH_W
+
     def build_path(self, w: float, h: float) -> QPainterPath:
         return pi_path(w, h)
