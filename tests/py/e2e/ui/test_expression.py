@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
+from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QLineEdit, QScrollArea
 
 from tcalc.core.ops import Operation
@@ -24,7 +25,7 @@ from tcalc.ui.widgets.math import (
     RootWidget,
     RoundParenWidget,
 )
-from tcalc.ui.widgets.math.renderer.widgets import SubWidget
+from tcalc.ui.widgets.math.renderer.widgets import ProdWidget, SubWidget, SumWidget
 
 DIV_SYM = Operation.DIV.symbol
 POW_SYM = Operation.POW.symbol
@@ -892,6 +893,60 @@ EXPRESSION_NODE_CASES = [
         ),
         id="call-npr-with-frac",
     ),
+    pytest.param(
+        expression_node_case(
+            expression="\\sum_{n=1}^{3} n",
+            expected_widget_cls_idx=[(0, SumWidget)],
+            idx_slot_count=[(0, 2)],
+            idx_segment_count=[(0, 2)],
+            total_slot_count=2,
+            total_segment_count=5,
+            total_edit_count=4,
+            expected_plain_text="\\sum_{n = 1}^{3}n",
+        ),
+        id="sumNode-filled",
+    ),
+    pytest.param(
+        expression_node_case(
+            expression="\\prod_{n=1}^{3} n",
+            expected_widget_cls_idx=[(0, ProdWidget)],
+            idx_slot_count=[(0, 2)],
+            idx_segment_count=[(0, 2)],
+            total_slot_count=2,
+            total_segment_count=5,
+            total_edit_count=4,
+            expected_plain_text="\\prod_{n = 1}^{3}n",
+        ),
+        id="prodNode-filled",
+    ),
+    pytest.param(
+        expression_node_case(
+            expression="\\sum_{}^{3} n",
+            expected_widget_cls_idx=[(0, SumWidget)],
+            idx_slot_count=[(0, 2)],
+            idx_segment_count=[(0, 2)],
+            total_slot_count=2,
+            total_segment_count=5,
+            total_edit_count=4,
+            expected_plain_text="\\sum_{}^{3}n",
+            expected_focus_cursor=(("node", 0, "_left_slot", 0), 0),
+        ),
+        id="sumNode-focus-empty-lower",
+    ),
+    pytest.param(
+        expression_node_case(
+            expression="\\sum_{n=1}^{} n",
+            expected_widget_cls_idx=[(0, SumWidget)],
+            idx_slot_count=[(0, 2)],
+            idx_segment_count=[(0, 2)],
+            total_slot_count=2,
+            total_segment_count=5,
+            total_edit_count=4,
+            expected_plain_text="\\sum_{n = 1}^{}n",
+            expected_focus_cursor=(("node", 0, "_right_slot", 0), 0),
+        ),
+        id="sumNode-focus-empty-upper",
+    ),
 ]
 
 
@@ -976,6 +1031,28 @@ class TestExpressionNode:
             [(0, case.expected_plain_text)],
             get_actual=lambda _: expression_widget.get_plain_text(),
             label="plain text",
+        )
+
+    def test_focus_cursor(self, expression_widget, set_expression, case):
+        if case.expected_focus_cursor is None:
+            return
+        t = self._snapshot(expression_widget, set_expression, case.expression)
+        focus_path, expected_cursor = case.expected_focus_cursor
+        expected_target = _resolve_target_input(expression_widget, t, focus_path)
+        actual_target = expression_widget._resolve_target()
+        _check_indexed(
+            expression_widget,
+            t,
+            [(0, expected_target.objectName())],
+            get_actual=lambda _: actual_target.objectName(),
+            label="focus target",
+        )
+        _check_indexed(
+            expression_widget,
+            t,
+            [(0, expected_cursor)],
+            get_actual=lambda _: actual_target.cursorPosition(),
+            label="cursor position",
         )
 
 
@@ -3040,6 +3117,26 @@ MARGIN_ALIGN_CASES = [
         margin_align_case(expression="2 + (\\frac{5}{7} + \\root{2}{3} + 4) + 5}{5} + 3^{3}"),
         id="pow-base-with-paren-frac-root",
     ),
+    pytest.param(
+        margin_align_case(expression="1 + \\sum_{n=1}^{3} n + 4"),
+        id="sum-with-siblings",
+    ),
+    pytest.param(
+        margin_align_case(expression="\\sum_{n=1}^{3} (n + \\frac{\\frac{1}{2}}{3})"),
+        id="sum-paren-body-tall-frac",
+    ),
+    pytest.param(
+        margin_align_case(expression="\\sum_{n=1}^{\\frac{3}{\\frac{6}{6}}} n"),
+        id="sum-tall-upper",
+    ),
+    pytest.param(
+        margin_align_case(expression="\\frac{\\sum_{n=1}^{3} n}{2}"),
+        id="sum-in-numerator",
+    ),
+    pytest.param(
+        margin_align_case(expression="\\sum_{n=1}^{3} \\prod_{k=1}^{n} k"),
+        id="sum-nested-in-body",
+    ),
 ]
 
 
@@ -3069,6 +3166,42 @@ class TestMarginAlignment:
                         slot,
                         f"{node_info.cls_name}.{slot._key}",
                     )
+
+
+ITERATED_GLYPH_ROW_CASES = [
+    pytest.param("\\sum_{n=1}^{\\frac{3}{\\frac{6}{6}}} n", id="sum-tall-upper"),
+    pytest.param("\\prod_{n=1}^{\\frac{3}{\\frac{6}{6}}} n", id="prod-tall-upper"),
+]
+
+
+def _iterated_node(expression_widget, set_expression, qapp, expression):
+    set_expression(expression)
+    for _ in range(5):
+        qapp.processEvents()
+    t = snapshot_tree(expression_widget)
+    return next(n.widget for n in t.all_nodes if isinstance(n.widget, (SumWidget, ProdWidget)))
+
+
+@pytest.mark.parametrize("expression", ITERATED_GLYPH_ROW_CASES)
+def test_iterated_glyph_on_row_line(expression_widget, set_expression, qapp, expression):
+    node = _iterated_node(expression_widget, set_expression, qapp, expression)
+    suffix = expression_widget._root._segments[2]
+    assert isinstance(suffix, QLineEdit)
+    glyph_mid = node.glyph.mapTo(expression_widget, QPoint(0, node.glyph.height() // 2)).y()
+    text_mid = suffix.mapTo(expression_widget, QPoint(0, _effective_anchor(suffix))).y()
+    assert abs(glyph_mid - text_mid) <= 2
+
+
+def test_iterated_glyph_fixed_size(expression_widget, set_expression, qapp):
+    heights = [
+        _iterated_node(expression_widget, set_expression, qapp, expression).glyph.height()
+        for expression in (
+            "\\sum_{n=1}^{3} n",
+            "\\sum_{n=1}^{\\frac{3}{\\frac{6}{6}}} n",
+            "\\sum_{n=1}^{3} (\\frac{\\frac{1}{2}}{3})",
+        )
+    ]
+    assert heights == [heights[0]] * 3
 
 
 #
@@ -3481,6 +3614,26 @@ NAV_CASES = [
             expected_focus_cursor=(("root", 0), 0),
         ),
         id="frac-empty-left-3x-suffix-through-node-to-prefix",
+    ),
+    pytest.param(
+        nav_case(
+            expression="\\sum_{n=1}^{3} n",
+            target_focus_cursor=(("node", 0, "_left_slot", 0), 0),
+            key="up",
+            key_count=1,
+            expected_focus_cursor=(("node", 0, "_right_slot", 0), 1),
+        ),
+        id="sum-up-to-upper",
+    ),
+    pytest.param(
+        nav_case(
+            expression="\\sum_{n=1}^{3} n",
+            target_focus_cursor=(("node", 0, "_right_slot", 0), 0),
+            key="down",
+            key_count=1,
+            expected_focus_cursor=(("node", 0, "_left_slot", 0), 5),
+        ),
+        id="sum-down-to-lower",
     ),
 ]
 
