@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import calc_native
 import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QLineEdit, QScrollArea
@@ -1914,6 +1915,22 @@ NODE_INSERT_CASES = [
         ),
         id="prod-insert-into-sum-body",
     ),
+    pytest.param(
+        node_insert_case(
+            init_expr="\\frac{1}{2} + ",
+            target_path=("root", 2),
+            cursor_pos=3,
+            insert_str="\\sum_{}^{}",
+            expected_widget_cls_idx=[(0, FractionWidget), (1, SumWidget)],
+            expected_inner_segments_idx=[(0, 2), (1, 2)],
+            total_node_count=2,
+            total_segment_count=9,
+            total_edit_count=7,
+            expected_plain_text="\\frac{1}{2} + \\sum_{}^{}",
+            expected_focus_cursor=(("node", 1, "_right_slot", 0), 0),
+        ),
+        id="sum-insert-after-frac",
+    ),
 ]
 
 
@@ -2035,6 +2052,21 @@ class TestNodeInsertAfterRender:
             get_actual=lambda _: actual_target.cursorPosition(),
             label="cursor position",
         )
+
+
+@pytest.mark.parametrize(
+    ("kind", "cls"),
+    [
+        pytest.param(calc_native.LatexKind.Sum, SumWidget, id="sum"),
+        pytest.param(calc_native.LatexKind.Prod, ProdWidget, id="prod"),
+    ],
+)
+def test_insert_expr_str(expression_widget, qapp, kind, cls):
+    expression_widget.insert_expr_str(kind)
+    qapp.processEvents()
+    nodes = [n.widget for n in snapshot_tree(expression_widget).all_nodes]
+    assert [type(n) for n in nodes] == [cls]
+    assert expression_widget._resolve_target() is nodes[0]._right_slot.default_input()
 
 
 @dataclass(frozen=True)

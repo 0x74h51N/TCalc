@@ -136,6 +136,8 @@ class CalculatorController:
             handler = self._handlers.get(operation)
             assert handler is not None
             handler(label)
+        elif isinstance(operation, calc_native.LatexKind):
+            self._display.editor.insert_expr_str(operation)
         else:
             self._handle_digit(label)
 

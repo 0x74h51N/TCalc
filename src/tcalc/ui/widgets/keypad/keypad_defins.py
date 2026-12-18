@@ -1,4 +1,4 @@
-from tcalc.core.ops import Operation
+from tcalc.core.ops import LatexExpr, Operation
 from tcalc.ui.props import KeypadRole
 from tcalc.ui.widgets.keypad.utils import KeyDef, ShiftedDef
 
@@ -186,6 +186,8 @@ FUNCTION_KEYS: list[KeyDef] = [
     ),
     KeyDef(label=Operation.FLOOR.symbol, operation=Operation.FLOOR, row=6, col=0, tooltip="floor"),
     KeyDef(label=Operation.CEIL.symbol, operation=Operation.CEIL, row=6, col=1, tooltip="ceiling"),
+    KeyDef(label="Σ", operation=LatexExpr.Sum.kind, row=7, col=0, tooltip="summation"),
+    KeyDef(label="Π", operation=LatexExpr.Prod.kind, row=7, col=1, tooltip="product"),
 ]
 
 # Power keys (with shift support)

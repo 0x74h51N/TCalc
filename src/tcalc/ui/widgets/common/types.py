@@ -42,7 +42,7 @@ class PadLayout:
 @dataclass
 class KeyDef:
     label: str = ""
-    operation: Operation | str | calc_native.ConstId | None = None
+    operation: Operation | str | calc_native.ConstId | calc_native.LatexKind | None = None
     row: int = 0
     col: int = 0
     rowspan: int = 1

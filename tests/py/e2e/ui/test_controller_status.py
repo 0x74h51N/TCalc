@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import calc_native
 import pytest
 
 from tcalc.core.ops import Operation
@@ -25,6 +26,22 @@ def test_comma_operation_routes_to_handle_digit():
 
     handlers[getattr(Operation, "COMMA")]("any-label")
     ctrl._handle_digit.assert_called_once_with(",")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param(calc_native.LatexKind.Sum, id="sum"),
+        pytest.param(calc_native.LatexKind.Prod, id="prod"),
+    ],
+)
+def test_latex_kind_key_routes_to_insert_expr_str(kind):
+    from tcalc.ui.controller.controller import CalculatorController
+
+    ctrl = CalculatorController.__new__(CalculatorController)
+    ctrl._display = MagicMock()
+    ctrl.handle_key(str(kind), kind)
+    ctrl._display.editor.insert_expr_str.assert_called_once_with(kind)
 
 
 def _tokens(expr: str):
