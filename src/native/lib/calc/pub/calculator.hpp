@@ -248,6 +248,7 @@ class Calculator {
     CollectionItem max(const Collection &a) const;
     CollectionItem median(const Collection &a) const;
     CollectionItem sum(const Collection &a) const;
+    CollectionItem prod(const Collection &a) const;
     CollectionItem variance(const Collection &a) const;
     CollectionItem variance_pop(const Collection &a) const;
     CollectionItem stddev(const Collection &a) const;
@@ -259,6 +260,7 @@ class Calculator {
     CollectionItem minmax_scalar(std::span<const CollectionItem> items) const;
     template <typename T> CollectionItem median_scalar(std::span<const CollectionItem> items) const;
     template <typename T> CollectionItem sum_scalar(std::span<const CollectionItem> items) const;
+    template <typename T> CollectionItem prod_scalar(std::span<const CollectionItem> items) const;
     template <typename T, bool Sample>
     CollectionItem variance_scalar(std::span<const CollectionItem> items) const;
     template <typename T, bool Sample>
