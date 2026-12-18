@@ -108,9 +108,9 @@ CollectionItem rerun_wide(std::span<const CollectionItem> items, const Reduce &r
 }
 
 template <typename T> T product(std::span<const CollectionItem> items) {
-    T acc = std::get<T>(items[0]);
-    for (std::size_t i = 1; i < items.size(); ++i)
-        acc *= std::get<T>(items[i]);
+    T acc = std::get<T>(items.front());
+    for (const auto &it : items.subspan(1))
+        acc *= std::get<T>(it);
     return acc;
 }
 
