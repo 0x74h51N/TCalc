@@ -42,6 +42,7 @@ from tcalc.ui.widgets.common.picker import SearchablePicker
 from tcalc.ui.widgets.common.picture_layer import PictureLayer
 from tcalc.ui.widgets.common.toolbar import Toolbar
 from tcalc.ui.widgets.common.types import GridLayout, KeyDef, KeySettings, PadLayout
+from tcalc.ui.widgets.keypad.keypad_defins import FUNCTION_KEYS
 from tcalc.ui.widgets.utils import apply_key_radius, key_fit_timer, set_raised, shrink_key_radius
 
 from ...config import CONFIG
@@ -70,9 +71,23 @@ def _recalc_positions(keys: list[KeyDef], max_rows: int) -> None:
         kd.col = i // max_rows
 
 
-def _add_operation(keys: list[KeyDef], op: Operation, max_rows: int) -> None:
+# The function pad's Σ and Π, which carry a LatexKind, not an Operation.
+LATEX_KEYS: dict[calc_native.LatexKind, KeyDef] = {
+    kd.operation: kd for kd in FUNCTION_KEYS if isinstance(kd.operation, calc_native.LatexKind)
+}
+
+
+def _key_for(op: Operation | calc_native.LatexKind, row: int, col: int) -> KeyDef:
+    if isinstance(op, Operation):
+        return KeyDef.from_op(op, row, col)
+    return dataclasses.replace(LATEX_KEYS[op], row=row, col=col)
+
+
+def _add_operation(
+    keys: list[KeyDef], op: Operation | calc_native.LatexKind, max_rows: int
+) -> None:
     idx = len(keys)
-    keys.append(KeyDef.from_op(op, idx % max_rows, idx // max_rows))
+    keys.append(_key_for(op, idx % max_rows, idx // max_rows))
 
 
 def _add_constant(keys: list[KeyDef], entry: ConstEntry, max_rows: int) -> None:
@@ -88,12 +103,14 @@ def _add_constant(keys: list[KeyDef], entry: ConstEntry, max_rows: int) -> None:
     )
 
 
-def _replace_operation(keys: list[KeyDef], index: int, op: Operation) -> None:
+def _replace_operation(
+    keys: list[KeyDef], index: int, op: Operation | calc_native.LatexKind
+) -> None:
     if not (0 <= index < len(keys)):
         return
 
     old = keys[index]
-    new = KeyDef.from_op(op, old.row, old.col)
+    new = _key_for(op, old.row, old.col)
     new.bg_color = old.bg_color
     new.text_color = old.text_color
     keys[index] = new
@@ -130,7 +147,7 @@ def _set_key_color(
 
 
 def _resolve_key(name: str, row: int, col: int) -> KeyDef | None:
-    """Rebuild a KeyDef from a saved key name (an Operation or a constant)."""
+    """Rebuild a KeyDef from a saved key name (an Operation, a constant or a LaTeX key)."""
     if name in Operation.__members__:
         return KeyDef.from_op(Operation[name], row, col)
 
@@ -144,6 +161,10 @@ def _resolve_key(name: str, row: int, col: int) -> KeyDef | None:
             col=col,
             tooltip=split_camel(cid.name),
         )
+
+    kind = calc_native.LatexKind.__members__.get(name)
+    if kind is not None:
+        return _key_for(kind, row, col)
     return None
 
 
@@ -486,7 +507,8 @@ class CustomPad(QWidget):
         self._build_grids()
         # Pickers
         self._op_picker = self._make_picker(
-            [(f"{op.symbol}  ({op.name.lower()})", op) for op in Operation],
+            [(f"{op.symbol}  ({op.name.lower()})", op) for op in Operation]
+            + [(f"{kd.label}  ({kd.tooltip})", kind) for kind, kd in LATEX_KEYS.items()],
         )
         self._op_picker.item_selected.connect(self._on_operation_picked)
         self._color_picker: SearchablePicker | None = None
@@ -750,7 +772,7 @@ class CustomPad(QWidget):
         for grid in self._grids:
             grid.restyle()
 
-    def _on_operation_picked(self, op: Operation) -> None:
+    def _on_operation_picked(self, op: Operation | calc_native.LatexKind) -> None:
         if self._pending_edit is not None:
             gi, ki = self._pending_edit
             self._pending_edit = None
