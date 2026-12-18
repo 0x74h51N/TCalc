@@ -1249,6 +1249,16 @@ void unit_parser(TestContext &ctx) {
         EXPECT_EQ(ctx, p::tokens_to_text(toks), std::string("\\frac{2}{3}"));
     });
 
+    test_detail::with_case(ctx, "tokens_to_text :: sum", [&] {
+        std::vector<Token> toks = {Sum({Ch('n'), Op_(OpId::Assign), N("1")}, {N("3")})};
+        EXPECT_EQ(ctx, p::tokens_to_text(toks), std::string("\\sum_{n = 1}^{3}"));
+    });
+
+    test_detail::with_case(ctx, "tokens_to_text :: prod", [&] {
+        std::vector<Token> toks = {Prod({Ch('n'), Op_(OpId::Assign), N("1")}, {N("3")})};
+        EXPECT_EQ(ctx, p::tokens_to_text(toks), std::string("\\prod_{n = 1}^{3}"));
+    });
+
     // A based log prints as the op carrying its own script, which is what it was typed as,
     // so the editor round-trip is the ordinary one. A multi-token base makes the point:
     // token_text spaces the Div ("log_{1 / 2}") and the tokenizer skips whitespace, so the
