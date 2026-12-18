@@ -32,6 +32,7 @@ from tcalc.ui.widgets.math import (
 )
 from tcalc.ui.widgets.math.math_primitives import ParenGlyph
 from tcalc.ui.widgets.math.renderer.expression_node import ExprInput
+from tcalc.ui.widgets.math.renderer.widgets import IteratedNode
 from tcalc.ui.widgets.math.utils import split_operand
 from tcalc.ui.widgets.utils import InputAlign
 
@@ -245,7 +246,10 @@ class Expression(QWidget):
             node = slot.parent()
             if (
                 isinstance(node, ExpressionNode)
-                and slot is node._right_slot
+                and (
+                    slot is node._right_slot
+                    or (isinstance(node, IteratedNode) and slot is node._left_slot)
+                )
                 and len(slot._segments) == 1
             ):
                 node.dissolve()
