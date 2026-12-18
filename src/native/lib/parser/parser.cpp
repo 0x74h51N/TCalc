@@ -997,8 +997,12 @@ std::string format_expr_str(LatexKind kind, std::string_view left, std::string_v
         out.push_back(close);
         return out;
     }
-    // Macro shape: sym{left}{right} — frac/root.
     const auto sym = kLatexSymbols[static_cast<std::size_t>(kind)];
+    // Iterated shape: sym_{left}^{right}
+    if (kind == LatexKind::Sum || kind == LatexKind::Prod)
+        return format_expr_str(
+            LatexKind::Pow, format_expr_str(LatexKind::Subscript, sym, left), right);
+    // Macro shape: sym{left}{right}
     out.reserve(sym.size() + left.size() + right.size() + 4);
     out.append(sym);
     out.push_back(open);

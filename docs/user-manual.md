@@ -8,7 +8,7 @@ TCalc is a scientific calculator that reads a whole expression, written as text 
 
 ### General usage
 
-- **Result line.** The result updates on every key. Enter, **=** or **↵** commits the row to the history and starts a new one.
+- **Result line.** The result updates on every key. Enter or **↵** commits the row to the history and starts a new one. **=** writes the assign sign.
 - **History.** Every committed row is kept, also between sessions. The history shows the rows in one of three modes: Math (rendered), Flat (formatted text) or Raw (the LaTeX). Clear History empties it.
 - **Undo, cut and paste.** The Edit menu has Undo, Redo, Cut, Copy and Paste for the row.
 - **Keypad presets.** View, Keypad Preset picks a layout: Simple shows the numpad; Science adds the trig and power pad, the functions pad and the angle buttons. A layout you arrange can be saved as a preset of its own.
@@ -41,6 +41,38 @@ A body or an argument goes in braces.
 - The limits are whole numbers.
 - The bound variable cannot be a constant's name: $\sum_{k=1}^{4} k^{2}$ is an error, because *k* is Boltzmann's constant.
 
+### Iterated operations
+
+A sum ($\sum$) or a product ($\prod$) runs its body once for each whole value of its variable, from the lower limit to the upper one, and adds or multiplies the results. Type **\sum** or **\prod**, or press **Σ** or **Π** on the functions pad, then fill in the limits.
+
+The body is the term right after the symbol: a product such as $2n$ stays in it, and a **+** or **-** ends it.
+
+$$\sum_{n=1}^{3} n = 1 + 2 + 3 = 6$$
+
+*\sum_{n=1}^{3} n*
+
+$$\sum_{n=1}^{3} n + 2 = (1 + 2 + 3) + 2 = 8$$
+
+*\sum_{n=1}^{3} n + 2*
+
+The **+2** is added once, after the sum. To add it in every step, put the body in parentheses:
+
+$$\sum_{n=1}^{3} (n+2) = 3 + 4 + 5 = 12$$
+
+*\sum_{n=1}^{3} (n+2)*
+
+A fraction is one term, so the whole fraction is the body:
+
+$$\prod_{n=1}^{4} \frac{n}{n+1} = \frac{1}{2} \cdot \frac{2}{3} \cdot \frac{3}{4} \cdot \frac{4}{5} = 0.2$$
+
+*\prod_{n=1}^{4} \frac{n}{n+1}*
+
+A sum can be the body of another one, and the inner limit can read the outer variable:
+
+$$\sum_{n=1}^{3} \sum_{m=1}^{n} m = 1 + (1 + 2) + (1 + 2 + 3) = 10$$
+
+*\sum_{n=1}^{3} \sum_{m=1}^{n} m*
+
 ## Keypads
 
 Each button inserts its function at the cursor; the same function can be typed by its name. Hovering over a button shows its name.
@@ -56,7 +88,8 @@ Each button inserts its function at the cursor; the same function can be typed b
 | +/- | toggle the sign of the last number | |
 | ⌫ | delete left of the cursor | Backspace |
 | C | clear the row | Delete |
-| =, ↵ | commit the row | Enter |
+| ↵ | commit the row | Enter |
+| = | assign sign | = |
 
 ### Trig and power pad
 
@@ -89,6 +122,7 @@ Shift switches the buttons that have a second function to it; Hyp turns sin, cos
 | 1/x | reciprocal | ⁻¹ | 2⁻¹ | 0.5 |
 | trunc | toward zero | trunc, int | trunc(2.7) | 2 |
 | ⌊ ⌈ | floor, ceiling | floor, ceil | floor(-2.5) | -3 |
+| Σ Π | summation, product | \sum, \prod | \sum_{n=1}^{3} n | 6 |
 
 ### Custom pads
 

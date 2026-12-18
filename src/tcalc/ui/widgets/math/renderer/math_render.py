@@ -31,9 +31,11 @@ from .widgets import (
     FractionWidget,
     ParenWidget,
     PowWidget,
+    ProdWidget,
     RootWidget,
     RoundParenWidget,
     SubWidget,
+    SumWidget,
 )
 
 if TYPE_CHECKING:
@@ -49,6 +51,8 @@ class MathRender(QWidget):
         PowWidget.LATEX_KIND: PowWidget,
         RootWidget.LATEX_KIND: RootWidget,
         SubWidget.LATEX_KIND: SubWidget,
+        SumWidget.LATEX_KIND: SumWidget,
+        ProdWidget.LATEX_KIND: ProdWidget,
     }
 
     PAREN_KIND_MAP: dict[calc_native.ParenKind, type[ParenWidget]] = {

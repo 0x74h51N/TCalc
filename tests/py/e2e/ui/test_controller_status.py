@@ -6,9 +6,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import calc_native
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from tcalc.core.ops import Operation
+from tcalc.ui.widgets.keypad.keypad_defins import ENTER_LABEL
 
 
 def test_comma_operation_routes_to_handle_digit():
@@ -25,6 +29,22 @@ def test_comma_operation_routes_to_handle_digit():
 
     handlers[getattr(Operation, "COMMA")]("any-label")
     ctrl._handle_digit.assert_called_once_with(",")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param(calc_native.LatexKind.Sum, id="sum"),
+        pytest.param(calc_native.LatexKind.Prod, id="prod"),
+    ],
+)
+def test_latex_kind_key_routes_to_insert_expr_str(kind):
+    from tcalc.ui.controller.controller import CalculatorController
+
+    ctrl = CalculatorController.__new__(CalculatorController)
+    ctrl._display = MagicMock()
+    ctrl.handle_key(str(kind), kind)
+    ctrl._display.editor.insert_expr_str.assert_called_once_with(kind)
 
 
 def _tokens(expr: str):
@@ -386,3 +406,47 @@ def test_memory_recall_text(monkeypatch, keep_rational, expr, expected):
     ctrl._handle_memory(MemoryKey.MR.value)
 
     ctrl._display.editor.insert_text.assert_called_once_with(expected)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _press(window, qapp, source: str, key: Qt.Key | str) -> None:
+    if source == "keyboard":
+        assert isinstance(key, Qt.Key)
+        QTest.keyClick(window.calc_widget.display.editor._resolve_target(), key)
+    else:
+        assert isinstance(key, str)
+        button = window.numpad.get_button(key)
+        assert button is not None
+        button.click()
+    qapp.processEvents()
+
+
+@pytest.mark.parametrize(
+    ("source", "key"),
+    [
+        pytest.param("keyboard", Qt.Key.Key_Return, id="keyboard-enter"),
+        pytest.param("pad", ENTER_LABEL, id="pad-enter"),
+    ],
+)
+def test_enter_commits_the_row(window, qapp, source, key):
+    editor = window.calc_widget.display.editor
+    editor.set_plain_text("1+2")
+    qapp.processEvents()
+    _press(window, qapp, source, key)
+    assert len(window.history._history_items) == 1
+    assert editor.get_plain_text() == "3"
+
+
+@pytest.mark.parametrize(
+    ("source", "key"),
+    [
+        pytest.param("keyboard", Qt.Key.Key_Equal, id="keyboard-equals"),
+        pytest.param("pad", "=", id="pad-equals"),
+    ],
+)
+def test_equals_writes_the_assign_sign(window, qapp, source, key):
+    editor = window.calc_widget.display.editor
+    editor.set_plain_text("A")
+    qapp.processEvents()
+    _press(window, qapp, source, key)
+    assert editor.get_plain_text() == "A = "
+    assert window.history._history_items == []

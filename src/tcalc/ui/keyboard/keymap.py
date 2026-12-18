@@ -8,6 +8,7 @@ from PySide6.QtGui import QKeySequence
 from tcalc.core.ops import Operation
 from tcalc.ui.controller.menubar import EditOperations, FileOperations, ViewOperations
 from tcalc.ui.widgets.calc.display.expression.expression import Expression
+from tcalc.ui.widgets.keypad.keypad_defins import ENTER_LABEL
 
 _KEY_TO_OPERATION: list[tuple[int, Operation]] = [
     # Operators
@@ -21,9 +22,7 @@ _KEY_TO_OPERATION: list[tuple[int, Operation]] = [
     (int(Qt.Key.Key_ParenLeft), Operation.OPEN_PAREN),
     (int(Qt.Key.Key_ParenRight), Operation.CLOSE_PAREN),
     # Actions
-    (int(Qt.Key.Key_Return), Operation.EQUALS),
-    (int(Qt.Key.Key_Enter), Operation.EQUALS),
-    (int(Qt.Key.Key_Equal), Operation.EQUALS),
+    (int(Qt.Key.Key_Equal), Operation.ASSIGN),
     (int(Qt.Key.Key_Backspace), Operation.BACKSPACE),
     (int(Qt.Key.Key_Delete), Operation.CLEAR),
 ]
@@ -31,6 +30,9 @@ _KEY_TO_OPERATION: list[tuple[int, Operation]] = [
 _SPECIAL_LABEL_KEYS: dict[int, tuple[str, Operation]] = {
     int(Qt.Key.Key_Period): (".", Operation.DOT),
     int(Qt.Key.Key_Comma): (",", Operation.COMMA),
+    # The pad's enter key shows ↵, and = is the assign key's label
+    int(Qt.Key.Key_Return): (ENTER_LABEL, Operation.EQUALS),
+    int(Qt.Key.Key_Enter): (ENTER_LABEL, Operation.EQUALS),
 }
 
 EXPRESSION_KEY_MAP = {

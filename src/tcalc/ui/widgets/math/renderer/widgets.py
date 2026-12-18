@@ -26,13 +26,19 @@ from tcalc.core.ops import LatexExpr
 from tcalc.ui.widgets.utils import InputAlign
 
 from ..math_primitives import (
+    ITERATED_BOUND_GAP,
+    ITERATED_GLYPH_FONT_H,
+    ITERATED_GLYPH_H,
     SCRIPT_DROP,
     SCRIPT_GAP_X,
     CurlyBrace,
+    IteratedSymbol,
     ParenGlyph,
+    ProdSymbol,
     RoundParen,
     SqrtSymbol,
     SquareBracket,
+    SumSymbol,
 )
 from .expression_node import (
     ExpressionNode,
@@ -314,6 +320,60 @@ class RootWidget(ExpressionNode):
         super().resizeEvent(event)
         h = self.radicand.sizeHint().height()
         self.sqrt_symbol.setFixedHeight(h)
+
+
+class IteratedNode(ExpressionNode):
+    """UI node for a sum or a product: the bounds over and under a glyph sized by the row's font; the body is the suffix."""
+
+    GLYPH_CLS: ClassVar[type[IteratedSymbol]]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(ITERATED_BOUND_GAP)
+
+        self.upper_bound = ExpressionSlot(kind=InputKind.SCRIPT, key="upper", align=InputAlign.TOP)
+        layout.addWidget(self.upper_bound, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.glyph = self.GLYPH_CLS(self)
+        layout.addWidget(self.glyph, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.lower_bound = ExpressionSlot(kind=InputKind.SCRIPT, key="lower", align=InputAlign.TOP)
+        layout.addWidget(self.lower_bound, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self._left_slot = self.lower_bound
+        self._right_slot = self.upper_bound
+        self._top_slot = self.upper_bound
+        self._bottom_slot = self.lower_bound
+
+    def anchor_y(self) -> int:
+        return self.upper_bound.height() + ITERATED_BOUND_GAP + self.glyph.height() // 2
+
+    def fit_glyph(self) -> None:
+        """Size the glyph by the row's font, which follows the window, never by the bounds or the body."""
+        row = self.parentWidget()
+        assert isinstance(row, ExpressionSlot)
+        scale = row.default_input().fontMetrics().height() / ITERATED_GLYPH_FONT_H
+        self.glyph.setFixedSize(round(self.glyph.GLYPH_W * scale), round(ITERATED_GLYPH_H * scale))
+
+    def focus_default(self) -> None:
+        if not self.lower_bound.to_plain_text() and self.upper_bound.to_plain_text():
+            self.lower_bound.default_input().setFocus()
+        else:
+            self.upper_bound.default_input().setFocus()
+
+
+class SumWidget(IteratedNode):
+    LATEX_KIND = calc_native.LatexKind.Sum
+    SYMBOL = LatexExpr.Sum.symbol
+    GLYPH_CLS = SumSymbol
+
+
+class ProdWidget(IteratedNode):
+    LATEX_KIND = calc_native.LatexKind.Prod
+    SYMBOL = LatexExpr.Prod.symbol
+    GLYPH_CLS = ProdSymbol
 
 
 class ParenWidget(ExpressionNode):

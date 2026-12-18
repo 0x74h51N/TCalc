@@ -6,7 +6,8 @@ The math-mode expression editor: how a key becomes text, Math Widgets and a plai
 
 - `Expression` holds the main slot (`_root`, an `ExpressionSlot` of kind main), its own `MathRender`, the last focused field (`_last_focused`) and the pending parens (`_pending_parens`). It decides which field a key goes to (`_resolve_target`: the focused field, else the last focused one, else the main slot's last field) and emits `plain_text_changed` with the whole row.
 - `MathRender` (`math_render.py`) builds Math Widgets from the tokens of one field. The result display has its own read-only `MathRender` and slot (`result.py`).
-- `ExpressionSlot` and `ExpressionNode` (`expression_node.py`) are the slot and the base of every Math Widget. The Math Widgets are in `widgets.py`: `FractionWidget`, `PowWidget` and `SubWidget` (both `ScriptNode`), the sqrt Math Widget, and the `ParenWidget` kinds.
+- `ExpressionSlot` and `ExpressionNode` (`expression_node.py`) are the slot and the base of every Math Widget. The Math Widgets are in `widgets.py`: `FractionWidget`, `PowWidget` and `SubWidget` (both `ScriptNode`), `SumWidget` and `ProdWidget` (both `IteratedNode`), the sqrt Math Widget, and the `ParenWidget` kinds.
+- An `IteratedNode` puts its upper bound (the right and top slot) over a glyph and its lower bound (the left and bottom slot) under it; both are script slots. Its body is not in it: the body is the suffix field after it, and only eval knows where the body ends. The glyph is sized by the row's font, so it follows the window and never the bounds or the body (`fit_glyph`, from `update_input_fonts`). Its anchor is the glyph's middle. It focuses the upper bound, except when the upper bound is filled and the lower bound is empty.
 - `Display` (`display.py`) forwards `plain_text_changed` as `expression_changed`, which the controller evaluates for the live result, and refits the fonts.
 
 ## From a key to the editor
@@ -47,8 +48,8 @@ An open paren with no close yet is a pending paren: an unclosed `ParenWidget`, k
 ## Cursor movement
 
 - Left and Right move inside a field until its first or last index. There, `_iter_line_edits` gives the next field in the slot, entering a Math Widget through its left slot's fields (`_direct_edits[-1]` from the right, `[0]` from the left); at the end of a slot it climbs to the slot around the Math Widget.
-- Up and Down move between the top slot and the bottom slot of the nearest Math Widget that has them (`slot_above`, `slot_below`), climbing outwards until one does, then descend through the first Math Widget of the slot they enter. In a `FractionWidget` the cursor keeps its index; elsewhere it goes to the end of the field.
-- Backspace right after a spaced operator removes the operator and its spaces together. At the first index of a field it acts on the segment before it: a Math Widget is entered at its last field (`line_edits()[-1]`), a glyph is removed, a field loses its last character. In an empty right slot it dissolves the Math Widget.
+- Up and Down move between the top slot and the bottom slot of the nearest Math Widget that has them (`slot_above`, `slot_below`; a sum's or product's upper and lower bound), climbing outwards until one does, then descend through the first Math Widget of the slot they enter. In a `FractionWidget` the cursor keeps its index; elsewhere it goes to the end of the field.
+- Backspace right after a spaced operator removes the operator and its spaces together. At the first index of a field it acts on the segment before it: a Math Widget is entered at its last field (`line_edits()[-1]`), a glyph is removed, a field loses its last character. In an empty right slot it dissolves the Math Widget, and a sum or product also dissolves from an empty lower bound.
 
 Where each Math Widget is entered today, measured, and where it should be, decided in #219, are in [the dissolve and cursor findings](superpowers/findings/editor-dissolve-cursor.md).
 
@@ -56,7 +57,7 @@ Where each Math Widget is entered today, measured, and where it should be, decid
 
 Three paths call `dissolve()`:
 
-- Backspace in an empty right slot (`Expression.backspace`): a `FractionWidget`, `PowWidget`, `SubWidget` or the sqrt Math Widget dissolves.
+- Backspace in an empty right slot (`Expression.backspace`): a `FractionWidget`, `PowWidget`, `SubWidget`, `SumWidget`, `ProdWidget` or the sqrt Math Widget dissolves. A `SumWidget` or `ProdWidget` also dissolves from an empty left slot, its lower bound: nothing is written back, and the upper bound goes with it.
 - Backspace on the open glyph of a `ParenWidget` (`ParenWidget.remove`, then `_dissolve`).
 - A typed close paren that leaves its pending `ParenWidget` with no Math Widget inside (`Expression._try_close_paren`).
 

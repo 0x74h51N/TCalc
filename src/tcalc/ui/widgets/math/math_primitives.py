@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from PySide6.QtGui import QPainter, QPainterPath, QPaintEvent, QPen, QTransform
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -18,6 +20,22 @@ ROUND_PAREN_WIDTH = 8
 SQUARE_BRACKET_WIDTH = 8
 CURLY_BRACE_WIDTH = 12
 PEN_WIDTH = 2
+
+# The Σ and Π glyph box (human agent), fixed whatever the body or the bounds hold.
+ITERATED_GLYPH_W = 26
+ITERATED_GLYPH_H = 36
+# Σ's box: its bars reach past the shared box to the right, its diagonals keep that box's shape (human agent).
+SIGMA_GLYPH_W = 30
+# The row font height (px) that box is drawn for, the default window's; the editor scales the box
+# by the row's font, so it follows the window (human agent).
+ITERATED_GLYPH_FONT_H = 26
+# Vertical gap between the glyph and each bound.
+ITERATED_BOUND_GAP = 1
+# Σ: where the diagonals meet, as a share of the width, and the end ticks, as a share of the height.
+SIGMA_WAIST = 0.55
+SIGMA_TICK = 0.15
+# Π: how far each leg stands in from the bar's end, as a share of the width.
+PI_LEG_INSET = 0.2
 
 
 # Horizontal gap between a base and its script. Shared by the paint and widget
@@ -47,6 +65,34 @@ def sqrt_path(w: float, h: float) -> QPainterPath:
     path.lineTo(w * 0.25, h * SQRT_LEFT_RATIO)
     path.lineTo(w * 0.45, h)
     path.lineTo(w, 0)
+    return path
+
+
+def sigma_path(w: float, h: float) -> QPainterPath:
+    m = PEN_WIDTH / 2
+    path = QPainterPath()
+    path.moveTo(w - m, m + h * SIGMA_TICK)
+    path.lineTo(w - m, m)
+    path.lineTo(m, m)
+    # The diagonals are drawn in the shared box's width, so only the bars grow
+    path.lineTo(w * ITERATED_GLYPH_W / SIGMA_GLYPH_W * SIGMA_WAIST, h / 2)
+    path.lineTo(m, h - m)
+    path.lineTo(w - m, h - m)
+    path.lineTo(w - m, h - m - h * SIGMA_TICK)
+    return path
+
+
+def pi_path(w: float, h: float) -> QPainterPath:
+    m = PEN_WIDTH / 2
+    left = w * PI_LEG_INSET
+    right = w - left
+    path = QPainterPath()
+    path.moveTo(m, m)
+    path.lineTo(w - m, m)
+    path.moveTo(left, m)
+    path.lineTo(left, h - m)
+    path.moveTo(right, m)
+    path.lineTo(right, h - m)
     return path
 
 
@@ -160,3 +206,26 @@ class SquareBracket(ParenGlyph):
 
     def _build(self, w: float, h: float) -> QPainterPath:
         return square_bracket_path(w, h, True)
+
+
+class IteratedSymbol(MathPrimitive):
+    GLYPH_W: ClassVar[int]
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._pen_width = PEN_WIDTH
+        self.setFixedSize(self.GLYPH_W, ITERATED_GLYPH_H)
+
+
+class SumSymbol(IteratedSymbol):
+    GLYPH_W = SIGMA_GLYPH_W
+
+    def build_path(self, w: float, h: float) -> QPainterPath:
+        return sigma_path(w, h)
+
+
+class ProdSymbol(IteratedSymbol):
+    GLYPH_W = ITERATED_GLYPH_W
+
+    def build_path(self, w: float, h: float) -> QPainterPath:
+        return pi_path(w, h)
