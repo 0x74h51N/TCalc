@@ -156,7 +156,7 @@ $\color{#3b82f6}\textbf{Geometric sum}$: Sum with a constant ratio r between ter
 \sum_{n=0}^{m} r^{n} = \frac{r^{m+1}-1}{r-1}
 ```
 
-$\color{#3b82f6}\textbf{Glyph}$: A symbol drawn as a path rather than typed, a MathPrimitive (math_primitives.py): the radical sign of a root (SqrtSymbol) and the paren glyphs (RoundParen, SquareBracket, CurlyBrace). It is rebuilt at the widget's size, so it stretches with what it encloses.
+$\color{#3b82f6}\textbf{Glyph}$: A symbol drawn as a path rather than typed, a MathPrimitive (math_primitives.py): the radical sign of a root (SqrtSymbol), the paren glyphs (RoundParen, SquareBracket, CurlyBrace) and the sum and product signs (SumSymbol, ProdSymbol). It is rebuilt at the widget's size, so it stretches with what it encloses; the sum and product signs follow the row's font instead, and so the window.
 
 $\color{#3b82f6}\textbf{Guard digits}$: The digits a BigReal keeps past the 50 it promises. Boost does its arithmetic in them, so an exact result can sit just off its value there: 9e400/3e400 is 3 at 50 digits and a hair under 3 in the guard digits.
 
@@ -226,7 +226,7 @@ $\color{#3b82f6}\textbf{Margin update}$: A slot setting its segments on its anch
 
 $\color{#3b82f6}\textbf{Math node}$: One node of the tree that build_math_nodes builds from the tokens for the editor: text, a paren with its children, or a LaTeX expression with its left and right children. Math nodes are data; Math Widgets draw them. See [parser.md](parser.md#build_math_nodes-render-tree).
 
-$\color{#3b82f6}\textbf{Math Widget}$: The Qt widget of one LaTeX expression or paren in the editor, an ExpressionNode: FractionWidget, PowWidget, SubWidget, SqrtWidget, SqrtNWidget and the ParenWidget kinds RoundParenWidget, BracketWidget and BraceWidget. Sum and product have no Math Widget yet.
+$\color{#3b82f6}\textbf{Math Widget}$: The Qt widget of one LaTeX expression or paren in the editor, an ExpressionNode: FractionWidget, PowWidget, SubWidget, SqrtWidget, SqrtNWidget, SumWidget, ProdWidget and the ParenWidget kinds RoundParenWidget, BracketWidget and BraceWidget.
 
 $\color{#3b82f6}\textbf{Max}$: A reduction: the largest item of a Collection. Not defined for complex values.
 
@@ -384,7 +384,7 @@ $\color{#3b82f6}\textbf{Scalar}$: The closed forms' symbolic term: a coefficient
 
 $\color{#3b82f6}\textbf{Script fold}$: Tokenizer step that turns ^ or \_ and the following brace group into a LatexToken, with the preceding operand as the base (fold_script). A bare ^ gives an empty exponent.
 
-$\color{#3b82f6}\textbf{Script slot}$: The small raised or lowered slot: an exponent, a subscript, a sqrt degree. The deeper it is nested, the smaller the renderer draws it.
+$\color{#3b82f6}\textbf{Script slot}$: The small raised or lowered slot: an exponent, a subscript, a sqrt degree, the bounds of a sum or a product. The deeper it is nested, the smaller the renderer draws it.
 
 $\color{#3b82f6}\textbf{SegInfo}$: One segment in a SlotInfo, printed with its index. An edit is a field, printed as QLineEdit(name) and its text. A node is a Math Widget, printed as -> with its NodeInfo under it. A glyph is a paren glyph, printed by its class name.
 
