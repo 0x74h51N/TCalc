@@ -10,11 +10,12 @@ import dataclasses
 import json
 import logging
 
+import calc_native
 import pytest
 from PySide6.QtCore import QPoint, QSettings
 from pytest import param
 
-from tcalc.core.ops import Operation
+from tcalc.core.ops import LatexExpr, Operation
 from tcalc.theme import load_theme
 from tcalc.ui.config import CONFIG
 from tcalc.ui.styles import apply_theme
@@ -50,7 +51,7 @@ def _layout(pad: CustomPad):
     )
 
 
-def _add(pad: CustomPad, *ops: Operation) -> None:
+def _add(pad: CustomPad, *ops: Operation | calc_native.LatexKind) -> None:
     for op in ops:
         pad._open_op_picker(QPoint(0, 0), 0)
         pad._on_operation_picked(op)
@@ -61,9 +62,9 @@ def _pick_color(pad: CustomPad, target: str, value: str) -> None:
     pad._color_picker.item_selected.emit(value)
 
 
-def _replace(pad: CustomPad) -> None:
+def _replace(pad: CustomPad, op: Operation | calc_native.LatexKind = Operation.SUB) -> None:
     pad._open_op_picker(QPoint(0, 0), 0, edit=(0, 0))
-    pad._on_operation_picked(Operation.SUB)
+    pad._on_operation_picked(op)
 
 
 # (the edit, made through the pad's own handlers on a pad holding ADD and MUL)
@@ -73,6 +74,8 @@ def _replace(pad: CustomPad) -> None:
         param(lambda pad: _add(pad, Operation.SIN), id="operation added"),
         param(lambda pad: pad._on_constant_picked(CONSTANT, 0), id="constant added"),
         param(_replace, id="operation replaced"),
+        param(lambda pad: _add(pad, LatexExpr.Sum.kind), id="latex key added"),
+        param(lambda pad: _replace(pad, LatexExpr.Prod.kind), id="latex key replaced"),
         param(lambda pad: _pick_color(pad, "bg", "$accent"), id="theme color"),
         param(lambda pad: _pick_color(pad, "text", "#123456"), id="custom color"),
         param(lambda pad: pad._remove_key(0, 0), id="key removed"),
@@ -92,6 +95,12 @@ def test_edited_layout_round_trips(settings, monkeypatch, edit):
     edit(pad)
     pad._toggle_edit(False)
     assert _layout(CustomPad(3)) == _layout(pad)
+
+
+def test_op_picker_lists_the_latex_keys(settings):
+    model = CustomPad(3)._op_picker._proxy
+    rows = {model.index(r, 0).data() for r in range(model.rowCount())}
+    assert {"Σ  (summation)", "Π  (product)"} <= rows
 
 
 def test_new_pad_starts_from_defaults_silently(settings, caplog):

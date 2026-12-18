@@ -16,7 +16,7 @@ class ShiftedDef:
 
 @dataclass(frozen=True, slots=True)
 class KeySettings:
-    """A custom pad key as saved: an Operation or ConstId name, and its colors."""
+    """A custom pad key as saved: an Operation, ConstId or LatexKind name, and its colors."""
 
     operation: str = ""
     bg_color: str = ""
@@ -66,5 +66,9 @@ class KeyDef:
 
     def to_settings(self) -> KeySettings:
         operation = self.operation
-        name = operation.name if isinstance(operation, (Operation, calc_native.ConstId)) else ""
+        name = (
+            operation.name
+            if isinstance(operation, (Operation, calc_native.ConstId, calc_native.LatexKind))
+            else ""
+        )
         return KeySettings(name, self.bg_color, self.text_color)
