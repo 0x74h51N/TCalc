@@ -309,7 +309,7 @@ Goal: ship a stable v1 with a polished UI/UX and a solid native core.
   - [x] Add ExpressionNode and ExpressionSlot class
     - [x] Make separate QLineEdits in math widgets (e.g., numerator/denominator, base/exponent)
   - [x] Add fraction, power, sqrt and subscript widgets
-  - [ ] Add summation and product widgets
+  - [x] Add summation and product widgets
   - [ ] Add absolute value `|x|` and floor/ceil `⌊x⌋` `⌈x⌉` widgets
   - [x] Add variable indexing (variable node w/subscript e.g. x\_{0} -> x₀)
   - [x] Add ParenNode to cover math expression
