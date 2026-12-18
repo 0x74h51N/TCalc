@@ -27,6 +27,9 @@ from tcalc.ui.widgets.utils import InputAlign
 
 from ..math_primitives import (
     ITERATED_BOUND_GAP,
+    ITERATED_GLYPH_FONT_H,
+    ITERATED_GLYPH_H,
+    ITERATED_GLYPH_W,
     SCRIPT_DROP,
     SCRIPT_GAP_X,
     CurlyBrace,
@@ -321,7 +324,7 @@ class RootWidget(ExpressionNode):
 
 
 class IteratedNode(ExpressionNode):
-    """UI node for a sum or a product: the bounds over and under a fixed glyph; the body is the suffix."""
+    """UI node for a sum or a product: the bounds over and under a glyph sized by the row's font; the body is the suffix."""
 
     GLYPH_CLS: ClassVar[type[IteratedSymbol]]
 
@@ -347,6 +350,13 @@ class IteratedNode(ExpressionNode):
 
     def anchor_y(self) -> int:
         return self.upper_bound.height() + ITERATED_BOUND_GAP + self.glyph.height() // 2
+
+    def fit_glyph(self) -> None:
+        """Size the glyph by the row's font, which follows the window, never by the bounds or the body."""
+        row = self.parentWidget()
+        assert isinstance(row, ExpressionSlot)
+        scale = row.default_input().fontMetrics().height() / ITERATED_GLYPH_FONT_H
+        self.glyph.setFixedSize(round(ITERATED_GLYPH_W * scale), round(ITERATED_GLYPH_H * scale))
 
     def focus_default(self) -> None:
         if not self.lower_bound.to_plain_text() and self.upper_bound.to_plain_text():

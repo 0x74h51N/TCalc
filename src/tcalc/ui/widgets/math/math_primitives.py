@@ -22,6 +22,9 @@ PEN_WIDTH = 2
 # The Σ and Π glyph box (human agent), fixed whatever the body or the bounds hold.
 ITERATED_GLYPH_W = 24
 ITERATED_GLYPH_H = 33
+# The row font height (px) that box is drawn for, the default window's; the editor scales the box
+# by the row's font, so it follows the window (human agent).
+ITERATED_GLYPH_FONT_H = 26
 # Vertical gap between the glyph and each bound.
 ITERATED_BOUND_GAP = 1
 # Σ: where the diagonals meet, as a share of the width, and the end ticks, as a share of the height.

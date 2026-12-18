@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import calc_native
 import pytest
 from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QLineEdit, QScrollArea
+from PySide6.QtWidgets import QLineEdit, QScrollArea, QWidget
 
 from tcalc.core.ops import Operation
 from tcalc.debug import dump_expression_tree, snapshot_tree
@@ -3619,6 +3619,26 @@ def test_iterated_glyph_fixed_size(expression_widget, set_expression, qapp):
         )
     ]
     assert heights == [heights[0]] * 3
+
+
+def test_iterated_glyph_follows_the_row_font(expression_widget, set_expression, qapp):
+    from tcalc.ui.widgets.utils import MAX_DIM, MIN_DIM
+
+    node = _iterated_node(expression_widget, set_expression, qapp, "\\sum_{n=1}^{3} n")
+    row = expression_widget._root._segments[2]
+    assert isinstance(row, QLineEdit)
+    sizes = []
+    for side in (MIN_DIM, MAX_DIM):
+        sample = QWidget()
+        sample.resize(side, side)
+        expression_widget.update_input_fonts(sample)
+        for _ in range(5):
+            qapp.processEvents()
+        sizes.append((row.fontMetrics().height(), node.glyph.width(), node.glyph.height()))
+    (font_s, w_s, h_s), (font_l, w_l, h_l) = sizes
+    assert font_l > font_s
+    assert abs(h_l - h_s * font_l / font_s) <= 1
+    assert abs(w_l - h_l * w_s / h_s) <= 1
 
 
 #

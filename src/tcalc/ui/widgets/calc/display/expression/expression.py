@@ -634,3 +634,5 @@ class Expression(QWidget):
             display.expression.text.font.min_pt,
             display.expression.text.font.max_pt,
         )
+        for node in self.findChildren(IteratedNode):
+            node.fit_glyph()
