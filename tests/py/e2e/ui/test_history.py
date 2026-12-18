@@ -27,6 +27,9 @@ from tcalc.ui.widgets.common.button import OptionGroup
 from tcalc.ui.widgets.history.history import History, HistoryItem
 from tcalc.ui.widgets.history.storage import HistoryEntry, _history_path, load_history
 from tcalc.ui.widgets.history.utils import wrap_expression
+from tcalc.ui.widgets.math.math_primitives import ITERATED_GLYPH_H
+from tcalc.ui.widgets.math.painter.layout import TextLeaf
+from tcalc.ui.widgets.math.painter.widgets import IteratedPaint
 from tests.py.helpers import opaque_color
 
 
@@ -273,6 +276,29 @@ class TestHistoryItemWidget:
         inside = viewport.mapTo(history, QPoint(1, 1))
         row_margin = w.mapTo(history, QPoint(1, w._expr_scroll.y() + 1))
         assert image.pixelColor(inside) == image.pixelColor(row_margin)
+
+
+ITERATED_PAINT_CASES = [
+    param("\\sum_{n=1}^{\\frac{6}{2}} n", id="sum"),
+    param("\\prod_{n=1}^{\\frac{6}{2}} n", id="prod"),
+]
+
+
+@pytest.mark.parametrize("expr", ITERATED_PAINT_CASES)
+def test_math_mode_iterated_glyph_on_row_line(history, qapp, expr):
+    _add(history, expr, "6", qapp)
+    history.set_mode(RenderMode.MATH)
+    qapp.processEvents()
+
+    tree = _item_widget(history, 0)._paint_canvas._tree
+    assert tree is not None
+    at = next(i for i, c in enumerate(tree.children) if isinstance(c, IteratedPaint))
+    node = tree.children[at]
+    leaf = next(c for c in tree.children[at + 1 :] if isinstance(c, TextLeaf) and c.text)
+    assert node.right is not None
+    assert abs(node.glyph_y + ITERATED_GLYPH_H / 2 - (leaf.y + leaf.above)) <= 1
+    assert node.right.y + node.right.h <= node.glyph_y
+    assert node.left.y >= node.glyph_y + ITERATED_GLYPH_H
 
 
 # ===================================================================
