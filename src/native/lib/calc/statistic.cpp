@@ -107,6 +107,13 @@ CollectionItem rerun_wide(std::span<const CollectionItem> items, const Reduce &r
     return w;
 }
 
+template <typename T> T product(std::span<const CollectionItem> items) {
+    T acc = std::get<T>(items.front());
+    for (const auto &it : items.subspan(1))
+        acc *= std::get<T>(it);
+    return acc;
+}
+
 template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     if constexpr (std::is_same_v<T, std::int64_t>) {
         const __int128 sum = static_cast<__int128>(a) + static_cast<__int128>(b);
@@ -277,6 +284,39 @@ CollectionItem Calculator::sum_scalar(std::span<const CollectionItem> items) con
     }
 }
 
+template <typename T>
+CollectionItem Calculator::prod_scalar(std::span<const CollectionItem> items) const {
+    const auto wide = [&] {
+        return rerun_wide<T>(items, []<typename W>(std::span<const CollectionItem> col) {
+            return CollectionItem{product<W>(col)};
+        });
+    };
+    if constexpr (std::is_same_v<T, std::shared_ptr<const Collection>>) {
+        throw CalculatorError("prod: unexpected nested collection arm");
+    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+        // Both factors stay within int64 before each step, so their product fits in 128 bits.
+        __int128 acc = 1;
+        for (const auto &it : items) {
+            acc *= std::get<std::int64_t>(it);
+            if (acc > (std::numeric_limits<std::int64_t>::max)() ||
+                acc < (std::numeric_limits<std::int64_t>::min)())
+                return wide();
+        }
+        return static_cast<std::int64_t>(acc);
+    } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
+        const T p = product<T>(items);
+        // A 0 that no zero factor gives is an underflow (prod(1e-200,1e-200)).
+        const bool underflow = p == T{} && std::ranges::none_of(items, [](const auto &it) {
+                                   return std::get<T>(it) == T{};
+                               });
+        if (!escaped(p, p) && !underflow)
+            return p;
+        return wide();
+    } else {
+        return product<T>(items);
+    }
+}
+
 template <typename T, bool Sample>
 CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items) const {
     if constexpr (std::is_same_v<T, std::shared_ptr<const Collection>>) {
@@ -379,6 +419,12 @@ CollectionItem Calculator::median(const Collection &a) const {
 CollectionItem Calculator::sum(const Collection &a) const {
     return reduce_collection(a, "sum", [this]<typename T>(std::span<const CollectionItem> col) {
         return sum_scalar<T>(col);
+    });
+}
+
+CollectionItem Calculator::prod(const Collection &a) const {
+    return reduce_collection(a, "prod", [this]<typename T>(std::span<const CollectionItem> col) {
+        return prod_scalar<T>(col);
     });
 }
 

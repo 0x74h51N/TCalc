@@ -136,6 +136,7 @@ View, Keypads, Add Custom Pad builds a pad from the buttons you pick.
 | mean, median | mean median, x̄ x̃ | mean(1,2,3,4) | 2.5 |
 | smallest, largest | min max | max(3,1,2) | 3 |
 | sum of the items | sum, Σ | sum(1,2,3) | 6 |
+| product of the items | prod, Π | prod(1,2,3) | 6 |
 | sample, population variance | var varp, s² σ² | var(1,2,3,4) | 1.666666666666667 |
 | sample, population standard deviation | std stdp, s σ | stdp(1,2,3,4) | 1.118033988749895 |
 

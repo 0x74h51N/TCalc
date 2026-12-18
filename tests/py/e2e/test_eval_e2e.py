@@ -920,6 +920,8 @@ def _eval(expr: str) -> object:
             "\\sum_{n=3^{40}/3^{39}}^{5} n", "Rational", "12", id="sum-bigreal-exact-lower-bound"
         ),
         param("sum(1,2,3)", "int", "6", id="reduction-guard-sum-int64"),
+        param("prod(1,2,3)", "int", "6", id="reduction-guard-prod-int64"),
+        param("Π(1,2,3)", "int", "6", id="reduction-guard-prod-symbol"),
         param(
             "sum(9223372036854775807,1,-1)",
             "int",
@@ -955,6 +957,7 @@ def _eval(expr: str) -> object:
             id="iterated-sum-closed-inner-sums-paren-args",
         ),
         param("sum(1e308i,1e308i)", "BigComplex", "2e+308i", id="reduction-past-double-sum-imag"),
+        param("prod(1e200i,1e200i)", "BigComplex", "-1e+400", id="reduction-past-double-prod-imag"),
         param(
             "sum(1e308+1e308i,1e308)",
             "BigComplex",
@@ -1718,6 +1721,7 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
         param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
         param("sum(9223372036854775807,1)", "9223372036854775808", id="sum-int64-past-max"),
+        param("prod(9223372036854775807,2)", "18446744073709551614", id="prod-int64-past-max"),
         param(
             "sum(9223372036854775807,9223372036854775807)",
             "18446744073709551614",
@@ -1760,6 +1764,8 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             id="closed-form-past-int64-geometric-coefficient",
         ),
         param("sum(1e308,1e308)", "2e308", id="reduction-past-double-sum"),
+        param("prod(1e200,1e200)", "1e400", id="reduction-past-double-prod"),
+        param("prod(1e-200,1e-200)", "1e-400", id="reduction-past-double-prod-underflow"),
         param("sum(-1e308,-1e308)", "-2e308", id="reduction-past-double-sum-negative"),
         param("sum(1e308,1e308,-1e308)", "1e308", id="reduction-past-double-sum-back-in-range"),
         param(
@@ -2225,6 +2231,7 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
         param("sum((1e308,1),(1e308,1))", "(2e+308, 2)", id="sum-point-past-double-max"),
+        param("prod((1e200,2),(1e200,3))", "(1e+400, 6)", id="prod-point-past-double-max"),
         param("mean((1e308,1),(1e308,1))", "(1e+308, 1)", id="mean-point-past-double-max"),
         param("mean((5e-324,1),(0,1))", "(2.5e-324, 1)", id="mean-point-part-underflow"),
         param(

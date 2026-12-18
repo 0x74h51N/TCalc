@@ -142,6 +142,7 @@ void bind_parser(py::module_ &m) {
         .value("Min", OpId::Min)
         .value("Max", OpId::Max)
         .value("Sum", OpId::Sum)
+        .value("Prod", OpId::Prod)
         .value("Var", OpId::Var)
         .value("VarP", OpId::VarP)
         .value("Std", OpId::Std)
