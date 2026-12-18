@@ -19,6 +19,17 @@ SQUARE_BRACKET_WIDTH = 8
 CURLY_BRACE_WIDTH = 12
 PEN_WIDTH = 2
 
+# The Σ and Π glyph box (human agent), fixed whatever the body or the bounds hold.
+ITERATED_GLYPH_W = 24
+ITERATED_GLYPH_H = 33
+# Vertical gap between the glyph and each bound.
+ITERATED_BOUND_GAP = 1
+# Σ: where the diagonals meet, as a share of the width, and the end ticks, as a share of the height.
+SIGMA_WAIST = 0.55
+SIGMA_TICK = 0.15
+# Π: how far each leg stands in from the bar's end, as a share of the width.
+PI_LEG_INSET = 0.2
+
 
 # Horizontal gap between a base and its script. Shared by the paint and widget
 # renderers so both sit the same. The vertical offset is not a constant see SCRIPT_DROP.
@@ -47,6 +58,33 @@ def sqrt_path(w: float, h: float) -> QPainterPath:
     path.lineTo(w * 0.25, h * SQRT_LEFT_RATIO)
     path.lineTo(w * 0.45, h)
     path.lineTo(w, 0)
+    return path
+
+
+def sigma_path(w: float, h: float) -> QPainterPath:
+    m = PEN_WIDTH / 2
+    path = QPainterPath()
+    path.moveTo(w - m, m + h * SIGMA_TICK)
+    path.lineTo(w - m, m)
+    path.lineTo(m, m)
+    path.lineTo(w * SIGMA_WAIST, h / 2)
+    path.lineTo(m, h - m)
+    path.lineTo(w - m, h - m)
+    path.lineTo(w - m, h - m - h * SIGMA_TICK)
+    return path
+
+
+def pi_path(w: float, h: float) -> QPainterPath:
+    m = PEN_WIDTH / 2
+    left = w * PI_LEG_INSET
+    right = w - left
+    path = QPainterPath()
+    path.moveTo(m, m)
+    path.lineTo(w - m, m)
+    path.moveTo(left, m)
+    path.lineTo(left, h - m)
+    path.moveTo(right, m)
+    path.lineTo(right, h - m)
     return path
 
 
@@ -160,3 +198,20 @@ class SquareBracket(ParenGlyph):
 
     def _build(self, w: float, h: float) -> QPainterPath:
         return square_bracket_path(w, h, True)
+
+
+class IteratedSymbol(MathPrimitive):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._pen_width = PEN_WIDTH
+        self.setFixedSize(ITERATED_GLYPH_W, ITERATED_GLYPH_H)
+
+
+class SumSymbol(IteratedSymbol):
+    def build_path(self, w: float, h: float) -> QPainterPath:
+        return sigma_path(w, h)
+
+
+class ProdSymbol(IteratedSymbol):
+    def build_path(self, w: float, h: float) -> QPainterPath:
+        return pi_path(w, h)
