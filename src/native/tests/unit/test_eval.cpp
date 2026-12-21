@@ -258,6 +258,8 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, to_big(1e308), BigReal("1e308"));
         EXPECT_EQ(ctx, to_big(0.1), BigReal("0.1"));
         EXPECT_EQ(ctx, to_big(BigInt("-18446744073709551616")), BigReal("-18446744073709551616"));
+        // The divisor of 2^{64}/0, lifted when the BigInt division refuses it.
+        EXPECT_EQ(ctx, to_big(BigInt(0)), BigReal(0));
     });
 
     TEST_CASE(ctx, "to_complex :: one overload per arm", {
@@ -514,6 +516,13 @@ void unit_eval(TestContext &ctx) {
         {.id = "next to a double",
          .input = {Value{std::int64_t{9007199254740993}}, Value{1.0}},
          .expected = Arm::Double},
+        // A BigInt keeps its arm beside a whole operand, and is a BigReal beside a fraction.
+        {.id = "a BigInt beside a whole Rational",
+         .input = {Value{BigInt("18446744073709551616")}, Value{Rational(3)}},
+         .expected = Arm::BigInt},
+        {.id = "a BigInt beside a fraction",
+         .input = {Value{BigInt("18446744073709551616")}, Value{Rational(1, 3)}},
+         .expected = Arm::Big},
     };
     for (const auto &tc : coerce_arm_cases) {
         test_detail::with_case(ctx, std::string("coerce :: ") + tc.id, [&] {
@@ -619,6 +628,24 @@ void unit_eval(TestContext &ctx) {
         }
         EXPECT_EQ(ctx, error, std::string(tcalc::errmsg::kNeedsMultiprecision));
     });
+    // coerce lifts the BigInt beside a double: the line reads its low digits as a BigReal's.
+    test_detail::with_case(ctx, "apply :: mod of a BigInt past exact digits by a double", [&] {
+        const Calculator c;
+        std::string error;
+        try {
+            apply(
+                c,
+                OpId::Mod,
+                {Value{BigInt(
+                     "2037035976334486086268445688409378161051468393665936250636140449354381"
+                     "299763336706183397376")},
+                 Value{10.0}},
+                Calculator::AngleUnit::RAD);
+        } catch (const CalculatorError &e) {
+            error = e.what();
+        }
+        EXPECT_EQ(ctx, error, std::string(tcalc::errmsg::kNeedsMultiprecision));
+    });
     test_detail::with_case(ctx, "apply :: mod of a double keeps its arm past exact digits", [&] {
         const Calculator c;
         const Value r = apply(
@@ -657,14 +684,14 @@ void unit_eval(TestContext &ctx) {
         EXPECT_TRUE(ctx, approx(std::get<double>(r), 1.4142135623730951));
     });
 
-    TEST_CASE(ctx, "apply :: pow(10, 400) comes back BigReal", {
+    TEST_CASE(ctx, "apply :: pow(10, 400) comes back BigInt", {
         const Calculator c;
         const Value r = apply(
             c,
             OpId::Pow,
             {Value{std::int64_t{10}}, Value{std::int64_t{400}}},
             Calculator::AngleUnit::RAD);
-        EXPECT_EQ(ctx, arm_of(r), Arm::Big);
+        EXPECT_EQ(ctx, arm_of(r), Arm::BigInt);
     });
 
     TEST_CASE(ctx, "apply :: sqr of a rational stays exact", {
@@ -719,19 +746,19 @@ void unit_eval(TestContext &ctx) {
     constexpr std::int64_t kI64Max = std::numeric_limits<std::int64_t>::max();
     constexpr std::int64_t kI64Min = std::numeric_limits<std::int64_t>::min();
     const std::vector<ApplyArmCase> range_promotion_arm_cases = {
-        // An exact kernel that overflows int64 retries in BigReal, which holds the integer.
-        {.id = "pow(3, 40) overflows the exact arm into BigReal",
+        // An exact kernel that overflows int64 retries in BigInt, which holds the integer.
+        {.id = "pow(3, 40) overflows the exact arm into BigInt",
          .input = {OpId::Pow, {Value{Rational(3)}, Value{Rational(40)}}},
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         {.id = "pow(1/3, 40) overflows the exact denominator into BigReal",
          .input = {OpId::Pow, {Value{Rational(1, 3)}, Value{Rational(40)}}},
          .expected = Arm::Big},
-        {.id = "add(int64 max, 2) overflows the exact arm into BigReal",
+        {.id = "add(int64 max, 2) overflows the exact arm into BigInt",
          .input = {OpId::Add, {Value{Rational(kI64Max)}, Value{Rational(2)}}},
-         .expected = Arm::Big},
-        {.id = "mul(3037000500, 3037000500) overflows the exact arm into BigReal",
+         .expected = Arm::BigInt},
+        {.id = "mul(3037000500, 3037000500) overflows the exact arm into BigInt",
          .input = {OpId::Mul, {Value{Rational(3037000500)}, Value{Rational(3037000500)}}},
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         {.id = "div(int64 max, 1/2) overflows the exact arm into BigReal",
          .input = {OpId::Div, {Value{Rational(kI64Max)}, Value{Rational(1, 2)}}},
          .expected = Arm::Big},
@@ -748,30 +775,30 @@ void unit_eval(TestContext &ctx) {
              {OpId::IntDiv,
               {Value{Rational(1000000000000000000)}, Value{Rational(1000000000000000000)}}},
          .expected = Arm::Int64},
-        {.id = "intdiv(int64 min, -1) overflows the exact arm into BigReal",
+        {.id = "intdiv(int64 min, -1) overflows the exact arm into BigInt",
          .input =
              {OpId::IntDiv,
               {Value{Rational(std::numeric_limits<std::int64_t>::min())}, Value{Rational(-1)}}},
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         {.id = "intdiv(1e19, 3) widens into BigReal",
          .input = {OpId::IntDiv, {Value{1e19}, Value{3.0}}},
          .expected = Arm::Big},
         // The ops built on pow and sub overflow the same exact kernel.
-        {.id = "sqr(3037000500) overflows the exact arm into BigReal",
+        {.id = "sqr(3037000500) overflows the exact arm into BigInt",
          .input = {OpId::Sqr, {Value{Rational(3037000500)}}},
-         .expected = Arm::Big},
-        {.id = "cube(3486784401) overflows the exact arm into BigReal",
+         .expected = Arm::BigInt},
+        {.id = "cube(3486784401) overflows the exact arm into BigInt",
          .input = {OpId::Cube, {Value{Rational(3486784401)}}},
-         .expected = Arm::Big},
-        {.id = "pow10(23) overflows the exact arm into BigReal",
+         .expected = Arm::BigInt},
+        {.id = "pow10(23) overflows the exact arm into BigInt",
          .input = {OpId::Pow10, {Value{Rational(23)}}},
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         {.id = "percent(1/922337203685477580) overflows the exact denominator into BigReal",
          .input = {OpId::Percent, {Value{Rational(1, 922337203685477580)}}},
          .expected = Arm::Big},
-        {.id = "negate(int64 min) overflows the exact arm into BigReal",
+        {.id = "negate(int64 min) overflows the exact arm into BigInt",
          .input = {OpId::Negate, {Value{Rational(std::numeric_limits<std::int64_t>::min())}}},
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         {.id = "pow(1e-200, 3) underflows into BigReal",
          .input = {OpId::Pow, {Value{1e-200}, Value{3.0}}},
          .expected = Arm::Big},
@@ -832,6 +859,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "log(5, -1e400 in BigReal) runs the BigComplex arm",
          .input = {OpId::Log, {Value{std::int64_t{5}}, Value{BigReal("-1e400")}}},
          .expected = Arm::BigCx},
+        {.id = "add(2^64 in BigInt, i) runs the BigComplex arm",
+         .input = {OpId::Add, {Value{BigInt("18446744073709551616")}, Value{Complex(0.0, 1.0)}}},
+         .expected = Arm::BigCx},
     };
 
     for (const auto &tc : range_promotion_arm_cases) {
@@ -854,53 +884,123 @@ void unit_eval(TestContext &ctx) {
          .input = {OpId::Sub, {Value{5.0}, Value{5.0}}},
          .expected = Value{0.0}},
         // An exact kernel whose answer is rational but past int64 retries in BigReal.
-        {.id = "pow(2, 64) overflows the exact arm into BigReal",
+        {.id = "pow(2, 64) overflows the exact arm into BigInt",
          .input = {OpId::Pow, {Value{Rational(2)}, Value{Rational(64)}}},
-         .expected = Value{BigReal("18446744073709551616")}},
-        {.id = "pow(3, 40) is exact in BigReal",
+         .expected = Value{BigInt("18446744073709551616")}},
+        {.id = "add(int64 max, 1) overflows the exact arm into BigInt",
+         .input = {OpId::Add, {Value{kI64Max}, Value{std::int64_t{1}}}},
+         .expected = Value{BigInt("9223372036854775808")}},
+        {.id = "mul(int64 max, 2) overflows the exact arm into BigInt",
+         .input = {OpId::Mul, {Value{Rational(kI64Max)}, Value{Rational(2)}}},
+         .expected = Value{BigInt("18446744073709551614")}},
+        // 2^62 fits int64, but the overflow estimate bounds the power with a margin.
+        {.id = "pow(2, 62) at the estimate's bound is an int64",
+         .input = {OpId::Pow, {Value{Rational(2)}, Value{Rational(62)}}},
+         .expected = Value{std::int64_t{4611686018427387904}}},
+        {.id = "pow10(19) overflows the exact arm into BigInt",
+         .input = {OpId::Pow10, {Value{Rational(19)}}},
+         .expected = Value{BigInt("10000000000000000000")}},
+        {.id = "sqr(2^32) overflows the exact arm into BigInt",
+         .input = {OpId::Sqr, {Value{Rational(4294967296)}}},
+         .expected = Value{BigInt("18446744073709551616")}},
+        // Past the bound, the exact product's leading digits (to_value).
+        {.id = "mul(2^16384 in BigInt, 2) past the bound is a BigReal",
+         .input = {OpId::Mul, {Value{BigInt(1) << kMaxIntBits}, Value{BigInt(2)}}},
+         .expected = Value{BigReal(
+             "2.3794629907144635301715186532560142615268893741930204749453496424665227163609e+"
+             "4932")}},
+        {.id = "div(100! in BigInt, 3) is a whole BigInt",
+         .input =
+             {OpId::Div,
+              {Value{BigInt(
+                   "9332621544394415268169923885626670049071596826438162146859296389521759"
+                   "9993229915608941463976156518286253697920827223758251185210916864000000"
+                   "000000000000000000")},
+               Value{Rational(3)}}},
+         .expected = Value{BigInt(
+             "3110873848131471756056641295208890016357198942146054048953098796507253"
+             "3331076638536313821325385506095417899306942407919417061736972288000000"
+             "000000000000000000")}},
+        // A remainder: the BigReal master gives for 100!/101 in BigReal.
+        {.id = "div(100! in BigInt, 101) is a BigReal",
+         .input =
+             {OpId::Div,
+              {Value{BigInt(
+                   "9332621544394415268169923885626670049071596826438162146859296389521759"
+                   "9993229915608941463976156518286253697920827223758251185210916864000000"
+                   "000000000000000000")},
+               Value{Rational(101)}}},
+         .expected = Value{BigReal(
+             "9.240219350885559671455370183788782226803561214295210046395342959922534652795e+"
+             "155")}},
+        {.id = "percent(10^22 in BigInt) is a BigInt",
+         .input = {OpId::Percent, {Value{BigInt("10000000000000000000000")}}},
+         .expected = Value{BigInt("100000000000000000000")}},
+        {.id = "recip(2^64 in BigInt) is a BigReal",
+         .input = {OpId::Recip, {Value{BigInt("18446744073709551616")}}},
+         .expected = Value{BigReal("5.42101086242752217003726400434970855712890625e-20")}},
+        {.id = "negate(2^63 in BigInt) is int64 min",
+         .input = {OpId::Negate, {Value{BigInt("9223372036854775808")}}},
+         .expected = Value{kI64Min}},
+        // Beside a double, a BigInt is the whole BigReal master holds.
+        {.id = "mod(32 in BigInt, 10.0) is master's BigReal",
+         .input = {OpId::Mod, {Value{BigInt(32)}, Value{10.0}}},
+         .expected = Value{BigReal(2)}},
+        {.id = "add(2^64 in BigInt, 0.1) is master's BigReal",
+         .input = {OpId::Add, {Value{BigInt("18446744073709551616")}, Value{0.1}}},
+         .expected = Value{BigReal("18446744073709551616.1")}},
+        // The BigInt retry refuses these, and BigReal answers as on master.
+        {.id = "pow(2, -64) is master's BigReal",
+         .input = {OpId::Pow, {Value{Rational(2)}, Value{Rational(-64)}}},
+         .expected = Value{BigReal("5.42101086242752217003726400434970855712890625e-20")}},
+        {.id = "pow(10, 5000) is master's BigReal",
+         .input = {OpId::Pow, {Value{Rational(10)}, Value{Rational(5000)}}},
+         .expected = Value{BigReal("1e5000")}},
+        {.id = "pow(3, 40) is exact in BigInt",
          .input = {OpId::Pow, {Value{Rational(3)}, Value{Rational(40)}}},
-         .expected = Value{BigReal("12157665459056928801")}},
-        // A rational root under a power past int64 is the same exact answer (#263).
-        {.id = "pow(27, 41/3) is exact in BigReal",
+         .expected = Value{BigInt("12157665459056928801")}},
+        // A whole root under a power past int64 raises in BigInt (#263).
+        {.id = "pow(27, 41/3) is exact in BigInt",
          .input = {OpId::Pow, {Value{Rational(27)}, Value{Rational(41, 3)}}},
-         .expected = Value{BigReal("36472996377170786403")}},
-        {.id = "pow(8, 70/3) is exact in BigReal",
+         .expected = Value{BigInt("36472996377170786403")}},
+        {.id = "pow(8, 70/3) is exact in BigInt",
          .input = {OpId::Pow, {Value{Rational(8)}, Value{Rational(70, 3)}}},
-         .expected = Value{BigReal("1180591620717411303424")}},
-        {.id = "pow(4, 65/2) is exact in BigReal",
+         .expected = Value{BigInt("1180591620717411303424")}},
+        {.id = "pow(4, 65/2) is exact in BigInt",
          .input = {OpId::Pow, {Value{Rational(4)}, Value{Rational(65, 2)}}},
-         .expected = Value{BigReal("36893488147419103232")}},
+         .expected = Value{BigInt("36893488147419103232")}},
         {.id = "pow(1/4, -65/2) is exact in BigReal",
          .input = {OpId::Pow, {Value{Rational(1, 4)}, Value{Rational(-65, 2)}}},
          .expected = Value{BigReal("36893488147419103232")}},
         {.id = "pow(1/8, 70/3) is exact in BigReal",
          .input = {OpId::Pow, {Value{Rational(1, 8)}, Value{Rational(70, 3)}}},
          .expected = Value{BigReal("8.470329472543003390683225006796419620513916015625e-22")}},
-        {.id = "root(27, 3/41) is exact in BigReal",
+        {.id = "root(27, 3/41) is exact in BigInt",
          .input = {OpId::Root, {Value{Rational(27)}, Value{Rational(3, 41)}}},
-         .expected = Value{BigReal("36472996377170786403")}},
-        {.id = "root(4, 2/65) is exact in BigReal",
+         .expected = Value{BigInt("36472996377170786403")}},
+        {.id = "root(4, 2/65) is exact in BigInt",
          .input = {OpId::Root, {Value{Rational(4)}, Value{Rational(2, 65)}}},
-         .expected = Value{BigReal("36893488147419103232")}},
+         .expected = Value{BigInt("36893488147419103232")}},
         {.id = "pow(3^39, 4/3) roots a base past 2^53 exactly",
          .input = {OpId::Pow, {Value{Rational(4052555153018976267)}, Value{Rational(4, 3)}}},
-         .expected = Value{BigReal("6461081889226673298932241")}},
-        {.id = "root(3037000500, 1/2) is its square, exact in BigReal",
+         .expected = Value{BigInt("6461081889226673298932241")}},
+        {.id = "root(3037000500, 1/2) is its square, exact in BigInt",
          .input = {OpId::Root, {Value{Rational(3037000500)}, Value{Rational(1, 2)}}},
-         .expected = Value{BigReal("9223372037000250000")}},
+         .expected = Value{BigInt("9223372037000250000")}},
         {.id = "root(1/8, 3/70) is exact in BigReal",
          .input = {OpId::Root, {Value{Rational(1, 8)}, Value{Rational(3, 70)}}},
          .expected = Value{BigReal("8.470329472543003390683225006796419620513916015625e-22")}},
-        // 2^62 fits int64, but the overflow estimate bounds the power with a margin, as 2^{62} is.
-        {.id = "pow(8, 62/3) at the estimate's bound is exact in BigReal",
+        // 2^62 fits int64, but the overflow estimate bounds the power with a margin, as 2^{62} is;
+        // the BigInt retry narrows it back.
+        {.id = "pow(8, 62/3) at the estimate's bound is an int64",
          .input = {OpId::Pow, {Value{Rational(8)}, Value{Rational(62, 3)}}},
-         .expected = Value{BigReal("4611686018427387904")}},
+         .expected = Value{std::int64_t{4611686018427387904}}},
         {.id = "pow(8, 61/3) under the bound stays exact",
          .input = {OpId::Pow, {Value{Rational(8)}, Value{Rational(61, 3)}}},
          .expected = Value{Rational(2305843009213693952)}},
         {.id = "pow(-27, 41/3) roots first as before",
          .input = {OpId::Pow, {Value{Rational(-27)}, Value{Rational(41, 3)}}},
-         .expected = Value{BigReal("-36472996377170786403")}},
+         .expected = Value{BigInt("-36472996377170786403")}},
         {.id = "pow(1000, 7/3) inside int64 stays exact",
          .input = {OpId::Pow, {Value{Rational(1000)}, Value{Rational(7, 3)}}},
          .expected = Value{Rational(10000000)}},
@@ -908,9 +1008,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "pow(2, 70/3) with an irrational root stays a double",
          .input = {OpId::Pow, {Value{Rational(2)}, Value{Rational(70, 3)}}},
          .expected = Value{10568983.798516532}},
-        {.id = "mul(int64 max, int64 max) is exact in BigReal",
+        {.id = "mul(int64 max, int64 max) is exact in BigInt",
          .input = {OpId::Mul, {Value{Rational(kI64Max)}, Value{Rational(kI64Max)}}},
-         .expected = Value{BigReal("85070591730234615847396907784232501249")}},
+         .expected = Value{BigInt("85070591730234615847396907784232501249")}},
         {.id = "intdiv(int64 max, 2^40) is an exact integer",
          .input = {OpId::IntDiv, {Value{kI64Max}, Value{std::int64_t{1099511627776}}}},
          .expected = Value{std::int64_t{8388607}}},
@@ -929,11 +1029,11 @@ void unit_eval(TestContext &ctx) {
         {.id = "intdiv(-7, 2) truncates toward zero",
          .input = {OpId::IntDiv, {Value{Rational(-7)}, Value{Rational(2)}}},
          .expected = Value{std::int64_t{-3}}},
-        {.id = "intdiv(int64 min, -1) is exact in BigReal",
+        {.id = "intdiv(int64 min, -1) is exact in BigInt",
          .input =
              {OpId::IntDiv,
               {Value{Rational(std::numeric_limits<std::int64_t>::min())}, Value{Rational(-1)}}},
-         .expected = Value{BigReal("9223372036854775808")}},
+         .expected = Value{BigInt("9223372036854775808")}},
         // The reciprocal of int64 min does not fit int64 (#249): the retry gives the exact
         // decimal value in BigReal (#303). A root near 1 is 1 in double; the digits past it are
         // #231.
@@ -999,26 +1099,26 @@ void unit_eval(TestContext &ctx) {
         {.id = "intdiv(int64 max, 1/2) is exact in BigReal",
          .input = {OpId::IntDiv, {Value{Rational(kI64Max)}, Value{Rational(1, 2)}}},
          .expected = Value{BigReal("18446744073709551614")}},
-        {.id = "sqr(3037000500) is exact in BigReal",
+        {.id = "sqr(3037000500) is exact in BigInt",
          .input = {OpId::Sqr, {Value{Rational(3037000500)}}},
-         .expected = Value{BigReal("9223372037000250000")}},
-        // Pinned 2026-11-17: the square fits int64, but rational_pow_overflows bounds the
-        // squaring loop by a log2 estimate with a 62-bit margin, so it retries in BigReal.
-        {.id = "sqr(3037000499) is exact in BigReal",
+         .expected = Value{BigInt("9223372037000250000")}},
+        // The square fits int64, but rational_pow_overflows bounds the squaring loop by a log2
+        // estimate with a 62-bit margin, so it retries in BigInt, which narrows it back.
+        {.id = "sqr(3037000499) is an int64",
          .input = {OpId::Sqr, {Value{Rational(3037000499)}}},
-         .expected = Value{BigReal("9223372030926249001")}},
-        {.id = "cube(3486784401) is exact in BigReal",
+         .expected = Value{std::int64_t{9223372030926249001}}},
+        {.id = "cube(3486784401) is exact in BigInt",
          .input = {OpId::Cube, {Value{Rational(3486784401)}}},
-         .expected = Value{BigReal("42391158275216203514294433201")}},
-        {.id = "pow10(23) is exact in BigReal",
+         .expected = Value{BigInt("42391158275216203514294433201")}},
+        {.id = "pow10(23) is exact in BigInt",
          .input = {OpId::Pow10, {Value{Rational(23)}}},
-         .expected = Value{BigReal("100000000000000000000000")}},
+         .expected = Value{BigInt("100000000000000000000000")}},
         {.id = "pow10(-23) is exact in BigReal",
          .input = {OpId::Pow10, {Value{Rational(-23)}}},
          .expected = Value{BigReal("1e-23")}},
-        {.id = "negate(int64 min) is exact in BigReal",
+        {.id = "negate(int64 min) is exact in BigInt",
          .input = {OpId::Negate, {Value{Rational(std::numeric_limits<std::int64_t>::min())}}},
-         .expected = Value{BigReal("9223372036854775808")}},
+         .expected = Value{BigInt("9223372036854775808")}},
         {.id = "intdiv(7, 2) stays an integer",
          .input = {OpId::IntDiv, {Value{std::int64_t{7}}, Value{std::int64_t{2}}}},
          .expected = Value{std::int64_t{3}}},
@@ -1550,10 +1650,49 @@ void unit_eval(TestContext &ctx) {
         // has to arrive as a double.
         {.id = "exp of an integer", .input = "exp(0)", .expected = Value{1.0}},
         // 1e308 is finite and normal, so nothing about the result betrays what the
-        // rounding dropped. The range rule reads the operands instead.
+        // rounding dropped. The integer runs exact instead.
         {.id = "a power at the edge of double's range",
          .input = "10^{308}",
-         .expected = Value{BigReal("1e+308")}},
+         .expected = Value{boost::multiprecision::pow(BigInt(10), 308)}},
+        // A BigInt operand keeps its arm through the ops that have one.
+        {.id = "mod of a BigInt", .input = "mod(3^{200}·3,7)", .expected = Value{std::int64_t{6}}},
+        {.id = "mod of a BigInt product",
+         .input = "mod(2^{150}·2^{150},999999937)",
+         .expected = Value{std::int64_t{868378523}}},
+        {.id = "intdiv of a BigInt",
+         .input = "intdiv(3^{200}·3,3)",
+         .expected = Value{BigInt(
+             "2656139888758747693387813220357796268292334526533944959745749617390924"
+             "90901302182994384699044001")}},
+        {.id = "a BigInt quotient", .input = "3^{200}/3^{199}", .expected = Value{std::int64_t{3}}},
+        {.id = "a BigInt by a fraction",
+         .input = "3^{40}*(1/3)",
+         .expected = Value{BigReal("4052555153018976267")}},
+        {.id = "a whole root raised past int64",
+         .input = "8^{100/3}",
+         .expected = Value{BigInt("1267650600228229401496703205376")}},
+        {.id = "a gcd of a BigInt",
+         .input = "gcd(3^{100}*3^{100},6)",
+         .expected = Value{std::int64_t{3}}},
+        {.id = "a mod of a BigInt under the line",
+         .input = "mod(2^{100},7)",
+         .expected = Value{std::int64_t{2}}},
+        {.id = "a mod of a power by a whole double",
+         .input = "mod(2^{5},1e1)",
+         .expected = Value{2.0}},
+        {.id = "a fraction's root raised past int64",
+         .input = "(8/27)^{100/3}",
+         .expected = Value{BigReal(
+             "2.459654426579829269243793995939095398017203211230619697739095096354796202415134e-"
+             "18")}},
+        {.id = "a sum of BigInt items narrows",
+         .input = "sum(2^{64},-2^{64})",
+         .expected = Value{std::int64_t{0}}},
+        {.id = "a gcd past int64 plus one",
+         .input = "gcd(2^{265},2^{264})+1",
+         .expected = Value{BigInt(
+             "2964277484475294602843417216222410441043711607440398439410114150602576"
+             "1187823617")}},
     };
 
     for (const auto &tc : rpn_cases) {
@@ -1939,6 +2078,16 @@ void unit_eval(TestContext &ctx) {
         {.id = "sin(100) grad", .input = {"sin(100)", grad}, .expected = Value{Rational(1)}},
         // The point of an exact result type: the exactness survives into what surrounds it.
         {.id = "2sin(30)", .input = {"2sin(30)", deg}, .expected = Value{Rational(1)}},
+        // A BigInt angle is read from its exact value, as a power past the line is from its tokens.
+        {.id = "sin(2^{150}*2^{150})",
+         .input = {"sin(2^{150}*2^{150})", kRad},
+         .expected = Value{BigReal(
+             "0.977262521069356777174045133872490241729942002492817437137082677873957514")}},
+        {.id = "sin(2^{150}*2^{150}) deg",
+         .input = {"sin(2^{150}*2^{150})", deg},
+         .expected = Value{BigReal(
+             "0.6946583704589972866564062994226862299198135259861862337896236892"
+             "0012308595299452")}},
     };
     for (const auto &tc : exact_trig_cases) {
         test_detail::with_case(ctx, std::string("exact trig :: ") + tc.id, [&] {
@@ -1951,6 +2100,8 @@ void unit_eval(TestContext &ctx) {
     const std::vector<UnitRejectCase> exact_trig_reject_cases = {
         {.id = "tan(π/2)", .input = {"tan(π/2)", kRad}, .expected = {}},
         {.id = "tan(90)", .input = {"tan(90)", deg}, .expected = {}},
+        // 2000! is past the BigInt bound, a BigReal past its exact digits.
+        {.id = "sin(2000!)", .input = {"sin(2000!)", kRad}, .expected = {}},
     };
     for (const auto &tc : exact_trig_reject_cases) {
         test_detail::with_case(ctx, std::string("exact trig :: ") + tc.id, [&] {
@@ -2616,9 +2767,9 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, value_from_big_rational(CppRat(15)), Value{Rational(15)});
         // small fraction -> Rational
         EXPECT_EQ(ctx, value_from_big_rational(CppRat(1, 2)), Value{Rational(1, 2)});
-        // past int64 -> BigReal, exact, as `+` and the brute force give it
+        // past int64 -> BigInt, exact, as `+` and the brute force give it
         const Value big = value_from_big_rational(CppRat("1000000000000000000000")); // 1e21 > int64
-        EXPECT_EQ(ctx, big, Value{BigReal("1000000000000000000000")});
+        EXPECT_EQ(ctx, big, Value{BigInt("1000000000000000000000")});
     });
 
     test_detail::with_case(ctx, "closed_forms :: faulhaber sums polynomials exactly", [&] {
@@ -2832,10 +2983,10 @@ void unit_eval(TestContext &ctx) {
     // the assertion is by alternative, not value.
     const std::vector<ArmCase> iterated_closed_arm_cases = {
         // Cap-exempt: 54M is far past kMaxIterations; the closed form is instant. The result
-        // overflows int64, so it comes back a BigReal, as the brute force's `+` would.
+        // overflows int64, so it comes back a BigInt, as the brute force's `+` would.
         {.id = "is cap-exempt",
          .input = "\\sum_{n=1}^{54000000} (n^{2} - 3n)",
-         .expected = Arm::Big},
+         .expected = Arm::BigInt},
         // The geometric closed form is O(log range): a 54M range that a brute loop could never
         // finish inside a test returns instantly, proving the geometric path handled it (not
         // the loop). 2^n overflows int64, and the geometric path uses BigReal (not double)
@@ -4011,19 +4162,19 @@ void unit_eval(TestContext &ctx) {
          .expected = Value{Rational(530)}},
         // G4's r == 0 decline stays load-bearing: 0^0 == 1 in this calc, so a range starting at
         // n=0 differs from one that does not, even though both bodies are "0^n". Both brute
-        // through a zero base, which promotes to BigReal (not the type, the number is what
-        // matters here: 1 vs 0).
+        // through a zero base, which stays exact (not the type, the number is what matters here:
+        // 1 vs 0).
         {.id = "G4 guard: 0^n range including n=0 is 1 (0^0 == 1)",
          .input = "\\sum_{n=0}^{2} 0^{n}",
-         .expected = Value{BigReal("1")}},
+         .expected = Value{Rational(1)}},
         {.id = "G4 guard: 0^n range excluding n=0 is 0",
          .input = "\\sum_{n=1}^{3} 0^{n}",
-         .expected = Value{BigReal("0")}},
+         .expected = Value{Rational(0)}},
         // ct_geo declines a zero ratio, so the product branch never sees a Geo term here; the
         // range avoids 0^0, which would make the body's value depend on the bound, not the ratio.
         {.id = "geometric product declines a zero ratio, brute-forces to 0",
          .input = "\\prod_{n=1}^{3} 0^{n}",
-         .expected = Value{BigReal("0")}},
+         .expected = Value{Rational(0)}},
         {.id = "sum: 1/n over a shifted range",
          .input = "\\sum_{n=4}^{6} 1/n",
          .expected = Value{Rational(37, 60)}},
@@ -4081,10 +4232,10 @@ void unit_eval(TestContext &ctx) {
     }
 
     test_detail::with_case(ctx, "iterated brute :: degree 25 is one past the Bernoulli table", [&] {
-        // The exact sum overflows int64, so brute lands on BigReal, which holds it whole.
+        // The exact sum overflows int64, so brute lands on BigInt, which holds it whole.
         tcalc::eval::reset_closed_form_taken();
         const Value v = eval_text(c, "\\sum_{n=4}^{6} n^{25}");
-        EXPECT_EQ(ctx, std::get<BigReal>(v), BigReal("28729437153713497125"));
+        EXPECT_EQ(ctx, v, Value{BigInt("28729437153713497125")});
         EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
     });
 

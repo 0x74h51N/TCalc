@@ -154,6 +154,31 @@ void unit_collection(TestContext &ctx) {
         EXPECT_EQ(ctx, c.items()[1].index(), 2u);
     });
 
+    // A BigInt is the arm beside an int64; beside a double or a complex the wide arm holds both,
+    // as coerce lifts it.
+    struct TargetArmCase {
+        const char *id;
+        std::vector<tcalc::CollectionItem> items;
+        tcalc::ScalarArm expected;
+    };
+    const BigInt two_64 = BigInt(1) << 64;
+    const std::vector<TargetArmCase> target_arm_cases = {
+        {.id = "an int64 beside a BigInt",
+         .items = {std::int64_t{1}, two_64},
+         .expected = tcalc::ScalarArm::BigInt},
+        {.id = "a BigInt beside a double",
+         .items = {two_64, 0.5},
+         .expected = tcalc::ScalarArm::BigReal},
+        {.id = "a BigInt beside a complex",
+         .items = {two_64, Complex(0.0, 1.0)},
+         .expected = tcalc::ScalarArm::BigComplex},
+    };
+    for (const auto &tc : target_arm_cases) {
+        test_detail::with_case(ctx, std::string("collection :: target arm :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, tcalc::compute_target_arm(tc.items), tc.expected);
+        });
+    }
+
     test_detail::with_case(ctx, "collection :: double joins big_real by its shortest decimal", [&] {
         tcalc::Collection c{K::List, {0.1, BigReal("1e400")}};
         EXPECT_EQ(ctx, std::get<BigReal>(c.items()[0]), BigReal("0.1"));
