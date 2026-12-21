@@ -141,6 +141,44 @@ BigReal Calculator::ceil(const BigReal &a) const {
 }
 
 // -----------------
+// BigInt
+// -----------------
+
+BigInt Calculator::div(const BigInt &a, const BigInt &b) const {
+    calc_detail::require_nonzero(b);
+    auto [quot, rem] = calc_detail::trunc_div(a, b);
+    // A remainder is a fraction, which the exact and BigReal retries take (100!/101).
+    calc_detail::require(rem == 0);
+    return quot;
+}
+
+BigInt Calculator::intdiv(const BigInt &a, const BigInt &b) const {
+    calc_detail::require_nonzero(b);
+    return calc_detail::trunc_div(a, b).quot;
+}
+
+BigInt Calculator::mod(const BigInt &a, const BigInt &b) const {
+    calc_detail::require_nonzero(b);
+    return calc_detail::trunc_div(a, b).rem;
+}
+
+BigInt Calculator::pow(const BigInt &base, const BigInt &exp) const {
+    // These stay so at any power, one past unsigned too (1^{10^{30}}).
+    if (base == 1)
+        return base;
+    if (base == -1)
+        return calc_detail::odd_integer(exp) ? BigInt(-1) : BigInt(1);
+    // A negative power is a fraction, which the BigReal retry takes (2^{-64}); 0^{-1} is a pole.
+    calc_detail::require(exp >= 0);
+    if (base == 0)
+        return base;
+    // Past the bound, BigReal takes it (10^{5000}).
+    const auto power = calc_detail::power_within_int_bound(base, exp);
+    calc_detail::require(power.has_value());
+    return *power;
+}
+
+// -----------------
 // Rational
 // -----------------
 

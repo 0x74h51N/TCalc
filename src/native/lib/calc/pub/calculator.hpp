@@ -77,6 +77,15 @@ class Calculator {
     BigReal floor(const BigReal &a) const;
     BigReal ceil(const BigReal &a) const;
 
+    // BigInt ops: an exact integer, or a refusal that apply's catch takes to BigReal
+    BigInt add(const BigInt &a, const BigInt &b) const { return a + b; }
+    BigInt sub(const BigInt &a, const BigInt &b) const { return a - b; }
+    BigInt mul(const BigInt &a, const BigInt &b) const { return a * b; }
+    BigInt div(const BigInt &a, const BigInt &b) const;
+    BigInt intdiv(const BigInt &a, const BigInt &b) const;
+    BigInt mod(const BigInt &a, const BigInt &b) const;
+    BigInt pow(const BigInt &base, const BigInt &exp) const;
+
     // Complex ops
     Complex add(Complex a, Complex b) const { return a + b; }
     Complex sub(Complex a, Complex b) const { return a - b; }

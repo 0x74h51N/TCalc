@@ -63,6 +63,11 @@ inline void require_nonzero(const BigReal &x) {
     require(x != 0);
 }
 
+// cpp_int's own zero divisor throws a std::overflow_error, which apply's catch does not read.
+inline void require_nonzero(const BigInt &x) {
+    require(x != 0);
+}
+
 inline void require_nonzero(const boost::rational<std::int64_t> &x) {
     require(x != 0);
 }
@@ -126,6 +131,10 @@ inline bool odd_integer(std::int64_t n) {
     return n % kParityModulus != 0;
 }
 
+inline bool odd_integer(const BigInt &n) {
+    return n % kParityModulus != 0;
+}
+
 /// v as an int when it is one, read on its own type: a BigComplex part cast to double turns
 /// 1e-400 into 0.
 template <class T> std::optional<int> as_int(const T &v) {
@@ -162,6 +171,13 @@ inline std::optional<Calculator::Complex> integer_power(Calculator::Complex x, i
 /// shorten may still land just under its integer, and trunc drops a unit; a remainder reaching
 /// the divisor is what catches that.
 /// An operand reads as the integer it stands for, as floor and trunc read it.
+/// Truncated division of integers: cpp_int's own, both parts in one division.
+inline DivRem<BigInt> trunc_div(const BigInt &dividend, const BigInt &divisor) {
+    DivRem<BigInt> out;
+    boost::multiprecision::divide_qr(dividend, divisor, out.quot, out.rem);
+    return out;
+}
+
 inline DivRem<BigReal> trunc_div(const BigReal &dividend, const BigReal &divisor) {
     using boost::multiprecision::abs;
     using boost::multiprecision::trunc;
@@ -563,6 +579,18 @@ using BigStep = boost::multiprecision::cpp_int (*)(
     const boost::multiprecision::cpp_int &, const boost::multiprecision::cpp_int &);
 
 using ::kMaxIntBits;
+
+/// base^exp within kMaxIntBits, for |base| >= 2 and exp >= 0. One whose lowest bits,
+/// msb(|base|) * exp, are past the bound already is never built; any other is at most twice it.
+inline std::optional<BigInt> power_within_int_bound(const BigInt &base, const BigInt &exp) {
+    const auto bits = boost::multiprecision::msb(boost::multiprecision::abs(base));
+    if (BigInt(bits) * exp > kMaxIntBits)
+        return std::nullopt;
+    BigInt power = boost::multiprecision::pow(base, exp.convert_to<unsigned>());
+    if (tcalc::past_int_bound(power))
+        return std::nullopt;
+    return power;
+}
 
 /// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
 /// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
