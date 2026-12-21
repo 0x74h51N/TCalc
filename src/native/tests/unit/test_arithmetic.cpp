@@ -217,6 +217,128 @@ void unit_arithmetic(TestContext &ctx) {
         EXPECT_EQ(ctx, c.pow(BigReal(2), BigReal("-1e20")), BigReal(0));
         EXPECT_EQ(ctx, c.pow(BigReal(2), -std::numeric_limits<BigReal>::infinity()), BigReal(0));
     });
+    // The BigInt arm: an exact integer, or a refusal apply's catch reads.
+    using BigIntFn = BigInt (Calculator::*)(const BigInt &, const BigInt &) const;
+    struct BigIntCase {
+        const char *id;
+        BigIntFn fn;
+        BigInt x;
+        BigInt y;
+        BigInt expected;
+    };
+    const auto add = static_cast<BigIntFn>(&Calculator::add);
+    const auto sub = static_cast<BigIntFn>(&Calculator::sub);
+    const auto mul = static_cast<BigIntFn>(&Calculator::mul);
+    const auto div = static_cast<BigIntFn>(&Calculator::div);
+    const auto intdiv = static_cast<BigIntFn>(&Calculator::intdiv);
+    const auto mod = static_cast<BigIntFn>(&Calculator::mod);
+    const auto pow = static_cast<BigIntFn>(&Calculator::pow);
+    const BigInt two_63("9223372036854775808");
+    const BigInt two_64("18446744073709551616");
+    const BigInt fact_100(
+        "93326215443944152681699238856266700490715968264381621468592963895217599"
+        "99322991560894146397615651828625369792082722375825118521091686400000000"
+        "0000000000000000");
+    const BigInt ten_30("1000000000000000000000000000000");
+    const std::vector<BigIntCase> big_int_cases = {
+        {.id = "add :: past int64", .fn = add, .x = two_63, .y = two_63, .expected = two_64},
+        {.id = "sub :: int64 min", .fn = sub, .x = 0, .y = two_63, .expected = -two_63},
+        {.id = "mul :: past int64",
+         .fn = mul,
+         .x = BigInt("4294967296"),
+         .y = BigInt("4294967296"),
+         .expected = two_64},
+        {.id = "div :: a whole quotient",
+         .fn = div,
+         .x = fact_100,
+         .y = 3,
+         .expected = BigInt(
+             "311087384813147175605664129520889001635719894214605404895309879650725333"
+             "310766385363138213253855060954178993069424079194170617369722880000000000"
+             "00000000000000")},
+        {.id = "intdiv :: truncates a negative",
+         .fn = intdiv,
+         .x = -two_64,
+         .y = 3,
+         .expected = BigInt("-6148914691236517205")},
+        {.id = "mod :: keeps the dividend's sign", .fn = mod, .x = -two_64, .y = 7, .expected = -2},
+        {.id = "mod :: of a power",
+         .fn = mod,
+         .x = BigInt(
+             "79684196662762430801634396610733888048770035796018348792372488521727747270"
+             "3906548983154097132003"),
+         .y = 7,
+         .expected = 6},
+        {.id = "pow :: 3^200",
+         .fn = pow,
+         .x = 3,
+         .y = 200,
+         .expected = BigInt(
+             "2656139888758747693387813220357796268292334526533944959745749617390924"
+             "90901302182994384699044001")},
+        {.id = "pow :: one past unsigned", .fn = pow, .x = 1, .y = ten_30, .expected = 1},
+        {.id = "pow :: minus one to an odd power past int64",
+         .fn = pow,
+         .x = -1,
+         .y = BigInt("100000000000000000001"),
+         .expected = -1},
+        {.id = "pow :: zero past unsigned", .fn = pow, .x = 0, .y = ten_30, .expected = 0},
+        {.id = "pow :: a zero power", .fn = pow, .x = two_64, .y = 0, .expected = 1},
+        {.id = "pow :: at the bound",
+         .fn = pow,
+         .x = 2,
+         .y = BigInt(kMaxIntBits),
+         .expected = BigInt(1) << kMaxIntBits},
+    };
+    for (const auto &tc : big_int_cases) {
+        test_detail::with_case(ctx, std::string("bigint :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, (c.*tc.fn)(tc.x, tc.y), tc.expected);
+        });
+    }
+    // An upper estimate of its bits, 2 per 3, would refuse it; scripts/probe ref gives the residue.
+    TEST_CASE(ctx, "bigint :: pow under the bound past a loose estimate", {
+        EXPECT_EQ(ctx, BigInt(c.pow(BigInt(3), BigInt(10336)) % 1000000007), BigInt(801633402));
+    });
+    // A refusal is a CalculatorError, which apply's catch reads; cpp_int's own throw is not one.
+    const auto refuses = [&](const auto &call) {
+        EXPECT_THROWS(ctx, call());
+        try {
+            call();
+        } catch (const CalculatorError &e) {
+            EXPECT_EQ(ctx, std::string(e.what()), std::string("Math error"));
+        }
+    };
+    // A remainder is a fraction, which the exact and BigReal retries take.
+    TEST_CASE(ctx, "bigint :: div not whole refuses", {
+        refuses([&] { return c.div(fact_100, BigInt(101)); });
+    });
+    // A zero divisor: cpp_int would throw a std::overflow_error.
+    TEST_CASE(ctx, "bigint :: div by zero refuses", {
+        refuses([&] { return c.div(two_64, BigInt(0)); });
+    });
+    TEST_CASE(ctx, "bigint :: mod by zero refuses", {
+        refuses([&] { return c.mod(two_64, BigInt(0)); });
+    });
+    TEST_CASE(ctx, "bigint :: intdiv by zero refuses", {
+        refuses([&] { return c.intdiv(two_64, BigInt(0)); });
+    });
+    // A negative power is a fraction, which the BigReal retry takes.
+    TEST_CASE(ctx, "bigint :: pow negative exponent refuses", {
+        refuses([&] { return c.pow(BigInt(2), BigInt(-64)); });
+    });
+    // Zero to a negative power is a pole, a Math error in every arm.
+    TEST_CASE(ctx, "bigint :: pow zero to a negative refuses", {
+        refuses([&] { return c.pow(BigInt(0), BigInt(-1)); });
+    });
+    // Past the bound from its lowest bits already: never built, BigReal takes it.
+    TEST_CASE(ctx, "bigint :: pow past the bound from its lowest bits refuses", {
+        refuses([&] { return c.pow(BigInt(2), BigInt(kMaxIntBits + 1)); });
+    });
+    // Under the bound from its lowest bits, past it once built: BigReal takes it.
+    TEST_CASE(ctx, "bigint :: pow past the bound once built refuses", {
+        refuses([&] { return c.pow(BigInt(10), BigInt(5000)); });
+    });
+
     TEST_CASE(ctx, "bigcomplex :: decimal_text negative zero normalizes to 0 (#303)", {
         const BigComplex neg_zero = BigComplex("-1e400", "0") * BigComplex(0);
         EXPECT_EQ(ctx, tcalc::decimal_text(neg_zero, 0), std::string("0"));
