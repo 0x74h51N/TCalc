@@ -562,10 +562,7 @@ inline DivRem<WideRational> trunc_div(const Rational &a, const Rational &b) {
 using BigStep = boost::multiprecision::cpp_int (*)(
     const boost::multiprecision::cpp_int &, const boost::multiprecision::cpp_int &);
 
-/// The largest msb of an integer gcd and lcm build (about 4900 digits); past it they need
-/// multiprecision mode. The bound is the cost of a fold: an lcm of 40 arguments up to it takes
-/// 1 ms, most of it Boost's division in each gcd step.
-inline constexpr std::size_t kMaxIntBits = 16384;
+using ::kMaxIntBits;
 
 /// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
 /// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
@@ -622,8 +619,7 @@ gcd_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint6
 /// A multiple of m^e, so past kMaxIntBits too, unless the fold is 0.
 boost::multiprecision::cpp_int
 lcm_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint64_t e);
-/// An Int64 when it fits, else its text rounded to a BigReal, signed; past kMaxIntBits it throws
-/// kNeedsMultiprecision.
+/// An Int64 when it fits, else the BigInt; past kMaxIntBits it throws kNeedsMultiprecision.
 CollectionItem item_of(const boost::multiprecision::cpp_int &n);
 
 } // namespace calc_detail

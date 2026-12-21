@@ -18,6 +18,8 @@ PYBIND11_MODULE(calc_native, m) {
     bind_bigreal(m);
     bind_bigcomplex(m);
     bind_rational(m);
+    // Before Collection and eval, whose signatures take and return a BigInt.
+    bind_bigint(m);
 
     bind_angle_unit(m);
     // Collection must register before Calculator: the reduction methods

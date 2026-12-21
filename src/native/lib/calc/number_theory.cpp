@@ -25,7 +25,6 @@ using tcalc::CollectionKind;
 namespace {
 
 namespace mp = boost::multiprecision;
-using BigInt = mp::cpp_int;
 
 /// The magnitude arm 1 folds of a double: a near-integer below 2^53 rounded, as int_like takes
 /// it (denorm_min is 0).
@@ -57,20 +56,6 @@ std::optional<std::uint64_t> small_lcm(std::uint64_t a, std::uint64_t b) {
     if (product > std::numeric_limits<std::uint64_t>::max())
         return std::nullopt;
     return static_cast<std::uint64_t>(product);
-}
-
-/// n rounded to a BigReal from its leading digits, which are all BigReal reads of its text: the
-/// whole text of a 16384-bit integer takes 0.8 ms, its leading digits 0.02 ms.
-BigReal rounded_big(const BigInt &n) {
-    // More digits than BigReal reads, guard digits included.
-    constexpr std::int64_t kLeadingDigits = 100;
-    namespace k = boost::math::constants;
-    const double bits = static_cast<double>(mp::msb(n));
-    const auto digits =
-        static_cast<std::int64_t>(bits * k::ln_two<double>() * k::log10_e<double>()) + 1;
-    const auto ten = std::max<std::int64_t>(digits - kLeadingDigits, 0);
-    const BigInt lead = n / mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
-    return BigReal(lead.str() + "e" + std::to_string(ten));
 }
 
 using SmallStep = std::optional<std::uint64_t> (*)(std::uint64_t, std::uint64_t);
@@ -107,14 +92,6 @@ fold_integers(const Collection &a, const char *name, SmallStep small, calc_detai
 } // namespace
 
 namespace calc_detail {
-
-namespace {
-/// Built on first use, so a throw reaches the caller, not the static initialization.
-const BigInt &int_limit() {
-    static const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
-    return kIntLimit;
-}
-} // namespace
 
 /// The digits come from the text: BigReal arithmetic scaling by 10^k rounds, the text does not.
 BigInt whole_of(const BigReal &x) {
@@ -171,7 +148,7 @@ BigInt lcm_of(const BigInt &a, const BigInt &b) {
     // A fold past the bound grows no further: item_of refuses it, unless a 0 comes later.
     if (b == 0)
         return 0;
-    if (a >= int_limit())
+    if (tcalc::past_int_bound(a))
         return a;
     return mp::lcm(a, b);
 }
@@ -189,14 +166,11 @@ BigInt lcm_power(const BigInt &acc, std::uint64_t, std::uint64_t) {
 }
 
 CollectionItem item_of(const BigInt &n) {
-    if (n >= std::numeric_limits<std::int64_t>::min() &&
-        n <= std::numeric_limits<std::int64_t>::max())
-        return CollectionItem{static_cast<std::int64_t>(n)};
-    const BigInt magnitude = mp::abs(n);
-    if (magnitude >= int_limit())
+    if (const auto i = tcalc::int64_of(n))
+        return CollectionItem{*i};
+    if (tcalc::past_int_bound(n))
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
-    const BigReal big = rounded_big(magnitude);
-    return CollectionItem{n < 0 ? BigReal(-big) : big};
+    return CollectionItem{n};
 }
 
 } // namespace calc_detail

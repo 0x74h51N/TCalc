@@ -132,4 +132,10 @@ void bind_eval(py::module_ &m) {
         py::overload_cast<const BigComplex &, int>(&tcalc::decimal_text),
         py::arg("value"),
         py::arg("digits"));
+    m.def(
+        "decimal_text",
+        py::overload_cast<const BigInt &, int>(&tcalc::decimal_text),
+        py::arg("value"),
+        py::arg("digits"));
+    m.def("integer_text", &tcalc::integer_text, py::arg("value"));
 }

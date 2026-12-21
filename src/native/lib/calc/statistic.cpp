@@ -120,6 +120,8 @@ template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
         return static_cast<double>(sum) / kPairMeanDivisor;
     } else if constexpr (std::is_same_v<T, BigReal>) {
         return calc_detail::checked_div(a + b, BigReal(kPairMeanDivisor));
+    } else if constexpr (std::is_same_v<T, BigInt>) {
+        return mean_pair(tcalc::to_big(a), tcalc::to_big(b));
     } else {
         const T sum = a + b;
         const T m = sum / T(kPairMeanDivisor);

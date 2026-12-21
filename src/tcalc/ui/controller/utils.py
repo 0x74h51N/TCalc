@@ -62,12 +62,21 @@ def format_result(value: CalcValue, *, group: bool = False) -> str:
         # head+tail items. Items never group: "1,000,000" would not tokenize back.
         return collection_text(value, format_result)
 
-    if isinstance(value, int | calc_native.Rational | calc_native.BigReal | calc_native.BigComplex):
+    if isinstance(
+        value,
+        int
+        | calc_native.Rational
+        | calc_native.BigReal
+        | calc_native.BigComplex
+        | calc_native.BigInt,
+    ):
         if group:
             return _group_digits(calc_native.decimal_text(value, RESULT_DIGITS))
         # Written into the expression, so it must read back as the same value.
         if isinstance(value, int):
             return str(value)
+        if isinstance(value, calc_native.BigInt):
+            return calc_native.integer_text(value)
         if isinstance(value, calc_native.Rational) and value.denominator == 1:
             return str(value.numerator)
         return calc_native.decimal_text(value, RESULT_DIGITS)

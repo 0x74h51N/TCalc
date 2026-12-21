@@ -20,6 +20,7 @@ namespace p = tcalc::parser;
 
 // Python binding declarations for calculator native extension
 void bind_bigreal(pybind11::module_ &m);
+void bind_bigint(pybind11::module_ &m);
 void bind_bigcomplex(pybind11::module_ &m);
 void bind_rational(pybind11::module_ &m);
 void bind_angle_unit(pybind11::module_ &m);

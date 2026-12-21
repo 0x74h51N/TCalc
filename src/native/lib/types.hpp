@@ -2,11 +2,13 @@
 
 #include <bit>
 #include <complex>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string_view>
 #include <boost/multiprecision/cpp_complex.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
+#include <boost/multiprecision/cpp_int.hpp>
 #include <boost/rational.hpp>
 
 constexpr int kBigRealPrecisionDigits = 50;
@@ -44,6 +46,15 @@ using BigReal = boost::multiprecision::number<
     boost::multiprecision::cpp_dec_float<kBigRealPrecisionDigits, std::int64_t>>;
 
 using Complex = std::complex<double>;
+
+/// A whole number past int64, every digit kept.
+using BigInt = boost::multiprecision::cpp_int;
+
+/// The largest msb of a BigInt (about 4932 digits); past it an integer takes BigReal's path. The
+/// bound was the cost of a gcd and lcm fold: an lcm of 40 arguments up to it takes 1 ms, most of
+/// it Boost's division in each gcd step.
+inline constexpr std::size_t kMaxIntBits = 16384;
+
 using BigComplex = boost::multiprecision::cpp_complex_50;
 
 /// Exact rational number backed by boost::rational<int64_t>.
