@@ -106,6 +106,8 @@ using IntTextCase = Case<std::int64_t, const char *>;
 using RationalTextCase = Case<Rational, const char *>;
 using BigRealTextCase = Case<BigReal, const char *>;
 using BigComplexTextCase = Case<BigComplex, const char *>;
+using BigIntTextCase = Case<BigInt, const char *>;
+using BigIntValueCase = Case<BigInt, Value>;
 /// Case row for a rejected expression whose message text is part of the contract.
 using MsgCase = Case<const char *, const char *>;
 /// Source text paired with the angle unit to evaluate it under (EvalCase always uses the
@@ -213,6 +215,32 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, std::get<double>(v), 2.5);
     });
 
+    // A BigInt leaves a kernel through to_value, the one narrowing.
+    const std::vector<BigIntValueCase> big_int_value_cases = {
+        {.id = "fits int64 narrows",
+         .input = BigInt("-9223372036854775808"),
+         .expected = Value{std::numeric_limits<std::int64_t>::min()}},
+        {.id = "past int64 stays",
+         .input = BigInt("18446744073709551616"),
+         .expected = Value{BigInt("18446744073709551616")}},
+        {.id = "at the bound stays",
+         .input = BigInt(1) << kMaxIntBits,
+         .expected = Value{BigInt(1) << kMaxIntBits}},
+        // Past the bound master's arm, from its exact digits: scripts/probe ref gives the same.
+        {.id = "past the bound is a BigReal",
+         .input = BigInt(1) << (kMaxIntBits + 1),
+         .expected = Value{BigReal(
+             "2."
+             "37946299071446353017151865325601426152688937419302047494534964"
+             "24665227163609e+4932")}},
+    };
+    for (const auto &tc : big_int_value_cases) {
+        test_detail::with_case(ctx, std::string("to_value :: BigInt ") + tc.id, [&] {
+            EXPECT_EQ(ctx, tcalc::to_value(tc.input), tc.expected);
+            EXPECT_EQ(ctx, tcalc::to_value(CollectionItem{tc.input}), tc.expected);
+        });
+    }
+
     TEST_CASE(ctx, "to_double :: one overload per arm", {
         EXPECT_EQ(ctx, to_double(2.5), 2.5);
         EXPECT_EQ(ctx, to_double(std::int64_t{4}), 4.0);
@@ -229,6 +257,7 @@ void unit_eval(TestContext &ctx) {
         // A double widens as its shortest decimal: 1e308 is not 1.00000000000000001097e308.
         EXPECT_EQ(ctx, to_big(1e308), BigReal("1e308"));
         EXPECT_EQ(ctx, to_big(0.1), BigReal("0.1"));
+        EXPECT_EQ(ctx, to_big(BigInt("-18446744073709551616")), BigReal("-18446744073709551616"));
     });
 
     TEST_CASE(ctx, "to_complex :: one overload per arm", {
@@ -313,6 +342,33 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
+    const std::vector<BigIntTextCase> bigint_text_cases = {
+        {.id = "2^64 at twenty digits",
+         .input = BigInt("18446744073709551616"),
+         .expected = "18446744073709551616"},
+        {.id = "1e20 abbreviates", .input = BigInt("100000000000000000000"), .expected = "1e+20"},
+    };
+    for (const auto &tc : bigint_text_cases) {
+        test_detail::with_case(ctx, std::string("decimal_text :: BigInt ") + tc.id, [&] {
+            EXPECT_EQ(ctx, decimal_text(tc.input, kTextDigits), std::string(tc.expected));
+        });
+    }
+
+    // Every digit, as the literal reads it back.
+    const std::vector<BigIntTextCase> integer_text_cases = {
+        {.id = "trailing zeros as an exponent",
+         .input = BigInt("-100000000000000000000"),
+         .expected = "-1e20"},
+        {.id = "no trailing zero",
+         .input = BigInt("18446744073709551616"),
+         .expected = "18446744073709551616"},
+    };
+    for (const auto &tc : integer_text_cases) {
+        test_detail::with_case(ctx, std::string("integer_text :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, tcalc::integer_text(tc.input), std::string(tc.expected));
+        });
+    }
+
     const std::vector<BigComplexTextCase> bigcomplex_text_cases = {
         {.id = "imaginary alone",
          .input = BigComplex(Part(0), Part("1e400")),
@@ -349,11 +405,12 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
-    TEST_CASE(ctx, "is_num_or_big :: true for int64/double/BigReal/Rational only", {
+    TEST_CASE(ctx, "is_num_or_big :: true for int64/double/BigReal/Rational/BigInt only", {
         EXPECT_EQ(ctx, is_num_or_big(Value{std::int64_t{3}}), true);
         EXPECT_EQ(ctx, is_num_or_big(Value{2.5}), true);
         EXPECT_EQ(ctx, is_num_or_big(Value{BigReal("1.5")}), true);
         EXPECT_EQ(ctx, is_num_or_big(Value{Rational(1, 2)}), true);
+        EXPECT_EQ(ctx, is_num_or_big(Value{BigInt("18446744073709551616")}), true);
         EXPECT_EQ(ctx, is_num_or_big(Value{Complex(1.0, 2.0)}), false);
         EXPECT_EQ(ctx, is_num_or_big(Value{BigComplex(1.0, 2.0)}), false);
         const tcalc::Collection coll(

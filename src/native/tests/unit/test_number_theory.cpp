@@ -77,9 +77,8 @@ void unit_number_theory(TestContext &ctx) {
         EXPECT_EQ(ctx, std::get<std::int64_t>(c.gcd(list({4.0, 6.0}))), 2LL);
     });
     TEST_CASE(ctx, "gcd :: non-integer rejected", { EXPECT_THROWS(ctx, c.gcd(list({1.5, 2.0}))); });
-    // gcd and lcm of every whole operand (#247): an Int64 when the result fits, else a BigReal.
-    // A result past BigReal's 73 digits is rounded to them; every digit is the multiprecision
-    // mode's (#275).
+    // gcd and lcm of every whole operand (#247): an Int64 when the result fits, else a BigInt with
+    // every digit; past kMaxIntBits the multiprecision mode's (#275).
     const auto lo = std::numeric_limits<std::int64_t>::min();
     const auto hi = std::numeric_limits<std::int64_t>::max();
     const std::vector<NtCase> nt_cases = {
@@ -98,36 +97,34 @@ void unit_number_theory(TestContext &ctx) {
         {.id = "lcm :: a BigReal result",
          .fn = &Calculator::lcm,
          .input = {BigReal("1e19"), BigReal("3")},
-         .expected = BigReal("3e19")},
+         .expected = BigInt("30000000000000000000")},
         {.id = "lcm :: three operands past BigReal's digits",
          .fn = &Calculator::lcm,
          .input = {BigReal("1e70") + 1, BigReal("1e70") + 3, BigReal("1e70") + 7},
-         .expected = BigReal(
+         .expected = BigInt(
              "1000000000000000000000000000000000000000000000000000000000000000000001100000000000000"
              "0000000000000000000000000000000000000000000000000000003100000000000000000000000000000"
-             "00000000000000000000000000000000000000021"),
-         .tol = "1e-72"},
+             "00000000000000000000000000000000000000021")},
         {.id = "lcm :: a repeated operand past BigReal's digits",
          .fn = &Calculator::lcm,
          .input =
              {BigReal("1e70") + 1, BigReal("1e70") + 3, BigReal("1e70") + 7, BigReal("1e70") + 1},
-         .expected = BigReal(
+         .expected = BigInt(
              "1000000000000000000000000000000000000000000000000000000000000000000001100000000000000"
              "0000000000000000000000000000000000000000000000000000003100000000000000000000000000000"
-             "00000000000000000000000000000000000000021"),
-         .tol = "1e-72"},
+             "00000000000000000000000000000000000000021")},
         {.id = "gcd :: a single BigReal",
          .fn = &Calculator::gcd,
          .input = {BigReal("1e19")},
-         .expected = BigReal("1e19")},
+         .expected = BigInt("10000000000000000000")},
         {.id = "gcd :: a single negative BigReal",
          .fn = &Calculator::gcd,
          .input = {BigReal("-1e19")},
-         .expected = BigReal("1e19")},
+         .expected = BigInt("10000000000000000000")},
         {.id = "gcd :: a negative zero beside a large double",
          .fn = &Calculator::gcd,
          .input = {-0.0, 1e19},
-         .expected = BigReal("1e19")},
+         .expected = BigInt("10000000000000000000")},
         {.id = "lcm :: a zero BigReal",
          .fn = &Calculator::lcm,
          .input = {BigReal("0"), BigReal("1e19")},
@@ -135,7 +132,7 @@ void unit_number_theory(TestContext &ctx) {
         {.id = "gcd :: INT64_MIN alone",
          .fn = &Calculator::gcd,
          .input = {lo},
-         .expected = BigReal("9223372036854775808")},
+         .expected = BigInt("9223372036854775808")},
         {.id = "gcd :: INT64_MIN with 2",
          .fn = &Calculator::gcd,
          .input = {lo, std::int64_t{2}},
@@ -143,11 +140,11 @@ void unit_number_theory(TestContext &ctx) {
         {.id = "lcm :: INT64_MIN with 1",
          .fn = &Calculator::lcm,
          .input = {lo, std::int64_t{1}},
-         .expected = BigReal("9223372036854775808")},
+         .expected = BigInt("9223372036854775808")},
         {.id = "gcd :: INT64_MIN with 0",
          .fn = &Calculator::gcd,
          .input = {lo, std::int64_t{0}},
-         .expected = BigReal("9223372036854775808")},
+         .expected = BigInt("9223372036854775808")},
         {.id = "lcm :: INT64_MIN with 0",
          .fn = &Calculator::lcm,
          .input = {lo, std::int64_t{0}},
@@ -155,11 +152,11 @@ void unit_number_theory(TestContext &ctx) {
         {.id = "lcm :: int64 operands past uint64",
          .fn = &Calculator::lcm,
          .input = {std::int64_t{1000000000000}, std::int64_t{1000000000001}},
-         .expected = BigReal("1000000000001000000000000")},
+         .expected = BigInt("1000000000001000000000000")},
         {.id = "lcm :: past INT64_MAX inside uint64",
          .fn = &Calculator::lcm,
          .input = {hi, std::int64_t{2}},
-         .expected = BigReal("18446744073709551614")},
+         .expected = BigInt("18446744073709551614")},
         {.id = "lcm :: hand-over mid fold",
          .fn = &Calculator::lcm,
          .input =
@@ -179,7 +176,7 @@ void unit_number_theory(TestContext &ctx) {
               43LL,
               47LL,
               53LL},
-         .expected = BigReal("32589158477190044730")},
+         .expected = BigInt("32589158477190044730")},
         {.id = "gcd :: a single negative",
          .fn = &Calculator::gcd,
          .input = {std::int64_t{-5}},
@@ -199,6 +196,8 @@ void unit_number_theory(TestContext &ctx) {
             EXPECT_EQ(ctx, got.index(), tc.expected.index());
             if (const auto *want = std::get_if<std::int64_t>(&tc.expected)) {
                 EXPECT_EQ(ctx, std::get<std::int64_t>(got), *want);
+            } else if (const auto *want_int = std::get_if<BigInt>(&tc.expected)) {
+                EXPECT_EQ(ctx, std::get<BigInt>(got), *want_int);
             } else if (tc.tol == nullptr) {
                 EXPECT_TRUE(ctx, std::get<BigReal>(got) == std::get<BigReal>(tc.expected));
             } else {
@@ -324,12 +323,16 @@ void unit_number_theory(TestContext &ctx) {
 
     // calc_detail::item_of: an integer as an item. gcd hands it a magnitude, mod a remainder that
     // may be negative.
-    using BigInt = boost::multiprecision::cpp_int;
     const char *const negative_wide = "-246601654656616169594743387163586554207851467166";
     test_detail::with_case(ctx, "item_of :: negative past int64", [&] {
-        const CollectionItem item = calc_detail::item_of(BigInt(negative_wide));
-        const auto *big = std::get_if<BigReal>(&item);
-        EXPECT_TRUE(ctx, big != nullptr && *big == BigReal(negative_wide));
+        EXPECT_EQ(
+            ctx,
+            calc_detail::item_of(BigInt(negative_wide)),
+            CollectionItem{BigInt(negative_wide)});
+    });
+    // gcd's fold stops growing past the bound, so its value there is no longer the gcd's.
+    test_detail::with_case(ctx, "item_of :: past the bound needs multiprecision", [&] {
+        EXPECT_THROWS(ctx, calc_detail::item_of(BigInt(1) << (kMaxIntBits + 1)));
     });
     test_detail::with_case(ctx, "item_of :: negative in int64", [&] {
         EXPECT_EQ(ctx, std::get<std::int64_t>(calc_detail::item_of(BigInt(-5))), -5LL);
