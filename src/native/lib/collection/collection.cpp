@@ -17,6 +17,7 @@ namespace tcalc {
 ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
     bool has_double = false;
     bool has_bigint = false;
+    bool past_double_int = false;
     bool has_bigreal = false;
     bool has_complex = false;
     bool has_bigcomplex = false;
@@ -26,8 +27,11 @@ ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, double>)
                     has_double = true;
-                else if constexpr (std::is_same_v<T, BigInt>)
+                else if constexpr (std::is_same_v<T, BigInt>) {
                     has_bigint = true;
+                    past_double_int = true;
+                } else if constexpr (std::is_same_v<T, std::int64_t>)
+                    past_double_int = past_double_int || !double_holds(v);
                 else if constexpr (std::is_same_v<T, BigReal>)
                     has_bigreal = true;
                 else if constexpr (std::is_same_v<T, Complex>)
@@ -37,12 +41,14 @@ ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
             },
             it);
     }
-    // A BigInt beside a complex or a double keeps its digits in the wide arm, as coerce lifts it.
-    if (has_bigcomplex || (has_complex && has_bigint))
+    // An integer a double does not hold (a BigInt, an int64 past 2^53) keeps its digits in the
+    // wide arm beside a complex or a double item: a list has no Rational arm, so its 0.5 is a
+    // double the user never wrote (#240 keeps a written one's).
+    if (has_bigcomplex || (has_complex && past_double_int))
         return ScalarArm::BigComplex;
     if (has_complex)
         return ScalarArm::Complex;
-    if (has_bigreal || (has_double && has_bigint))
+    if (has_bigreal || (has_double && past_double_int))
         return ScalarArm::BigReal;
     if (has_double)
         return ScalarArm::Double;
