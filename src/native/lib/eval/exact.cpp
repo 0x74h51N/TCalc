@@ -527,6 +527,8 @@ std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) 
         x != nullptr && calc_detail::whole(*x) &&
         std::fabs(*x) < static_cast<double>(kExactIntLimit))
         return CppRat(static_cast<std::int64_t>(*x));
+    if (const auto *n = std::get_if<BigInt>(&d))
+        return CppRat(*n);
     const auto *b = std::get_if<BigReal>(&d);
     if (b == nullptr)
         return std::nullopt;
@@ -590,7 +592,7 @@ std::optional<Value> mod_rule(
 
     const auto *n = std::get_if<BigInt>(&dividend);
     if (n != nullptr && !calc_detail::past_exact_digits(*n))
-        return apply(c, id, args_of(value_from_big_rational(CppRat(*n)), std::move(divisor)), unit);
+        return apply(c, id, args_of(to_value(*n), std::move(divisor)), unit);
     if (auto *v = std::get_if<Value>(&dividend))
         return apply(c, id, args_of(std::move(*v), std::move(divisor)), unit);
     // mod(2^{300},π): the remainder is made of digits the divisor does not hold.

@@ -463,8 +463,16 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
             if (const auto *e = std::get_if<Rational>(&args[1]);
                 e != nullptr && !calc_detail::whole(*e) &&
                 calc_detail::rational_pow_overflows(*x, e->numerator(), e->denominator()))
-                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator()))
+                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator())) {
+                    // A whole root raises in BigInt, which holds the power to the bound.
+                    if (calc_detail::whole(*root))
+                        return apply(
+                            c,
+                            id,
+                            {Value{BigInt(root->numerator())}, Value{BigInt(e->numerator())}},
+                            unit);
                     return Value{c.pow(to_big(*root), BigReal(e->numerator()))};
+                }
 
     // TODO(#230): real first. A negative base under p/q with an odd q has the real value
     // root(x^p, q), the exact arm's own definition, and it is taken here because lifting
@@ -472,10 +480,11 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // complex power below; a complex number set skips this and promotes every q. A root's
     // fractional degree loses its numerator the same way, so it becomes that power first,
     // over an exact base too, where the power above reads it.
-    // A BigReal base takes the root too: Boost's pow on the lifted exponent misses an exact
-    // root in its 50th digit, where the root kernel lands on it (#288).
+    // A BigReal or BigInt base takes the root too: Boost's pow on the lifted exponent misses an
+    // exact root in its 50th digit, where the root kernel lands on it (#288).
     if (args.size() > 1 &&
         (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0]) ||
+         std::holds_alternative<BigInt>(args[0]) ||
          (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args[0]))))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
@@ -511,7 +520,9 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // rounding is not reversible once the kernel has returned.
     promote_big(id, args);
 
-    if (ops::has_trait(id, ops::Trait::ExactFraction) && has_arm(arms_present(args), Arm::Big) &&
+    const ArmMask held = arms_present(args);
+    if (ops::has_trait(id, ops::Trait::ExactFraction) &&
+        (has_arm(held, Arm::Big) || has_arm(held, Arm::BigInt)) &&
         std::ranges::any_of(args, [](const Value &v) {
             const auto *r = std::get_if<Rational>(&v);
             return r != nullptr && r->denominator() != 1;

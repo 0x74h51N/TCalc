@@ -164,7 +164,10 @@ Value value_from_big_rational(const CppRat &r) {
     const auto d = tcalc::int64_of(den);
     if (n && d)
         return Value{Rational(*n, *d)};
-    // Past int64 the exact value lands in BigReal, where `+` and the brute force put it.
+    // Past int64 the exact value lands where `+` and the brute force put it: a whole one in
+    // BigInt, any other in BigReal.
+    if (den == 1)
+        return tcalc::to_value(num);
     return Value{cpp_rat_to_big(r)};
 }
 

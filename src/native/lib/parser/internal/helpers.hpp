@@ -46,10 +46,12 @@ consteval std::array<const Spec *, Count> index_by_id(const Range &items) {
     return out;
 }
 
-/// A Rational or a BigReal as numerator and denominator, each exact in BigReal.
+/// A Rational, a BigInt or a BigReal as numerator and denominator, each exact in BigReal.
 inline std::pair<BigReal, BigReal> num_den(const Value &v) {
     if (const auto *r = std::get_if<Rational>(&v))
         return {BigReal(r->numerator()), BigReal(r->denominator())};
+    if (const auto *n = std::get_if<BigInt>(&v))
+        return {to_big(*n), BigReal(1)};
     return {std::get<BigReal>(v), BigReal(1)};
 }
 
