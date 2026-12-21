@@ -1933,6 +1933,19 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             "2.37946299071446353017151865325601426152688937419302047494534964246652271636e+4932",
             id="reduction-past-bigint-bound-prod",
         ),
+        param(
+            "max[2^{62}+1,0.5]", "4611686018427387905", id="reduction-int-past-2-53-beside-double"
+        ),
+        param(
+            "sum[2^{62}+1,0.5]", "4611686018427387905.5", id="reduction-sum-past-2-53-beside-double"
+        ),
+        param("mean[2^{62}+1,2^{62}+3]", "4611686018427387906", id="reduction-mean-past-2-53"),
+        param("median[2^{62}+1,2^{62}+3]", "4611686018427387906", id="reduction-median-past-2-53"),
+        param(
+            "mean[4611686018427387905,4611686018427387907]",
+            "4611686018427387906",
+            id="reduction-mean-literals-past-2-53",
+        ),
         param("sum(-1e308,-1e308)", "-2e308", id="reduction-past-double-sum-negative"),
         param("sum(1e308,1e308,-1e308)", "1e308", id="reduction-past-double-sum-back-in-range"),
         param(
@@ -2049,6 +2062,9 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
             id="int64-max-plus-half-i-303",
         ),
         param("(-1e400)*(0i)", "0", id="bigcomplex-neg-zero-303"),
+        param(
+            "mean[2^{62}+1,i]", "2305843009213693952.5+0.5i", id="reduction-int-past-2-53-beside-i"
+        ),
     ],
 )
 def test_bigcomplex_exact_held_digits(expr: str, expected: str) -> None:
@@ -2342,13 +2358,13 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         param("mean(1,2,4)", "2.333333333333333", id="reduction-guard-mean-rounded"),
         param(
             "mean(9007199254740993,9007199254740993)",
-            "9.007199254740992e+15",
-            id="reduction-guard-mean-past-2-53-is-double",
+            "9007199254740993",
+            id="reduction-guard-mean-past-2-53-keeps-digits",
         ),
         param(
             "median(9223372036854775807,9223372036854775805)",
-            "9.223372036854776e+18",
-            id="reduction-guard-median-near-int64-max-is-double",
+            "9223372036854775806",
+            id="reduction-guard-median-near-int64-max-keeps-digits",
         ),
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
