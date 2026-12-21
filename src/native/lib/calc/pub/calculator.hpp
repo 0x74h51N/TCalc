@@ -85,6 +85,15 @@ class Calculator {
     BigInt intdiv(const BigInt &a, const BigInt &b) const;
     BigInt mod(const BigInt &a, const BigInt &b) const;
     BigInt pow(const BigInt &base, const BigInt &exp) const;
+    BigInt sqrt(const BigInt &a) const;
+    BigInt cbrt(const BigInt &a) const;
+    BigInt root(const BigInt &a, const BigInt &degree) const;
+    BigInt log(const BigInt &a, const BigInt &base) const;
+    BigInt trunc(const BigInt &a) const { return a; }
+    BigInt floor(const BigInt &a) const { return a; }
+    BigInt ceil(const BigInt &a) const { return a; }
+    BigInt fact(const BigInt &a) const;
+    BigInt gamma(const BigInt &a) const;
 
     // Complex ops
     Complex add(Complex a, Complex b) const { return a + b; }
@@ -252,9 +261,9 @@ class Calculator {
 
     std::int64_t fact(const Rational &a) const;
     std::int64_t gamma(const Rational &a) const;
-    // Permute/Choose
-    BigReal permute(long long a, long long b) const;
-    BigReal choose(long long a, long long b) const;
+    // Permute/Choose: the integer within the BigInt bound, the BigReal past it
+    std::variant<BigInt, BigReal> permute(long long a, long long b) const;
+    std::variant<BigInt, BigReal> choose(long long a, long long b) const;
 
     // Collection reductions
     CollectionItem mean(const Collection &a) const;

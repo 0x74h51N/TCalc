@@ -178,6 +178,23 @@ BigInt Calculator::pow(const BigInt &base, const BigInt &exp) const {
     return *power;
 }
 
+BigInt Calculator::root(const BigInt &a, const BigInt &degree) const {
+    // A root that is not whole, or at a degree past long long, is BigReal's (√(2^{65})).
+    const auto q = tcalc::int64_of(degree);
+    calc_detail::require(q.has_value());
+    const auto r = calc_detail::exact_int_root(a, static_cast<long long>(*q));
+    calc_detail::require(r.has_value());
+    return *r;
+}
+
+BigInt Calculator::sqrt(const BigInt &a) const {
+    return root(a, BigInt(kSquare));
+}
+
+BigInt Calculator::cbrt(const BigInt &a) const {
+    return root(a, BigInt(kCube));
+}
+
 // -----------------
 // Rational
 // -----------------

@@ -428,8 +428,8 @@ inline Value to_value(const BigInt &v) {
     }
     return past_int_bound(v) ? Value{to_big(v)} : Value{v};
 }
-inline Value to_value(const std::variant<double, Complex> &v) {
-    return std::visit([](const auto &x) { return Value{x}; }, v);
+template <class... T> Value to_value(const std::variant<T...> &v) {
+    return std::visit([](const auto &x) { return to_value(x); }, v);
 }
 inline Value to_value(const Collection &v) {
     return Value{v};
