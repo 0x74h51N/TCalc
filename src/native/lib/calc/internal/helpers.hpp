@@ -608,10 +608,11 @@ template <class T> bool past_exact_digits(const T &x) {
 
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
-/// A whole magnitude: an Int64, a whole double, or a whole BigReal below 10^72, from where a
-/// BigReal's 73 digits may be a rounded integer. A BigReal past it throws kNeedsMultiprecision,
-/// a value that is not whole integers_only(name).
+/// A whole magnitude: an Int64, a BigInt, a whole double, or a whole BigReal below 10^72, from
+/// where a BigReal's 73 digits may be a rounded integer. A BigReal past it throws
+/// kNeedsMultiprecision, a value that is not whole integers_only(name).
 boost::multiprecision::cpp_int whole_operand(std::int64_t v, const char *name);
+boost::multiprecision::cpp_int whole_operand(const BigInt &n, const char *name);
 boost::multiprecision::cpp_int whole_operand(double d, const char *name);
 boost::multiprecision::cpp_int whole_operand(const BigReal &b, const char *name);
 boost::multiprecision::cpp_int whole_operand(const Rational &r, const char *name);

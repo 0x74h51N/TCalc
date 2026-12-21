@@ -114,6 +114,10 @@ BigInt whole_operand(std::int64_t v, const char *) {
     return magnitude(v);
 }
 
+BigInt whole_operand(const BigInt &n, const char *) {
+    return mp::abs(n);
+}
+
 /// A double past 2^53 is read as its shortest text (to_big), the value it shows.
 BigInt whole_operand(double d, const char *name) {
     if (const auto m = small_magnitude(d))
