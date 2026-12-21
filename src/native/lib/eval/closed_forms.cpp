@@ -27,7 +27,6 @@
 
 namespace tcalc::eval {
 
-using BigInt = boost::multiprecision::cpp_int;
 using ops::OpId;
 using parser::LatexKind;
 using parser::Token;
@@ -161,10 +160,10 @@ BigReal cpp_rat_to_big(const CppRat &r) {
 Value value_from_big_rational(const CppRat &r) {
     const BigInt num = boost::multiprecision::numerator(r);
     const BigInt den = boost::multiprecision::denominator(r);
-    const BigInt kInt64Max = std::numeric_limits<std::int64_t>::max();
-    const BigInt kInt64Min = std::numeric_limits<std::int64_t>::min();
-    if (num >= kInt64Min && num <= kInt64Max && den >= kInt64Min && den <= kInt64Max)
-        return Value{Rational(num.convert_to<std::int64_t>(), den.convert_to<std::int64_t>())};
+    const auto n = tcalc::int64_of(num);
+    const auto d = tcalc::int64_of(den);
+    if (n && d)
+        return Value{Rational(*n, *d)};
     // Past int64 the exact value lands in BigReal, where `+` and the brute force put it.
     return Value{cpp_rat_to_big(r)};
 }
@@ -1274,11 +1273,9 @@ std::optional<Value> try_closed_form(
         // exact CppRat, so nothing overflows on the way there -- the check belongs at conversion.
         const CppRat exp_sum = faulhaber_sum({CppRat(0), CppRat(1)}, first, last);
         const BigInt exp_num = boost::multiprecision::numerator(exp_sum); // denominator is 1
-        const BigInt kInt64Max = std::numeric_limits<std::int64_t>::max();
-        const BigInt kInt64Min = std::numeric_limits<std::int64_t>::min();
-        if (exp_num < kInt64Min || exp_num > kInt64Max)
+        const auto e = tcalc::int64_of(exp_num);
+        if (!e)
             throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-        const std::int64_t e = exp_num.convert_to<std::int64_t>();
         // Built from the calculator's own ops -- the same ones the brute loop itself uses -- so
         // the result lands in whatever arm (Rational/double/BigReal) brute would have, by
         // construction, not by a second hand-matched exactness threshold.
@@ -1288,7 +1285,7 @@ std::optional<Value> try_closed_form(
             {value_from_big_rational(term->c.coeff), Value{static_cast<std::int64_t>(count)}},
             unit);
         const Value pow_r =
-            apply(calc, OpId::Pow, {value_from_big_rational(term->r.coeff), Value{e}}, unit);
+            apply(calc, OpId::Pow, {value_from_big_rational(term->r.coeff), Value{*e}}, unit);
         return apply(calc, OpId::Mul, {pow_c, pow_r}, unit);
     }
     // Same span iterate() uses, no +1 before the check: at first == INT64_MIN, last == INT64_MAX,

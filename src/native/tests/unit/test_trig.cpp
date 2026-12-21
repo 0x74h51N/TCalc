@@ -404,7 +404,6 @@ void unit_trig(TestContext &ctx) {
     };
     for (const auto &tc : wide_cases) {
         test_detail::with_case(ctx, std::string("wide_sin_cos :: ") + tc.id, [&] {
-            using BigInt = boost::multiprecision::cpp_int;
             const auto [sin, cos] =
                 calc_detail::wide_sin_cos(tc.sign * boost::multiprecision::pow(BigInt(10), tc.ten));
             EXPECT_TRUE(ctx, big_close(sin, tc.sin) && big_close(cos, tc.cos));

@@ -30,7 +30,6 @@
 namespace tcalc::eval::exact {
 namespace {
 
-using BigInt = boost::multiprecision::cpp_int;
 using ops::OpId;
 using parser::LatexKind;
 using parser::Token;
@@ -317,7 +316,7 @@ std::optional<BigInt> exact_factorial(const Value &x) {
     BigInt product = 1;
     for (std::int64_t i = 2; i <= *n; ++i) {
         product *= i;
-        if (boost::multiprecision::msb(product) > calc_detail::kMaxIntBits)
+        if (tcalc::past_int_bound(product))
             return std::nullopt;
     }
     return product;
