@@ -233,6 +233,8 @@ void unit_arithmetic(TestContext &ctx) {
     const auto intdiv = static_cast<BigIntFn>(&Calculator::intdiv);
     const auto mod = static_cast<BigIntFn>(&Calculator::mod);
     const auto pow = static_cast<BigIntFn>(&Calculator::pow);
+    const auto root = static_cast<BigIntFn>(&Calculator::root);
+    const auto log = static_cast<BigIntFn>(&Calculator::log);
     const BigInt two_63("9223372036854775808");
     const BigInt two_64("18446744073709551616");
     const BigInt fact_100(
@@ -289,10 +291,67 @@ void unit_arithmetic(TestContext &ctx) {
          .x = 2,
          .y = BigInt(kMaxIntBits),
          .expected = BigInt(1) << kMaxIntBits},
+        {.id = "root :: a whole cube root",
+         .fn = root,
+         .x = BigInt(1) << 300,
+         .y = 3,
+         .expected = BigInt(1) << 100},
+        {.id = "log :: base 10",
+         .fn = log,
+         .x = BigInt("100000000000000000000"),
+         .y = 10,
+         .expected = 20},
+        {.id = "log :: base 3",
+         .fn = log,
+         .x = boost::multiprecision::pow(BigInt(3), 101),
+         .y = 3,
+         .expected = 101},
     };
     for (const auto &tc : big_int_cases) {
         test_detail::with_case(ctx, std::string("bigint :: ") + tc.id, [&] {
             EXPECT_EQ(ctx, (c.*tc.fn)(tc.x, tc.y), tc.expected);
+        });
+    }
+    using BigIntUnaryFn = BigInt (Calculator::*)(const BigInt &) const;
+    struct BigIntUnaryCase {
+        const char *id;
+        BigIntUnaryFn fn;
+        BigInt x;
+        BigInt expected;
+    };
+    const std::vector<BigIntUnaryCase> big_int_unary_cases = {
+        {.id = "sqrt :: (100!)^2",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::sqrt),
+         .x = fact_100 * fact_100,
+         .expected = fact_100},
+        {.id = "cbrt :: 2^300",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::cbrt),
+         .x = BigInt(1) << 300,
+         .expected = BigInt(1) << 100},
+        {.id = "trunc :: the integer",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::trunc),
+         .x = -two_64,
+         .expected = -two_64},
+        {.id = "floor :: the integer",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::floor),
+         .x = -two_64,
+         .expected = -two_64},
+        {.id = "ceil :: the integer",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::ceil),
+         .x = -two_64,
+         .expected = -two_64},
+        {.id = "fact :: 21",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::fact),
+         .x = 21,
+         .expected = BigInt("51090942171709440000")},
+        {.id = "gamma :: 22 is 21!",
+         .fn = static_cast<BigIntUnaryFn>(&Calculator::gamma),
+         .x = 22,
+         .expected = BigInt("51090942171709440000")},
+    };
+    for (const auto &tc : big_int_unary_cases) {
+        test_detail::with_case(ctx, std::string("bigint :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, (c.*tc.fn)(tc.x), tc.expected);
         });
     }
     // An upper estimate of its bits, 2 per 3, would refuse it; scripts/probe ref gives the residue.
@@ -338,6 +397,26 @@ void unit_arithmetic(TestContext &ctx) {
     TEST_CASE(ctx, "bigint :: pow past the bound once built refuses", {
         refuses([&] { return c.pow(BigInt(10), BigInt(5000)); });
     });
+    // A root or a log that is not whole is BigReal's.
+    TEST_CASE(ctx, "bigint :: sqrt not whole refuses", {
+        refuses([&] { return c.sqrt(BigInt(1) << 65); });
+    });
+    TEST_CASE(ctx, "bigint :: log not whole refuses", {
+        refuses([&] { return c.log(two_64, BigInt(10)); });
+    });
+    // The degree narrows to long long, which exact_int_root takes.
+    TEST_CASE(ctx, "bigint :: root at a degree past long long refuses", {
+        refuses([&] { return c.root(two_64, ten_30); });
+    });
+    // BigReal gives the pole's error and the factorial past the bound.
+    TEST_CASE(ctx, "bigint :: fact of a negative refuses", {
+        refuses([&] { return c.fact(BigInt(-1)); });
+    });
+    TEST_CASE(ctx, "bigint :: fact past the bound refuses", {
+        refuses([&] { return c.fact(BigInt(2000)); });
+    });
+    TEST_CASE(
+        ctx, "bigint :: fact past int64 refuses", { refuses([&] { return c.fact(two_64); }); });
 
     TEST_CASE(ctx, "bigcomplex :: decimal_text negative zero normalizes to 0 (#303)", {
         const BigComplex neg_zero = BigComplex("-1e400", "0") * BigComplex(0);

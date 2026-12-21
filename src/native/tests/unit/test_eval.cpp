@@ -862,6 +862,26 @@ void unit_eval(TestContext &ctx) {
         {.id = "add(2^64 in BigInt, i) runs the BigComplex arm",
          .input = {OpId::Add, {Value{BigInt("18446744073709551616")}, Value{Complex(0.0, 1.0)}}},
          .expected = Arm::BigCx},
+        // Not whole, or past the bound: the BigInt kernel refuses and BigReal takes it, as on
+        // master.
+        {.id = "sqrt(2^65 in BigInt) runs the BigReal arm",
+         .input = {OpId::Sqrt, {Value{BigInt(1) << 65}}},
+         .expected = Arm::Big},
+        {.id = "log(2^64 in BigInt, 10) runs the BigReal arm",
+         .input = {OpId::Log, {Value{BigInt("18446744073709551616")}, Value{std::int64_t{10}}}},
+         .expected = Arm::Big},
+        {.id = "fact(2000) past the bound runs the BigReal arm",
+         .input = {OpId::Fact, {Value{Rational(2000)}}},
+         .expected = Arm::Big},
+        {.id = "choose(10^18, 5*10^17) past the bound runs the BigReal arm",
+         .input =
+             {OpId::Choose,
+              {Value{std::int64_t{1000000000000000000}}, Value{std::int64_t{500000000000000000}}}},
+         .expected = Arm::Big},
+        // A double holds 5: sin keeps master's double.
+        {.id = "sin(5) stays a double",
+         .input = {OpId::Sin, {Value{std::int64_t{5}}}},
+         .expected = Arm::Double},
     };
 
     for (const auto &tc : range_promotion_arm_cases) {
@@ -1084,18 +1104,69 @@ void unit_eval(TestContext &ctx) {
         {.id = "fact(18) is an exact integer",
          .input = {OpId::Fact, {Value{std::int64_t{18}}}},
          .expected = Value{std::int64_t{6402373705728000}}},
-        {.id = "fact(21) is exact in BigReal",
+        {.id = "fact(21) is exact in BigInt",
          .input = {OpId::Fact, {Value{std::int64_t{21}}}},
-         .expected = Value{BigReal("51090942171709440000")}},
-        {.id = "fact(25) is exact in BigReal",
+         .expected = Value{BigInt("51090942171709440000")}},
+        {.id = "fact(25) is exact in BigInt",
          .input = {OpId::Fact, {Value{std::int64_t{25}}}},
-         .expected = Value{BigReal("15511210043330985984000000")}},
+         .expected = Value{BigInt("15511210043330985984000000")}},
         {.id = "gamma(19) is an exact integer",
          .input = {OpId::Gamma, {Value{std::int64_t{19}}}},
          .expected = Value{std::int64_t{6402373705728000}}},
-        {.id = "gamma(26) is exact in BigReal",
+        {.id = "gamma(26) is exact in BigInt",
          .input = {OpId::Gamma, {Value{std::int64_t{26}}}},
-         .expected = Value{BigReal("15511210043330985984000000")}},
+         .expected = Value{BigInt("15511210043330985984000000")}},
+        {.id = "fact(100) is exact in BigInt",
+         .input = {OpId::Fact, {Value{Rational(100)}}},
+         .expected = Value{BigInt(
+             "9332621544394415268169923885626670049071596826438162146859296389521759"
+             "9993229915608941463976156518286253697920827223758251185210916864000000"
+             "000000000000000000")}},
+        {.id = "choose(100, 50) is exact in BigInt",
+         .input = {OpId::Choose, {Value{std::int64_t{100}}, Value{std::int64_t{50}}}},
+         .expected = Value{BigInt("100891344545564193334812497256")}},
+        {.id = "permute(10, 3) is an int64",
+         .input = {OpId::Permute, {Value{std::int64_t{10}}, Value{std::int64_t{3}}}},
+         .expected = Value{std::int64_t{720}}},
+        {.id = "sqrt(2^64 in BigInt) is the int64 root",
+         .input = {OpId::Sqrt, {Value{BigInt("18446744073709551616")}}},
+         .expected = Value{std::int64_t{4294967296}}},
+        {.id = "sqrt((100!)^2 in BigInt) is 100!",
+         .input =
+             {OpId::Sqrt,
+              {Value{
+                  BigInt(
+                      "9332621544394415268169923885626670049071596826438162146859296389521759"
+                      "9993229915608941463976156518286253697920827223758251185210916864000000"
+                      "000000000000000000") *
+                  BigInt(
+                      "9332621544394415268169923885626670049071596826438162146859296389521759"
+                      "9993229915608941463976156518286253697920827223758251185210916864000000"
+                      "000000000000000000")}}},
+         .expected = Value{BigInt(
+             "9332621544394415268169923885626670049071596826438162146859296389521759"
+             "9993229915608941463976156518286253697920827223758251185210916864000000"
+             "000000000000000000")}},
+        {.id = "root(2^300 in BigInt, 3) is 2^100",
+         .input = {OpId::Root, {Value{BigInt(1) << 300}, Value{std::int64_t{3}}}},
+         .expected = Value{BigInt(1) << 100}},
+        {.id = "log(10^20 in BigInt, 10) is the int64 20",
+         .input = {OpId::Log, {Value{BigInt("100000000000000000000")}, Value{std::int64_t{10}}}},
+         .expected = Value{std::int64_t{20}}},
+        {.id = "log(3^101 in BigInt, 3) is the int64 101",
+         .input =
+             {OpId::Log,
+              {Value{boost::multiprecision::pow(BigInt(3), 101)}, Value{std::int64_t{3}}}},
+         .expected = Value{std::int64_t{101}}},
+        {.id = "floor(10^20 in BigInt) is the BigInt",
+         .input = {OpId::Floor, {Value{BigInt("100000000000000000000")}}},
+         .expected = Value{BigInt("100000000000000000000")}},
+        {.id = "floor(5) stays a double",
+         .input = {OpId::Floor, {Value{std::int64_t{5}}}},
+         .expected = Value{5.0}},
+        {.id = "trunc(2^62+1) keeps its digits",
+         .input = {OpId::Trunc, {Value{std::int64_t{4611686018427387905}}}},
+         .expected = Value{std::int64_t{4611686018427387905}}},
         {.id = "intdiv(int64 max, 1/2) is exact in BigReal",
          .input = {OpId::IntDiv, {Value{Rational(kI64Max)}, Value{Rational(1, 2)}}},
          .expected = Value{BigReal("18446744073709551614")}},
@@ -1195,6 +1266,23 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, r, tc.expected);
         });
     }
+
+    // Past 2^53 the cast to double would drop its last digits. A BigReal's guard digits are off
+    // flint's past its 50th, so the compare is relative, as the trig kernels' is.
+    test_detail::with_case(ctx, "apply :: sin(2^62+1) is its exact value", [&] {
+        const Calculator c;
+        const Value r = apply(
+            c, OpId::Sin, {Value{std::int64_t{4611686018427387905}}}, Calculator::AngleUnit::RAD);
+        const BigReal want(
+            "-0.97830074185441864170250693006314680622369361661492756404495938958101186381106713");
+        EXPECT_TRUE(ctx, approx_big(std::get<BigReal>(r), want, BigReal("1e-48")));
+    });
+
+    // A pole: master's Math error, which the BigInt retry leaves as it is.
+    TEST_CASE(ctx, "apply :: fact(-1) is an error", {
+        const Calculator c;
+        EXPECT_THROWS(ctx, apply(c, OpId::Fact, {Value{Rational(-1)}}, Calculator::AngleUnit::RAD));
+    });
 
     // Base 1 has no log at any value; the double path divides by its log of zero (#301).
     TEST_CASE(ctx, "apply :: log of -5 at base 1 is an error", {
@@ -1656,6 +1744,9 @@ void unit_eval(TestContext &ctx) {
          .expected = Value{boost::multiprecision::pow(BigInt(10), 308)}},
         // A BigInt operand keeps its arm through the ops that have one.
         {.id = "mod of a BigInt", .input = "mod(3^{200}·3,7)", .expected = Value{std::int64_t{6}}},
+        {.id = "mod of a factorial sum",
+         .input = "mod(100!·7+3,7)",
+         .expected = Value{std::int64_t{3}}},
         {.id = "mod of a BigInt product",
          .input = "mod(2^{150}·2^{150},999999937)",
          .expected = Value{std::int64_t{868378523}}},
@@ -2121,11 +2212,10 @@ void unit_eval(TestContext &ctx) {
          .input = {"sin(20)", deg},
          .expected = Arm::Double},
         // -9223372036854775807-1 lands on an int64 Rational whose numerator is exactly
-        // INT64_MIN; that used to reach std::gcd and abort, and must instead decline to the
-        // double path.
-        {.id = "an INT64_MIN numerator declines, not aborts",
+        // INT64_MIN; that used to reach std::gcd and abort. Past 2^53 it takes the BigInt arm.
+        {.id = "an INT64_MIN numerator does not abort",
          .input = {"sin(-9223372036854775807-1)", deg},
-         .expected = Arm::Double},
+         .expected = Arm::Big},
     };
     for (const auto &tc : exact_trig_arm_cases) {
         test_detail::with_case(ctx, std::string("exact trig :: ") + tc.id, [&] {
