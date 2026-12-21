@@ -335,8 +335,12 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     }
 
     // A BigInt keeps its arm beside integers, where the op has one; anywhere else it is the
-    // whole BigReal it stands for, and the ladder below takes it as one.
-    if (has_arm(present, Arm::BigInt)) {
+    // whole BigReal it stands for, and the ladder below takes it as one. An integer a double
+    // does not hold takes the BigInt arm of an op with no exact one: the cast would drop its
+    // last digits (sin(2^{62}+1)).
+    const bool wide_int = has_arm(arms, Arm::BigInt) && !has_arm(arms, Arm::Rat) &&
+                          std::ranges::any_of(args, past_exact_int);
+    if (has_arm(present, Arm::BigInt) || wide_int) {
         if (has_arm(arms, Arm::BigInt) && all_whole(args)) {
             for (auto &a : args)
                 a = lift_to_big_int(a);
