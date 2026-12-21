@@ -871,6 +871,8 @@ template <class F, Shape S> constexpr ArmMask kernel_arms() {
         m |= arm_bit(Arm::BigCx);
     if constexpr (arm_ok<F, S, Collection>())
         m |= arm_bit(Arm::Coll);
+    if constexpr (arm_ok<F, S, BigInt>())
+        m |= arm_bit(Arm::BigInt);
     return m;
 }
 
@@ -1091,13 +1093,22 @@ inline bool quotient_needs_big(double x, double y) {
            std::fabs(x / y) >= kExactIntBound;
 }
 
-/// The four basic ops of rationals, and the ops built on them, have a rational answer.
-constexpr Arm retry_in_big(std::span<const Value>) {
-    return Arm::Big;
+/// The four basic ops of rationals, and the ops built on them, have a rational answer, and an
+/// integer one for integers.
+inline Arm retry_in_big(std::span<const Value> args) {
+    return all_whole(args) ? Arm::BigInt : Arm::Big;
 }
 
-/// A whole exponent keeps a rational base rational; any other one can make it irrational.
-inline Arm power_retry_arm(const Rational &exp) {
+/// A product or quotient of integers retries in BigInt; any other keeps its exact retry.
+inline Arm retry_whole_in_big_int(std::span<const Value> args) {
+    return all_whole(args) ? Arm::BigInt : Arm::Double;
+}
+
+/// A whole exponent keeps a rational base rational, and an integer one an integer; any other one
+/// can make it irrational.
+inline Arm power_retry_arm(std::span<const Value> args, const Rational &exp) {
+    if (all_whole(args))
+        return Arm::BigInt;
     return exp.denominator() == 1 ? Arm::Big : Arm::Double;
 }
 
@@ -1161,10 +1172,14 @@ inline constexpr std::array kOpRows = {
     with_retry_arm(
         with_trait(binary(OpId::Sub, TCALC_CALL(sub)), Trait::ExactZero), detail::retry_in_big),
     with_exact_retry(
-        with_trait(binary(OpId::Mul, TCALC_CALL(mul)), Trait::ExactFraction),
+        with_retry_arm(
+            with_trait(binary(OpId::Mul, TCALC_CALL(mul)), Trait::ExactFraction),
+            detail::retry_whole_in_big_int),
         detail::exact_product),
     with_exact_retry(
-        with_trait(binary(OpId::Div, TCALC_CALL(div)), Trait::ExactFraction),
+        with_retry_arm(
+            with_trait(binary(OpId::Div, TCALC_CALL(div)), Trait::ExactFraction),
+            detail::retry_whole_in_big_int),
         detail::exact_quotient),
     with_exact_retry(
         with_retry_arm(
@@ -1178,7 +1193,7 @@ inline constexpr std::array kOpRows = {
                     }),
                 [](double x, double y) { return detail::power_needs_big(x, y); }),
             [](std::span<const Value> args) {
-                return detail::power_retry_arm(std::get<Rational>(args[1]));
+                return detail::power_retry_arm(args, std::get<Rational>(args[1]));
             }),
         [](const Calculator &c, std::span<const Value> args) -> std::optional<Value> {
             return detail::exact_power(c, std::get<Rational>(args[0]), std::get<Rational>(args[1]));
@@ -1269,12 +1284,12 @@ inline constexpr std::array kOpRows = {
     with_retry_arm(
         unary(OpId::Fact, TCALC_CALL(fact)),
         [](std::span<const Value> args) {
-            return detail::power_retry_arm(std::get<Rational>(args[0]));
+            return detail::power_retry_arm(args, std::get<Rational>(args[0]));
         }),
     with_retry_arm(
         unary(OpId::Gamma, TCALC_CALL(gamma)),
         [](std::span<const Value> args) {
-            return detail::power_retry_arm(std::get<Rational>(args[0]));
+            return detail::power_retry_arm(args, std::get<Rational>(args[0]));
         }),
     unary(OpId::Trunc, TCALC_CALL(trunc)),
     unary(OpId::Floor, TCALC_CALL(floor)),
@@ -1305,7 +1320,7 @@ inline constexpr std::array kOpRows = {
         with_retry_arm(
             unary(OpId::Pow10, TCALC_CALL_ONTO(pow, kDecimalBase)),
             [](std::span<const Value> args) {
-                return detail::power_retry_arm(std::get<Rational>(args[0]));
+                return detail::power_retry_arm(args, std::get<Rational>(args[0]));
             }),
         [](const Calculator &c, std::span<const Value> args) -> std::optional<Value> {
             return detail::exact_power(c, Rational(kDecimalBase), std::get<Rational>(args[0]));

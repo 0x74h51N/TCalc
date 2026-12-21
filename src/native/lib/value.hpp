@@ -14,6 +14,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -211,6 +212,9 @@ inline BigReal to_big(double d) {
 /// Rounded from its leading digits, which are all BigReal reads of its text: the whole text of
 /// a 16384-bit integer takes 0.8 ms, its leading digits 0.02 ms.
 inline BigReal to_big(const BigInt &n) {
+    // msb reads no bit in zero (the divisor of 2^{64}/0).
+    if (n == 0)
+        return BigReal(0);
     // More digits than BigReal reads, guard digits included.
     constexpr std::int64_t kLeadingDigits = 100;
     const double bits =
@@ -260,6 +264,14 @@ inline Complex to_complex(const Rational &r) {
 inline bool past_exact_int(const Value &v) {
     const auto r = to_rational(v);
     return r && r->denominator() == 1 && !double_holds(r->numerator());
+}
+
+/// Every operand an integer: an int64, a BigInt or a whole Rational.
+inline bool all_whole(std::span<const Value> args) {
+    return std::ranges::all_of(args, [](const Value &v) {
+        const auto r = to_rational(v);
+        return std::holds_alternative<BigInt>(v) || (r && r->denominator() == 1);
+    });
 }
 
 namespace detail {

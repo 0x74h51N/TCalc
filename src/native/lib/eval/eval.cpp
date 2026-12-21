@@ -112,6 +112,15 @@ Value lift_to_big(const Value &v) {
         v);
 }
 
+/// Widen a whole operand to BigInt: an int64, or a whole Rational's numerator.
+Value lift_to_big_int(const Value &v) {
+    if (const auto *i = std::get_if<std::int64_t>(&v))
+        return Value{BigInt(*i)};
+    if (const auto *r = std::get_if<Rational>(&v))
+        return Value{BigInt(r->numerator())};
+    return v;
+}
+
 /// An operand an op cannot take is a math error. Invalid and Malformed are reserved for
 /// the parser.
 [[noreturn]] void throw_math(const std::string &message) {
@@ -301,6 +310,10 @@ bool promote_big(OpId id, std::vector<Value> &args) {
         return false;
     if (ops::has_trait(id, ops::Trait::DoubleKernelRange) && exact_lift_accepts(present))
         return false;
+    // Integers run exact where the op has a BigInt arm: its retry holds the integer, and BigReal
+    // takes one past the bound (2^{16384}, 2^{16385}).
+    if (has_arm(ops::arms_of(id), Arm::BigInt) && all_whole(args))
+        return false;
 
     if (!rule(as_double(args[0]), as_double(args[1])))
         return false;
@@ -311,7 +324,7 @@ bool promote_big(OpId id, std::vector<Value> &args) {
 
 std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     const ArmMask arms = ops::arms_of(id);
-    const ArmMask present = arms_present(args);
+    ArmMask present = arms_present(args);
 
     // Collections are settled first: none of the numeric lifts has a Collection overload,
     // so one must never reach them.
@@ -319,6 +332,20 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
         if (!has_arm(arms, Arm::Coll))
             throw_math(errmsg::unsupported_operand(op_name(id)));
         return args;
+    }
+
+    // A BigInt keeps its arm beside integers, where the op has one; anywhere else it is the
+    // whole BigReal it stands for, and the ladder below takes it as one.
+    if (has_arm(present, Arm::BigInt)) {
+        if (has_arm(arms, Arm::BigInt) && all_whole(args)) {
+            for (auto &a : args)
+                a = lift_to_big_int(a);
+            return args;
+        }
+        for (auto &a : args)
+            if (const auto *n = std::get_if<BigInt>(&a))
+                a = Value{to_big(*n)};
+        present = arms_present(args);
     }
 
     const bool has_big = has_arm(present, Arm::Big);
@@ -501,11 +528,16 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
     // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
     // #260).
+    // A BigInt reads the same once coerce lifts it to BigReal (mod(2^{300},1e1)); one that keeps
+    // its arm reads its low digits exactly (mod(2^{300},7)).
     const auto *arrived = std::get_if<BigReal>(&args.front());
-    const bool past_line = ops::has_trait(id, ops::Trait::ReadsLowDigits) && arrived != nullptr &&
-                           calc_detail::past_exact_digits(*arrived);
+    const auto *arrived_int = std::get_if<BigInt>(&args.front());
+    const bool past_line =
+        ops::has_trait(id, ops::Trait::ReadsLowDigits) &&
+        ((arrived != nullptr && calc_detail::past_exact_digits(*arrived)) ||
+         (arrived_int != nullptr && calc_detail::past_exact_digits(*arrived_int)));
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
-    if (past_line)
+    if (past_line && !std::holds_alternative<BigInt>(dispatch_args.front()))
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     if (promote_complex(id, dispatch_args))
         dispatch_args = coerce(id, dispatch_args);
@@ -519,13 +551,24 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
         // reaches an answer anyway. The trigger is what the failing call actually ran with,
         // not what the caller passed: coerce lifts plain integers into Rational, so it is the
         // lifted arguments that need unwinding.
-        if (!has_arm(arms_present(dispatch_args), Arm::Rat) ||
-            ops::has_trait(id, ops::Trait::RationalFinal))
+        const ArmMask ran = arms_present(dispatch_args);
+        if (!has_arm(ran, Arm::BigInt) &&
+            (!has_arm(ran, Arm::Rat) || ops::has_trait(id, ops::Trait::RationalFinal)))
             throw;
-        // The op's row names the arm: BigReal holds a rational answer that overflowed int64.
-        // coerce made every operand Rational, as the rule reads them.
-        if (const ops::RetryArmRule retry = ops::retry_arm_of(id);
-            retry != nullptr && retry(dispatch_args) == Arm::Big) {
+        // The op's row names the arm: BigInt holds an integer answer that overflowed int64,
+        // BigReal a rational one. coerce made every operand Rational, as the rule reads them.
+        // A BigInt kernel's own refusal (a fraction, a result past the bound) is BigReal's.
+        Arm arm = Arm::Big;
+        if (!has_arm(ran, Arm::BigInt)) {
+            const ops::RetryArmRule retry = ops::retry_arm_of(id);
+            arm = retry != nullptr ? retry(dispatch_args) : Arm::Double;
+        }
+        if (arm == Arm::BigInt) {
+            for (auto &a : dispatch_args)
+                a = lift_to_big_int(a);
+            return apply(c, id, std::move(dispatch_args), unit);
+        }
+        if (arm == Arm::Big) {
             for (auto &a : dispatch_args)
                 a = lift_to_big(a);
         } else {
