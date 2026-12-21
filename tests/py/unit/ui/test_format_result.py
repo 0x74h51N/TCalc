@@ -57,8 +57,20 @@ class FakeBigComplex:
         return self.text
 
 
+@dataclass
+class FakeBigInt:
+    text: str
+
+    def __str__(self):
+        return self.text
+
+
 def fake_decimal_text(value, digits):
     return str(value)
+
+
+def fake_integer_text(value):
+    return f"integer_text({value})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +122,11 @@ class FormatCase:
             FormatCase(FakeBigComplex("1e+1234i"), True, "1e+1234i"),
             id="big complex exponent not grouped",
         ),
+        param(FormatCase(FakeBigInt("10000"), True, "10,000"), id="big int display is native text"),
+        param(
+            FormatCase(FakeBigInt("100"), False, "integer_text(100)"),
+            id="big int written as integer text",
+        ),
         param(FormatCase(FakeCollection([1, 1000000]), True, "[1, 1000000]"), id="collection"),
         param(
             FormatCase(FakeCollection([1, 2, 3, 4], (1, 1)), False, "[1, ..., 4]"),
@@ -125,7 +142,9 @@ def test_format_result(monkeypatch, case):
             Rational=FakeRational,
             BigReal=FakeBigReal,
             BigComplex=FakeBigComplex,
+            BigInt=FakeBigInt,
             decimal_text=fake_decimal_text,
+            integer_text=fake_integer_text,
         ),
     )
     assert format_result(case.value, group=case.group) == case.expected
