@@ -16,6 +16,7 @@ namespace tcalc {
 
 ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
     bool has_double = false;
+    bool has_bigint = false;
     bool has_bigreal = false;
     bool has_complex = false;
     bool has_bigcomplex = false;
@@ -25,6 +26,8 @@ ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, double>)
                     has_double = true;
+                else if constexpr (std::is_same_v<T, BigInt>)
+                    has_bigint = true;
                 else if constexpr (std::is_same_v<T, BigReal>)
                     has_bigreal = true;
                 else if constexpr (std::is_same_v<T, Complex>)
@@ -34,14 +37,17 @@ ScalarArm compute_target_arm(std::span<const CollectionItem> items) {
             },
             it);
     }
-    if (has_bigcomplex)
+    // A BigInt beside a complex or a double keeps its digits in the wide arm, as coerce lifts it.
+    if (has_bigcomplex || (has_complex && has_bigint))
         return ScalarArm::BigComplex;
     if (has_complex)
         return ScalarArm::Complex;
-    if (has_bigreal)
+    if (has_bigreal || (has_double && has_bigint))
         return ScalarArm::BigReal;
     if (has_double)
         return ScalarArm::Double;
+    if (has_bigint)
+        return ScalarArm::BigInt;
     return ScalarArm::I64;
 }
 
@@ -106,6 +112,9 @@ void promote_item(CollectionItem &it, ScalarArm target) {
                 switch (target) {
                 case ScalarArm::I64:
                     return;
+                case ScalarArm::BigInt:
+                    it = BigInt(v);
+                    return;
                 case ScalarArm::Double:
                     it = i64_to_double(v);
                     return;
@@ -122,6 +131,7 @@ void promote_item(CollectionItem &it, ScalarArm target) {
             } else if constexpr (std::is_same_v<T, double>) {
                 switch (target) {
                 case ScalarArm::I64:
+                case ScalarArm::BigInt:
                 case ScalarArm::Double:
                     return;
                 case ScalarArm::BigReal:
@@ -137,6 +147,7 @@ void promote_item(CollectionItem &it, ScalarArm target) {
             } else if constexpr (std::is_same_v<T, BigReal>) {
                 switch (target) {
                 case ScalarArm::I64:
+                case ScalarArm::BigInt:
                 case ScalarArm::Double:
                 case ScalarArm::BigReal:
                     return;
@@ -150,9 +161,24 @@ void promote_item(CollectionItem &it, ScalarArm target) {
             } else if constexpr (std::is_same_v<T, Complex>) {
                 switch (target) {
                 case ScalarArm::I64:
+                case ScalarArm::BigInt:
                 case ScalarArm::Double:
                 case ScalarArm::BigReal:
                 case ScalarArm::Complex:
+                    return;
+                case ScalarArm::BigComplex:
+                    it = to_big_complex(v);
+                    return;
+                }
+            } else if constexpr (std::is_same_v<T, BigInt>) {
+                switch (target) {
+                case ScalarArm::I64:
+                case ScalarArm::BigInt:
+                case ScalarArm::Double:
+                case ScalarArm::Complex:
+                    return;
+                case ScalarArm::BigReal:
+                    it = to_big(v);
                     return;
                 case ScalarArm::BigComplex:
                     it = to_big_complex(v);

@@ -54,6 +54,7 @@ struct Collection {
 
 enum class ScalarArm : std::uint8_t {
     I64,
+    BigInt,
     Double,
     BigReal,
     Complex,

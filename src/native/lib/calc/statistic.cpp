@@ -121,6 +121,9 @@ template <typename T> CollectionItem mean_pair(const T &a, const T &b) {
     } else if constexpr (std::is_same_v<T, BigReal>) {
         return calc_detail::checked_div(a + b, BigReal(kPairMeanDivisor));
     } else if constexpr (std::is_same_v<T, BigInt>) {
+        const BigInt sum = a + b;
+        if (!calc_detail::odd_integer(sum))
+            return CollectionItem{BigInt(sum / kPairMeanDivisor)};
         return mean_pair(tcalc::to_big(a), tcalc::to_big(b));
     } else {
         const T sum = a + b;
@@ -209,6 +212,8 @@ CollectionItem Calculator::mean_scalar(std::span<const CollectionItem> items) co
         for (std::size_t i = 1; i < n; ++i)
             acc += std::get<BigReal>(items[i]);
         return calc_detail::checked_div(acc, BigReal(static_cast<long long>(n)));
+    } else if constexpr (std::is_same_v<T, BigInt>) {
+        return mean_scalar<BigReal>(lifted(items, ScalarArm::BigReal));
     } else {
         T acc = std::get<T>(items[0]);
         for (std::size_t i = 1; i < n; ++i)
@@ -269,7 +274,7 @@ CollectionItem Calculator::sum_scalar(std::span<const CollectionItem> items) con
             acc += std::get<std::int64_t>(it);
         if (acc > (std::numeric_limits<std::int64_t>::max)() ||
             acc < (std::numeric_limits<std::int64_t>::min)())
-            return BigReal(acc);
+            return BigInt(acc);
         return static_cast<std::int64_t>(acc);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
         const T sum = neumaier_sum<T>(items);
@@ -302,7 +307,7 @@ CollectionItem Calculator::prod_scalar(std::span<const CollectionItem> items) co
             acc *= std::get<std::int64_t>(it);
             if (acc > (std::numeric_limits<std::int64_t>::max)() ||
                 acc < (std::numeric_limits<std::int64_t>::min)())
-                return wide();
+                return prod_scalar<BigInt>(lifted(items, ScalarArm::BigInt));
         }
         return static_cast<std::int64_t>(acc);
     } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>) {
@@ -314,6 +319,15 @@ CollectionItem Calculator::prod_scalar(std::span<const CollectionItem> items) co
         if (!escaped(p, p) && !underflow)
             return p;
         return wide();
+    } else if constexpr (std::is_same_v<T, BigInt>) {
+        // Past the bound BigReal takes the product, before the integer grows with every factor.
+        BigInt acc = 1;
+        for (const auto &it : items) {
+            acc *= std::get<BigInt>(it);
+            if (tcalc::past_int_bound(acc))
+                return wide();
+        }
+        return acc;
     } else {
         return product<T>(items);
     }
@@ -339,6 +353,8 @@ CollectionItem Calculator::variance_scalar(std::span<const CollectionItem> items
             ss += d * d;
         }
         return calc_detail::checked_div(ss, BigReal(static_cast<long long>(Sample ? n - 1 : n)));
+    } else if constexpr (std::is_same_v<T, BigInt>) {
+        return variance_scalar<BigReal, Sample>(lifted(items, ScalarArm::BigReal));
     } else if constexpr (std::is_same_v<T, std::int64_t>) {
         const std::size_t n = items.size();
         if (Sample && n < kMinSampleSize)
