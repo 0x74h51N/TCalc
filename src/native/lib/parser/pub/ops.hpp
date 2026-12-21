@@ -1114,6 +1114,8 @@ inline Arm power_retry_arm(std::span<const Value> args, const Rational &exp) {
 
 /// x^y from the exact operands: a negative base at an even denominator has no real value.
 inline Value exact_power(const Calculator &c, const Rational &x, const Rational &y) {
+    // The exact kernel refuses a zero base only at a negative power, a pole (0⌄(-2)).
+    calc_detail::require(x.numerator() != 0);
     if (x.numerator() < 0 && !calc_detail::odd_integer(y.denominator()))
         return Value{c.principal_power(x, y)};
     return Value{c.real_power(x, y)};
