@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal, localcontext
+from decimal import MAX_EMAX, MAX_PREC, MIN_EMIN, Context, Decimal, localcontext
 
 import pytest
 
@@ -904,6 +904,43 @@ def _eval(expr: str) -> object:
         param("gcd((2^{90})^{1/3},6)", "int", "2", id="gcd-bigreal-root-power-cube"),
         param("gcd(\\sqrt{3^{42}},3)", "int", "3", id="gcd-bigreal-sqrt-noise"),
         param(
+            "gcd(2^265,2^264)",
+            "BigInt",
+            "29642774844752946028434172162224104410437116074403984394101141506025761187823616",
+            id="gcd-powers-of-two-tokens",
+        ),
+        param(
+            "lcm(2^265,2^264)",
+            "BigInt",
+            "59285549689505892056868344324448208820874232148807968788202283012051522375647232",
+            id="lcm-powers-of-two-tokens",
+        ),
+        param(
+            "gcd(100!,99!)",
+            "BigInt",
+            "933262154439441526816992388562667004907159682643816214685929638952175999932299156089414639761565182862536979208272237582511852109168640000000000000000000000",
+            id="gcd-factorial-tokens",
+        ),
+        param(
+            "lcm(3^{254},7^{169},7)",
+            "BigInt",
+            "1024159177813073362318462236080592522262786941671235998571732643159082322419459089904507138875521164173194657665271264582127112308660979456252659982938874867185161261184700970290673083082099739750398524532005045377071964203345412287220848425984418442514065269509583",
+            id="lcm-power-tokens-folded-again",
+        ),
+        param(
+            "lcm(10^{70}+1,10^{70}+3,10^{70}+7,10^{70}+1)",
+            "BigInt",
+            "1000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000310000000000000000000000000000000000000000000000000000000000000000000021",
+            id="lcm-past-bigreal-digits-folded-again",
+        ),
+        param("lcm(2^{6000},3^{5000})", "BigInt", str(2**6000 * 3**5000), id="lcm-under-bit-bound"),
+        param(
+            "lcm(19^{3857},1)",
+            "BigInt",
+            str(Context(prec=MAX_PREC).power(19, 3857)),
+            id="lcm-power-at-bit-bound",
+        ),
+        param(
             "\\sum_{n=1}^{(3^{60})^{1/60}} n", "Rational", "6", id="sum-bigreal-root-power-bound"
         ),
         param(
@@ -1203,7 +1240,7 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
     out = _eval(expr)
     assert type(out).__name__ == expected_type
     assert isinstance(expected_value, str)
-    if expected_type.startswith("Big"):
+    if expected_type in ("BigReal", "BigComplex"):
         # A wide value is pinned by the part of it that matters, and always by its sign.
         assert expected_value in str(out)
         assert str(out).startswith("-") == expected_value.startswith("-")
@@ -1917,40 +1954,11 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
     assert calc_native.decimal_text(out, 0) == expected
 
 
-# gcd and lcm of a power or a factorial read from its tokens (#247): the exact result has
-# more digits than BigReal holds, so it is compared within BigReal's 73 digits (#275).
+# A result whose exact value has more digits than BigReal holds is compared within BigReal's
+# 73 digits (#275).
 @pytest.mark.parametrize(
     ("expr", "exact"),
     [
-        param(
-            "gcd(2^265,2^264)",
-            "29642774844752946028434172162224104410437116074403984394101141506025761187823616",
-            id="gcd-powers-of-two-tokens",
-        ),
-        param(
-            "lcm(2^265,2^264)",
-            "59285549689505892056868344324448208820874232148807968788202283012051522375647232",
-            id="lcm-powers-of-two-tokens",
-        ),
-        param(
-            "gcd(100!,99!)",
-            "933262154439441526816992388562667004907159682643816214685929638952175999932299156089414639761565182862536979208272237582511852109168640000000000000000000000",
-            id="gcd-factorial-tokens",
-        ),
-        param(
-            "lcm(3^{254},7^{169},7)",
-            "1024159177813073362318462236080592522262786941671235998571732643159082322419459089904507138875521164173194657665271264582127112308660979456252659982938874867185161261184700970290673083082099739750398524532005045377071964203345412287220848425984418442514065269509583",
-            id="lcm-power-tokens-folded-again",
-        ),
-        param(
-            "lcm(10^{70}+1,10^{70}+3,10^{70}+7,10^{70}+1)",
-            "1000000000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000310000000000000000000000000000000000000000000000000000000000000000000021",
-            id="lcm-past-bigreal-digits-folded-again",
-        ),
-        param("lcm(2^{6000},3^{5000})", str(2**6000 * 3**5000), id="lcm-under-bit-bound"),
-        param(
-            "lcm(19^{3857},1)", str(Context(prec=100).power(19, 3857)), id="lcm-power-at-bit-bound"
-        ),
         param(
             "mean(1e308,1e308,-1e308)",
             str(Context(prec=100).divide(10**308, 3)),
