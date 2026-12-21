@@ -158,6 +158,7 @@ class Calculator {
     Complex polar(double a, AngleUnit unit) const;
     Complex polar(Complex a, AngleUnit unit) const;
     BigComplex polar(const BigReal &a, AngleUnit unit) const;
+    BigComplex polar(const BigInt &a, AngleUnit unit) const;
     BigComplex polar(const BigComplex &a, AngleUnit unit) const;
 
     // Trig ops
@@ -172,6 +173,10 @@ class Calculator {
     BigReal sin(const BigReal &a, AngleUnit unit) const;
     BigReal cos(const BigReal &a, AngleUnit unit) const;
     BigReal tan(const BigReal &a, AngleUnit unit) const;
+
+    BigReal sin(const BigInt &a, AngleUnit unit) const;
+    BigReal cos(const BigInt &a, AngleUnit unit) const;
+    BigReal tan(const BigInt &a, AngleUnit unit) const;
 
     BigComplex sin(const BigComplex &a, AngleUnit unit) const;
     BigComplex cos(const BigComplex &a, AngleUnit unit) const;
