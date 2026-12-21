@@ -80,15 +80,6 @@ const std::array<CppRat, kBernoulliCount> &bernoulli_numbers() {
     return kBernoulli;
 }
 
-// C(n, j), built incrementally in exact BigInt: C(n,i+1) = C(n,i) * (n-i)/(i+1).
-// See: https://en.wikipedia.org/wiki/Binomial_coefficient
-BigInt binom(int n, int j) {
-    BigInt r = 1;
-    for (int i = 0; i < j; ++i)
-        r = r * (n - i) / (i + 1);
-    return r;
-}
-
 // S_k(m) = sum_{n=1}^{m} n^k, exact.
 // Faulhaber in umbral form: S_k(m) = ((B+m)^(k+1) - B^(k+1)) / (k+1), where after
 // expanding (B+m)^(k+1) by the binomial theorem each symbolic B^j is the Bernoulli
@@ -108,7 +99,8 @@ CppRat S_k(int k, const BigInt &m) {
         BigInt mpow = 1;
         for (int p = 0; p < k + 1 - j; ++p) // mpow = m^(k+1-j)  (exponentiation, not the sum)
             mpow *= m;
-        total += CppRat(binom(k + 1, j)) * bernoulli * CppRat(mpow); // C(k+1,j) B_j m^(k+1-j)
+        total += CppRat(calc_detail::binom(k + 1, j)) * bernoulli *
+                 CppRat(mpow); // C(k+1,j) B_j m^(k+1-j)
     }
     return total / (k + 1); // the 1/(k+1) factor
 }

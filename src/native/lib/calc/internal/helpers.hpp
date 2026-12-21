@@ -592,6 +592,28 @@ inline std::optional<BigInt> power_within_int_bound(const BigInt &base, const Bi
     return power;
 }
 
+/// C(n, k), built incrementally in exact BigInt: C(n, i + 1) = C(n, i) (n - i) / (i + 1).
+/// See: https://en.wikipedia.org/wiki/Binomial_coefficient
+inline BigInt binom(long long n, long long k) {
+    BigInt r = 1;
+    for (long long i = 0; i < k; ++i)
+        r = r * (n - i) / (i + 1);
+    return r;
+}
+
+/// n!, or nullopt below zero and past kMaxIntBits.
+inline std::optional<BigInt> factorial_within(std::int64_t n) {
+    if (n < 0)
+        return std::nullopt;
+    BigInt product = 1;
+    for (std::int64_t i = 2; i <= n; ++i) {
+        product *= i;
+        if (tcalc::past_int_bound(product))
+            return std::nullopt;
+    }
+    return product;
+}
+
 /// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
 /// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
 /// (2^{265} loses its last 7 digits).

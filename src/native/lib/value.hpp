@@ -243,6 +243,12 @@ inline bool past_int_bound(const BigInt &n) {
     static const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
     return n >= kIntLimit || n <= -kIntLimit;
 }
+/// A BigReal whose integer would be past the bound, so none is built (1e1000000000).
+inline bool past_int_bound(const BigReal &x) {
+    static const BigReal kIntLimit =
+        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(kMaxIntBits + 1));
+    return boost::multiprecision::abs(x) >= kIntLimit;
+}
 
 /// Widen to Complex. The real arms embed with a zero imaginary part. BigReal has no
 /// overload on purpose: pairing it with a complex must join upward to BigComplex, never

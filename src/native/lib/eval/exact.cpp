@@ -311,15 +311,9 @@ std::optional<std::int64_t> int_value(const Value &v) {
 /// n!, when n is a whole number and n! is within kMaxIntBits. A negative n is the kernel's error.
 std::optional<BigInt> exact_factorial(const Value &x) {
     const auto n = int_value(x);
-    if (!n || *n < 0)
+    if (!n)
         return std::nullopt;
-    BigInt product = 1;
-    for (std::int64_t i = 2; i <= *n; ++i) {
-        product *= i;
-        if (tcalc::past_int_bound(product))
-            return std::nullopt;
-    }
-    return product;
+    return calc_detail::factorial_within(*n);
 }
 
 /// A power or a factorial whose base, exponent or n shows it is no integer, at any precision.
@@ -505,12 +499,9 @@ const std::string *long_literal(std::span<const Token> row) {
 /// (long_literal's; none for a null one), whose digits are counted and exponent never parsed
 /// (#333).
 std::optional<BigInt> held_literal(const std::string *text, const Value &value) {
-    // 1e1000000000 would build a billion-digit integer; gcd builds none past this either.
-    static const BigReal kBuiltBelow =
-        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(calc_detail::kMaxIntBits + 1));
+    // 1e1000000000 would build a billion-digit integer; gcd builds none past the bound either.
     const auto *b = std::get_if<BigReal>(&value);
-    if (text == nullptr || b == nullptr || !calc_detail::whole(*b) ||
-        boost::multiprecision::abs(*b) >= kBuiltBelow ||
+    if (text == nullptr || b == nullptr || !calc_detail::whole(*b) || tcalc::past_int_bound(*b) ||
         tcalc::detail::significant_digits(*text) > calc_detail::kExactBigDigits)
         return std::nullopt;
     const BigInt n = calc_detail::whole_of(*b);
