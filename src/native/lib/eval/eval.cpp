@@ -434,6 +434,9 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     }
 
     if (has_arm(arms, Arm::Int64)) {
+        // A whole Rational is the integer it holds (nCr(2^{62}+1,1)).
+        for (auto &a : args)
+            a = rational_downcast(a);
         bool all_int = true;
         for (const auto &a : args)
             if (arm_of(a) != Arm::Int64)
