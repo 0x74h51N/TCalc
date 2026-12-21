@@ -354,17 +354,15 @@ Arg power_arg(Value base, Value exponent, const Calculator &c, Calculator::Angle
     }
     if (b && e && *e >= 0) {
         const std::uint64_t m = calc_detail::magnitude(*b);
-        // log2 bounds no base under 2, and the exponent cast below would wrap: 0^{4294967296}
+        // The bound reads no base under 2, and its exponent cast would wrap: 0^{4294967296}
         // would become 0^{0}. Their value is exact.
         if (m >= 2) {
             const auto e64 = static_cast<std::uint64_t>(*e);
             const bool negative = *b < 0 && calc_detail::odd_integer(*e);
-            // m^e has e*log2(m) bits past its msb, so the msb bound the others read is this.
-            if (static_cast<double>(e64) * std::log2(static_cast<double>(m)) >=
-                static_cast<double>(calc_detail::kMaxIntBits + 1))
+            const auto power = calc_detail::power_within_int_bound(BigInt(m), BigInt(e64));
+            if (!power)
                 return HugePower{m, e64, negative};
-            BigInt power = boost::multiprecision::pow(BigInt(m), static_cast<unsigned>(e64));
-            return negative ? BigInt(-power) : power;
+            return negative ? BigInt(-*power) : *power;
         }
     }
     return apply(c, OpId::Pow, std::vector<Value>{std::move(base), std::move(exponent)}, unit);
