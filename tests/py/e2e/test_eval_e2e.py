@@ -142,9 +142,9 @@ def _eval(expr: str) -> object:
         param("10^308", "BigInt", "1" + "0" * 308, id="pow-ten-308-promotes"),
         param(
             "1.7976931348623157e308^2",
-            "BigReal",
-            "e+616",
-            id="pow-dblmax-squared-promotes-bigreal",
+            "BigInt",
+            "323170060713109998320439596646649" + "0" * 584,
+            id="pow-dblmax-digits-squared-exact",
         ),
         param("14^308", "BigInt", str(14**308), id="pow-overflow-promotes-bigint"),
         param("10^(-400)", "BigReal", "e-400", id="pow-underflow-promotes-bigreal"),
@@ -155,8 +155,8 @@ def _eval(expr: str) -> object:
         param("10^{19}", "BigInt", "1" + "0" * 19, id="pow-ten-19-exact"),
         param("3^{40}", "BigInt", "12157665459056928801", id="pow-three-40-exact"),
         param("(1/3)^{-40}", "BigReal", "1.215766545905693e+19", id="pow-third-neg-40-exact"),
-        param("intdiv(1e19,1)", "BigReal", "1e+19", id="intdiv-past-i64-widens"),
-        param("intdiv(1e300,1)", "BigReal", "1e+300", id="intdiv-huge-widens"),
+        param("intdiv(1e19,1)", "BigInt", "1" + "0" * 19, id="intdiv-past-i64-widens"),
+        param("intdiv(1e300,1)", "BigInt", "1" + "0" * 300, id="intdiv-huge-widens"),
         param(
             "intdiv(9223372036854775807,1)",
             "int",
@@ -223,7 +223,7 @@ def _eval(expr: str) -> object:
             0.7853981633974483,
             id="atan-of-intdiv",
         ),
-        param("intdiv(1e19,3)", "BigReal", "3.333333333333333e+18", id="intdiv-past-i64-third"),
+        param("intdiv(1e19,3)", "int", "3333333333333333333", id="intdiv-past-i64-third"),
         param("intdiv(7,2)", "int", "3", id="intdiv-small-stays-int"),
         param("intdiv(-7,2)", "int", "-3", id="intdiv-negative-truncates"),
         param(
@@ -283,7 +283,7 @@ def _eval(expr: str) -> object:
             id="atanh-of-tiny-quotient",
         ),
         param("cbrt(3^{42})", "int", "4782969", id="cbrt-of-power-past-i64"),
-        param("atan(intdiv(1e16,1))", "BigReal", "1.57079632679489", id="atan-of-wide-intdiv"),
+        param("atan(intdiv(1e16,1))", "float", 1.5707963267948966, id="atan-of-wide-intdiv"),
         param(
             "atan(10000000000000000000)",
             "BigReal",
@@ -335,10 +335,10 @@ def _eval(expr: str) -> object:
         param("1e17!", "BigReal", "inf", id="factorial-overflows-to-inf"),
         param("e^{10^{20}}", "BigReal", "inf", id="e-pow-overflows-to-inf"),
         param("10^309 + e", "BigReal", "e+309", id="bigreal-promotes-e"),
-        # An exact division is an ordinary mod result, not an underflow, so it stays a double.
-        param("mod(93e0,3)", "float", 0.0, id="mod-exact-division-stays-float"),
-        param("mod(93e0,31)", "float", 0.0, id="mod-exact-division-large-divisor"),
-        param("mod(92e0,3)", "float", 2.0, id="mod-remainder-stays-float"),
+        # A whole literal is the integer it writes (#352), so its mod is exact.
+        param("mod(93e0,3)", "Rational", "0", id="mod-exact-division-of-scientific-integer"),
+        param("mod(93e0,31)", "Rational", "0", id="mod-exact-division-large-divisor"),
+        param("mod(92e0,3)", "Rational", "2", id="mod-remainder-of-scientific-integer"),
         # A close paren typed before its open one is skipped: the infix trig reads only its operand.
         param("sin 2 )", "float", 0.9092974268256817, id="infix-sin-before-stray-close-paren"),
         param(
@@ -349,9 +349,6 @@ def _eval(expr: str) -> object:
         ),
         # fmod of two doubles is exact in the subnormal band too: a rerun would read other numbers.
         param("mod(1e0,1e-308)", "float", 3.198766609527795e-309, id="mod-subnormal-stays-float"),
-        param(
-            "mod(1e100,3e-308)", "float", 4.54991815026174e-309, id="mod-wide-quotient-stays-float"
-        ),
         param("ln(1)", "float", 0.0, id="ln-one-stays-float"),
         param("ln(2)-ln(2)", "float", 0.0, id="equal-transcendentals-stay-float"),
         # ----------------------------
@@ -433,13 +430,8 @@ def _eval(expr: str) -> object:
         param(r"\root{-10^{400}}{}", "BigComplex", "0+1e+200i", id="root-no-degree-huge-negative"),
         param("(-4e400)⌄4", "BigComplex", "1e+100+1e+100i", id="root-degree-four-huge-negative"),
         param("(-4e400)⌄(-2)", "BigComplex", "0-5e-201i", id="root-negative-degree-huge-negative"),
-        param("(-4e400)⌄0.5", "BigReal", "1.6e+801", id="root-half-degree-huge-negative"),
-        param(
-            "(-1e400)⌄2.5",
-            "BigReal",
-            "1e+160",
-            id="root-fractional-degree-huge-negative",
-        ),
+        param("(-4e400)⌄0.5", "BigInt", "16" + "0" * 800, id="root-half-degree-huge-negative"),
+        param("(-1e400)⌄2.5", "BigInt", "1" + "0" * 160, id="root-fractional-degree-huge-negative"),
         param(
             "ln(-1e400)",
             "BigComplex",
@@ -455,9 +447,15 @@ def _eval(expr: str) -> object:
             "1328.771237954945+4.532360141827194i",
             id="log-base-two-huge-negative-bigreal",
         ),
-        param("(-8e399)⌄3", "BigReal", "-2e+133", id="root-odd-degree-huge-negative-stays-real"),
-        param("(-1e400)⌄(1/3)", "BigReal", "-1e+1200", id="root-reciprocal-degree-huge-negative"),
-        param("(1e400)⌄(1/3)", "BigReal", "1e+1200", id="root-reciprocal-degree-huge-positive"),
+        param(
+            "(-8e399)⌄3", "BigInt", "-2" + "0" * 133, id="root-odd-degree-huge-negative-stays-real"
+        ),
+        param(
+            "(-1e400)⌄(1/3)", "BigInt", "-1" + "0" * 1200, id="root-reciprocal-degree-huge-negative"
+        ),
+        param(
+            "(1e400)⌄(1/3)", "BigInt", "1" + "0" * 1200, id="root-reciprocal-degree-huge-positive"
+        ),
         param(
             "(-π)⌄(1/3)", "float", -31.006276680299816, id="root-reciprocal-degree-negative-double"
         ),
@@ -759,7 +757,8 @@ def _eval(expr: str) -> object:
         param("mod(7/2,-1/3)", "Rational", "1/6", id="mod-negative-divisor"),
         param("mod(-7/2,-1/3)", "Rational", "-1/6", id="mod-negative-both"),
         param("mod(3,1/2)", "Rational", "0", id="mod-exact-zero"),
-        param("mod(2^{5},1e1)", "float", 2.0, id="mod-small-power-by-double"),
+        param("mod(2^{5},1e1)", "Rational", "2", id="mod-small-power-by-integer-literal"),
+        param("mod(2^{5},100e-1)", "float", 2.0, id="mod-small-power-by-double"),
         param("mod(-(2^{-1}),3)", "Rational", "-1/2", id="mod-negated-power-value"),
         param("mod(0,1/3)", "Rational", "0", id="mod-zero-dividend"),
         param("mod(9223372036854775807,1/2)", "Rational", "0", id="mod-quotient-past-i64"),
@@ -1013,13 +1012,13 @@ def _eval(expr: str) -> object:
             "1+2.5",
             id="reduction-past-double-mean-imag-part-subnormal",
         ),
-        param("sum(1e308,1e308,-1e308,-1e308)", "float", 0.0, id="reduction-overflow-back-to-zero"),
-        param("var(1e308,1e308)", "float", 0.0, id="reduction-overflow-var-zero"),
-        param("std(1e308,1e308)", "float", 0.0, id="reduction-overflow-std-zero"),
+        param("sum(1e308,1e308,-1e308,-1e308)", "int", "0", id="reduction-overflow-back-to-zero"),
+        param("var(1e308,1e308)", "BigReal", "0", id="reduction-overflow-var-zero"),
+        param("std(1e308,1e308)", "BigReal", "0", id="reduction-overflow-std-zero"),
         param(
             "mean(1e308i,1e308i,-1e308i,-1e308i)",
-            "complex",
-            (0.0, 0.0),
+            "BigComplex",
+            "0+0i",
             id="reduction-overflow-mean-imag-zero",
         ),
         param(
@@ -1073,7 +1072,12 @@ def _eval(expr: str) -> object:
         param("var(1.5,1.5,1.5)", "float", 0.0, id="reduction-guard-var-constant"),
         param("min(0,1.5)", "float", 0.0, id="reduction-guard-min-zero-item"),
         param("median(-0.5,0.5)", "float", 0.0, id="reduction-guard-median-zero"),
-        param("max(1e308,1.7e308)", "float", 1.7e308, id="reduction-guard-max-near-double-max"),
+        param(
+            "max(1e308,1.7e308)",
+            "BigInt",
+            "17" + "0" * 307,
+            id="reduction-guard-max-near-double-max",
+        ),
         param(
             "sum(1e-320i,1e-320i)",
             "BigComplex",
@@ -1120,7 +1124,7 @@ def _eval(expr: str) -> object:
         param("gcd(7^{6148914691236517206},7)", "int", "7", id="gcd-power-past-bit-bound-seven"),
         param("lcm(0,2^{9223372036854775807})", "int", "0", id="lcm-zero-beside-power-past-bound"),
         param("gcd(4^{600.5},6)", "int", "2", id="gcd-power-whole-root-exponent"),
-        param("gcd(1e18*1.2345678901234567,100)", "int", "4", id="gcd-double-product-past-2-53"),
+        param("gcd(1e18*1.2345678901234567,100)", "int", "100", id="gcd-exact-product-past-2-53"),
         param("lcm(0,10^19)", "int", "0", id="lcm-zero-beside-bigreal"),
         param("lcm(2^{16000},3^{10000},0)", "int", "0", id="lcm-zero-after-step-past-bound"),
         param("gcd(2^{3})", "int", "8", id="gcd-power-token-alone"),
@@ -1160,18 +1164,6 @@ def _eval(expr: str) -> object:
             "complex",
             (0.0, 9007199254740992.0),
             id="two-53-imaginary-stays-complex",
-        ),
-        param(
-            "9007199254740993*1e0",
-            "float",
-            9007199254740992.0,
-            id="int-past-2-53-times-double-stays-double",
-        ),
-        param(
-            "9007199254740993+1e0",
-            "float",
-            9007199254740992.0,
-            id="int-past-2-53-plus-double-stays-double",
         ),
         param(
             "9007199254740993+1/2",
@@ -1502,10 +1494,211 @@ def _eval(expr: str) -> object:
         param("log(10^{20})", "int", "20", id="log-of-power-of-ten-past-i64"),
         param("log_{3}(3^{100}*3)", "int", "101", id="log-base-three-past-i64"),
         param("(log(10^{20}))!", "int", "2432902008176640000", id="factorial-of-whole-log"),
+        param(
+            "3400!",
+            "BigReal",
+            "3.907684657837143e+10532",
+            id="factorial-upper-half-past-bound",
+        ),
         param("nCr(100,50)", "BigInt", "100891344545564193334812497256", id="ncr-past-i64"),
         # Past 2^53 an integer takes the BigInt arm, a cast would drop its last digits; 5 does not.
         param("trunc(4611686018427387905)", "int", "4611686018427387905", id="trunc-past-2-53"),
         param("floor(5)", "float", 5.0, id="floor-of-int-stays-double"),
+        # A whole literal is the integer it writes, so these give that integer's exact type (#352).
+        param("(1e300)⌄3", "BigInt", "1" + "0" * 100, id="root-cube-1e300"),
+        param("(-1e300)⌄3", "BigInt", "-1" + "0" * 100, id="root-cube-minus-1e300"),
+        param("(1e300)⌄(-3)", "BigReal", "1e-100", id="root-minus-cube-1e300"),
+        param("(1e100)⌄7", "BigReal", "193069772888325", id="root-seventh-1e100"),
+        param(
+            "(1.7976931348623157e308)⌄2",
+            "BigReal",
+            "1.34078079299426e+154",
+            id="root-square-double-max",
+        ),
+        param(
+            "(4.042789004645595e299)⌄2", "BigReal", "6.358293013573372e+149", id="root-square-4e299"
+        ),
+        param(
+            "(4.5699183073566334e170)⌄4",
+            "BigReal",
+            "4.623566508069751e+42",
+            id="root-midpoint-fourth",
+        ),
+        param("mod(9e400,3e400)", "int", "0", id="mod-exact-division"),
+        param("intdiv(9e400,3e400)", "int", "3", id="intdiv-exact-division"),
+        param("mod(1e400,1e399)", "int", "0", id="mod-exact-division-power-of-ten"),
+        param("intdiv(1e400,1e399)", "int", "10", id="intdiv-exact-division-power-of-ten"),
+        param("trunc(9e400/3e400)", "float", 3.0, id="trunc-exact-quotient"),
+        param("floor(9e400/3e400)", "float", 3.0, id="floor-exact-quotient"),
+        param("ceil(9e400/3e400)", "float", 3.0, id="ceil-exact-quotient"),
+        param(
+            "(-8)^{9e400/3e400}", "Rational", "-512", id="pow-negative-base-exact-quotient-exponent"
+        ),
+        param("3^{40}-12157665459056928801", "int", "0", id="pow-past-i64-exact"),
+        param("9223372036854775807+2-9223372036854775809", "int", "0", id="add-past-i64-exact"),
+        param(
+            "-9223372036854775807-2+9223372036854775809", "int", "0", id="sub-past-i64-min-exact"
+        ),
+        param("3037000500*3037000500-9223372037000250000", "int", "0", id="mul-past-i64-exact"),
+        param("(-3)^{41}+36472996377170786403", "int", "0", id="pow-negative-past-i64-exact"),
+        param("7^{23}-27368747340080916343", "int", "0", id="pow-seven-23-exact"),
+        param(
+            "9223372036854775807*9223372036854775807-85070591730234615847396907784232501249",
+            "int",
+            "0",
+            id="mul-i64-max-squared-exact",
+        ),
+        param(
+            "3^{40}*3^{40}-147808829414345923316083210206383297601",
+            "int",
+            "0",
+            id="mul-past-i64-chain-exact",
+        ),
+        param(
+            "intdiv(-9223372036854775807-1,-1)-9223372036854775808",
+            "int",
+            "0",
+            id="intdiv-i64-min-by-minus-one-exact",
+        ),
+        param("intdiv(1e19,3)-3333333333333333333", "Rational", "0", id="intdiv-past-i64-exact"),
+        param(
+            "intdiv(-1e19,3)+3333333333333333333",
+            "Rational",
+            "0",
+            id="intdiv-negative-past-i64-exact",
+        ),
+        param("3037000500²-9223372037000250000", "int", "0", id="sqr-past-i64-diff"),
+        param("21!-51090942171709440000", "int", "0", id="factorial-21-diff"),
+        param("22!-1124000727777607680000", "int", "0", id="factorial-22-diff"),
+        param("25!-15511210043330985984000000", "int", "0", id="factorial-25-diff"),
+        param("Γ(23)-1124000727777607680000", "int", "0", id="gamma-23-diff"),
+        param("sqr(3037000500)-9223372037000250000", "int", "0", id="sqr-call-past-i64-diff"),
+        param("3486784401³-42391158275216203514294433201", "int", "0", id="cube-past-i64-diff"),
+        param("⏨23-100000000000000000000000", "int", "0", id="pow10-23-diff"),
+        param("⏨30-1000000000000000000000000000000", "int", "0", id="pow10-30-diff"),
+        param(
+            "-(-9223372036854775807-1)+1-9223372036854775809", "int", "0", id="negate-i64-min-diff"
+        ),
+        param("(1e300*0)⌄3", "Rational", "0", id="root-cube-zero-radicand"),
+        param(
+            "100000000001234567890-1.0000000000123456789e20",
+            "int",
+            "0",
+            id="scientific-past-double-digits-diff",
+        ),
+        param("lcm(10^19+2,4)-20000000000000000004", "int", "0", id="lcm-bigreal-past-int64-diff"),
+        param(
+            "gcd(3^200,3^100)-515377520732011331036461129765621272702107522001",
+            "int",
+            "0",
+            id="gcd-power-tokens-three-diff",
+        ),
+        param(
+            "lcm(10^30+1,10^30+3)-1000000000000000000000000000004000000000000000000000000000003",
+            "int",
+            "0",
+            id="lcm-sixty-one-digits-diff",
+        ),
+        param(
+            "gcd(-9223372036854775807-1)-9223372036854775808",
+            "int",
+            "0",
+            id="gcd-int64-min-alone-diff",
+        ),
+        param(
+            "lcm(-9223372036854775807-1,1)-9223372036854775808",
+            "int",
+            "0",
+            id="lcm-int64-min-with-one-diff",
+        ),
+        param(
+            "gcd(-9223372036854775807-1,0)-9223372036854775808",
+            "int",
+            "0",
+            id="gcd-int64-min-with-zero-diff",
+        ),
+        param(
+            "lcm(10^12,10^12+1)-1000000000001000000000000",
+            "int",
+            "0",
+            id="lcm-int64-past-uint64-diff",
+        ),
+        param(
+            "lcm(9223372036854775807,2)-18446744073709551614",
+            "int",
+            "0",
+            id="lcm-past-int64-max-inside-uint64-diff",
+        ),
+        param(
+            "lcm(2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53)-32589158477190044730",
+            "int",
+            "0",
+            id="lcm-primes-hand-over-diff",
+        ),
+        param("mod(1e400,7)", "int", "4", id="mod-literal-held-whole"),
+        param("mod(2e4932,7)", "int", "2", id="mod-literal-held-whole-at-the-bit-bound"),
+        param("mod(1e400,3e400)-1e400", "int", "0", id="mod-literal-by-wider-literal-diff"),
+        param(
+            "mod(-1e400,3e400)+1e400", "int", "0", id="mod-negative-literal-by-wider-literal-diff"
+        ),
+        param("mod(1e100,1e400)", "BigInt", "1" + "0" * 100, id="mod-power-of-ten-by-wider-power"),
+        param("sum(1e308,1e308)", "BigInt", "2" + "0" * 308, id="reduction-past-double-sum"),
+        param("prod(1e200,1e200)", "BigInt", "1" + "0" * 400, id="reduction-past-double-prod"),
+        param(
+            "sum(-1e308,-1e308)",
+            "BigInt",
+            "-2" + "0" * 308,
+            id="reduction-past-double-sum-negative",
+        ),
+        param(
+            "sum(1e308,1e308,-1e308)",
+            "BigInt",
+            "1" + "0" * 308,
+            id="reduction-past-double-sum-back-in-range",
+        ),
+        param(
+            "sum(1.7976931348623157e308,1e292)",
+            "BigInt",
+            "17976931348623158" + "0" * 292,
+            id="reduction-past-double-sum-just-past-max",
+        ),
+        param(
+            "sum(1e308,1e308,9223372036854775807)",
+            "BigInt",
+            "2" + "0" * 289 + "9223372036854775807",
+            id="reduction-past-double-sum-with-int64",
+        ),
+        param(
+            "median(1.7e308,1.7e308)",
+            "BigInt",
+            "17" + "0" * 307,
+            id="reduction-past-double-median-pair",
+        ),
+        param(
+            "median(1e308,1.7e308)",
+            "BigInt",
+            "135" + "0" * 306,
+            id="reduction-past-double-median-mean-pair",
+        ),
+        param(
+            "sum(1e200,1e308,1e308,-1e308,-1e308)",
+            "BigInt",
+            "1" + "0" * 200,
+            id="reduction-wide-sum-keeps-term-before-overflow",
+        ),
+        param(
+            "1÷(1÷(12000000000000000000÷2))-6000000000000000000",
+            "Rational",
+            "0",
+            id="double-recip-repeating-303",
+        ),
+        param("mod(1" + "0" * 84 + "1,7)", "int", "4", id="mod-literal-literal-past-int64"),
+        param(
+            "sin(1" + "0" * 84 + "1)",
+            "BigReal",
+            "0.956377503043158",
+            id="sin-literal-literal-past-int64",
+        ),
     ],
 )
 def test_native_eval_golden(expr: str, expected_type: str, expected_value: object) -> None:
@@ -1697,62 +1890,14 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("cosh(1/10^{400})", "1", id="cosh-of-bigreal-below-double"),
         param("tanh(10^{400})", "1", id="tanh-of-bigreal-past-double"),
         # Big literals reach the BigReal arm, where an exact quotient came out a unit short.
-        param("mod(9e400,3e400)", "0", id="mod-exact-division"),
-        param("intdiv(9e400,3e400)", "3", id="intdiv-exact-division"),
-        param("mod(1e400,1e399)", "0", id="mod-exact-division-power-of-ten"),
-        param("intdiv(1e400,1e399)", "10", id="intdiv-exact-division-power-of-ten"),
         # The integer extractions read BigReal's internal digits, past the precision it
         # advertises, so an exact quotient used to come out a unit short.
-        param("trunc(9e400/3e400)", "3", id="trunc-exact-quotient"),
-        param("floor(9e400/3e400)", "3", id="floor-exact-quotient"),
-        param("ceil(9e400/3e400)", "3", id="ceil-exact-quotient"),
         # Not only after a division: a multiplication chain leaves the same residue.
         param("trunc((1e400/3)*3/1e400)", "1", id="trunc-exact-product"),
         param("floor((1e400/7)*7/1e400)", "1", id="floor-exact-product"),
-        param("(-8)^{9e400/3e400}", "-512", id="pow-negative-base-exact-quotient-exponent"),
         param("(-8)^{(1e400/3)*3/1e400}", "-8", id="pow-negative-base-exact-product-exponent"),
         # A result past int64 is exact; str shows 16 digits, so a longer value is checked by a
         # difference.
-        param(
-            "3^{40}-12157665459056928801",
-            "0",
-            id="pow-past-i64-exact",
-        ),
-        param(
-            "9223372036854775807+2-9223372036854775809",
-            "0",
-            id="add-past-i64-exact",
-        ),
-        param(
-            "-9223372036854775807-2+9223372036854775809",
-            "0",
-            id="sub-past-i64-min-exact",
-        ),
-        param(
-            "3037000500*3037000500-9223372037000250000",
-            "0",
-            id="mul-past-i64-exact",
-        ),
-        param(
-            "(-3)^{41}+36472996377170786403",
-            "0",
-            id="pow-negative-past-i64-exact",
-        ),
-        param(
-            "7^{23}-27368747340080916343",
-            "0",
-            id="pow-seven-23-exact",
-        ),
-        param(
-            "9223372036854775807*9223372036854775807-85070591730234615847396907784232501249",
-            "0",
-            id="mul-i64-max-squared-exact",
-        ),
-        param(
-            "3^{40}*3^{40}-147808829414345923316083210206383297601",
-            "0",
-            id="mul-past-i64-chain-exact",
-        ),
         param(
             "9223372036854775807/(1/2)-18446744073709551614",
             "0",
@@ -1767,46 +1912,19 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("27^{-41/3}-3^{-41}", "0", id="pow-exact-root-denominator-past-i64-diff"),
         param("(8/27)^{70/3}-(2/3)^{70}", "0", id="pow-exact-root-fraction-past-i64-diff"),
         param("(9/4)^{81/2}-(3/2)^{81}", "0", id="pow-exact-root-fraction-numerator-past-i64-diff"),
-        param(
-            "intdiv(-9223372036854775807-1,-1)-9223372036854775808",
-            "0",
-            id="intdiv-i64-min-by-minus-one-exact",
-        ),
-        param("intdiv(1e19,3)-3333333333333333333", "0", id="intdiv-past-i64-exact"),
-        param("intdiv(-1e19,3)+3333333333333333333", "0", id="intdiv-negative-past-i64-exact"),
-        param("3037000500²-9223372037000250000", "0", id="sqr-past-i64-diff"),
-        param("21!-51090942171709440000", "0", id="factorial-21-diff"),
-        param("22!-1124000727777607680000", "0", id="factorial-22-diff"),
-        param("25!-15511210043330985984000000", "0", id="factorial-25-diff"),
-        param("Γ(23)-1124000727777607680000", "0", id="gamma-23-diff"),
-        param("sqr(3037000500)-9223372037000250000", "0", id="sqr-call-past-i64-diff"),
-        param("3486784401³-42391158275216203514294433201", "0", id="cube-past-i64-diff"),
-        param("⏨23-100000000000000000000000", "0", id="pow10-23-diff"),
-        param("⏨30-1000000000000000000000000000000", "0", id="pow10-30-diff"),
         param("⏨(-23)*⏨23", "1", id="pow10-neg-times-pos"),
         param(
             "(1/922337203685477580)%*922337203685477580",
             "0.01",
             id="percent-denominator-past-i64",
         ),
-        param(
-            "-(-9223372036854775807-1)+1-9223372036854775809",
-            "0",
-            id="negate-i64-min-diff",
-        ),
         param("(10^300)⌄(-3)-10^(-100)", "0", id="root-minus-cube-1e300-diff"),
         param("(2*10^300)⌄3", "1.259921049894873e+100", id="root-cube-2e300"),
         param("(3*10^400)⌄7", "1.625613593056498e+57", id="root-seventh-3e400"),
-        param("(1e300*0)⌄3", "0", id="root-cube-zero-radicand"),
         param(
             "0.1234567890123456789012*10^22-1234567890123456789012",
             "0",
             id="decimal-past-double-digits-diff",
-        ),
-        param(
-            "100000000001234567890-1.0000000000123456789e20",
-            "0",
-            id="scientific-past-double-digits-diff",
         ),
         param(
             "1.2345678901234E-320",
@@ -1817,41 +1935,6 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             "1.2345678901234e-320",
             "1.2345678901234e-320",
             id="subnormal-lowercase-e-past-subnormal-digits",
-        ),
-        param("lcm(10^19+2,4)-20000000000000000004", "0", id="lcm-bigreal-past-int64-diff"),
-        param(
-            "gcd(3^200,3^100)-515377520732011331036461129765621272702107522001",
-            "0",
-            id="gcd-power-tokens-three-diff",
-        ),
-        param(
-            "lcm(10^30+1,10^30+3)-1000000000000000000000000000004000000000000000000000000000003",
-            "0",
-            id="lcm-sixty-one-digits-diff",
-        ),
-        param(
-            "gcd(-9223372036854775807-1)-9223372036854775808", "0", id="gcd-int64-min-alone-diff"
-        ),
-        param(
-            "lcm(-9223372036854775807-1,1)-9223372036854775808",
-            "0",
-            id="lcm-int64-min-with-one-diff",
-        ),
-        param(
-            "gcd(-9223372036854775807-1,0)-9223372036854775808",
-            "0",
-            id="gcd-int64-min-with-zero-diff",
-        ),
-        param("lcm(10^12,10^12+1)-1000000000001000000000000", "0", id="lcm-int64-past-uint64-diff"),
-        param(
-            "lcm(9223372036854775807,2)-18446744073709551614",
-            "0",
-            id="lcm-past-int64-max-inside-uint64-diff",
-        ),
-        param(
-            "lcm(2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53)-32589158477190044730",
-            "0",
-            id="lcm-primes-hand-over-diff",
         ),
         param("e^{-10^{20}}", "0", id="e-neg-huge"),
         # A dividend past 10^72 read from its tokens: a power, a factorial or a literal held whole.
@@ -1869,12 +1952,8 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("mod(2^{300},2.5)", "1", id="mod-power-by-decimal"),
         param("mod(10^{72},7)", "1", id="mod-power-at-the-line"),
         param("\\sum_{n=1}^{3} mod(10^{n+80},7)", "15", id="mod-power-in-an-iterated-body"),
-        param("mod(1e400,7)", "4", id="mod-literal-held-whole"),
-        param("mod(2e4932,7)", "2", id="mod-literal-held-whole-at-the-bit-bound"),
         param("mod(10^{71},1/10)", "0", id="mod-exact-quotient-past-the-line"),
         param("mod(1,1e-400)", "0", id="mod-exact-quotient-of-literals-past-the-line"),
-        param("mod(1e400,3e400)-1e400", "0", id="mod-literal-by-wider-literal-diff"),
-        param("mod(-1e400,3e400)+1e400", "0", id="mod-negative-literal-by-wider-literal-diff"),
         param("mod(2^{300},2e0)", "0", id="mod-power-by-whole-double"),
         param(
             "mod(2^{300},3^{100})-246601654656616169594743387163586554207851467166",
@@ -1882,7 +1961,6 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             id="mod-power-by-power-diff",
         ),
         param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
-        param("mod(1e100,1e400)", "1e100", id="mod-double-past-the-line-keeps-its-arm"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -1943,8 +2021,6 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("trunc(10^{60}+1/2)", "1" + "0" * 60, id="trunc-half-past-promised-digits"),
         param("floor(10^{60}+1/2)", "1" + "0" * 60, id="floor-half-past-promised-digits"),
         param("ceil(10^{60}+1/2)", "1" + "0" * 59 + "1", id="ceil-half-past-promised-digits"),
-        param("sum(1e308,1e308)", "2e308", id="reduction-past-double-sum"),
-        param("prod(1e200,1e200)", "1e400", id="reduction-past-double-prod"),
         param("prod(1e-200,1e-200)", "1e-400", id="reduction-past-double-prod-underflow"),
         param(
             "prod(2^{16384},2)",
@@ -1964,21 +2040,7 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             "4611686018427387906",
             id="reduction-mean-literals-past-2-53",
         ),
-        param("sum(-1e308,-1e308)", "-2e308", id="reduction-past-double-sum-negative"),
-        param("sum(1e308,1e308,-1e308)", "1e308", id="reduction-past-double-sum-back-in-range"),
-        param(
-            "sum(1.7976931348623157e308,1e292)",
-            "1.7976931348623158e308",
-            id="reduction-past-double-sum-just-past-max",
-        ),
-        param(
-            "sum(1e308,1e308,9223372036854775807)",
-            "2e308",
-            id="reduction-past-double-sum-with-int64",
-        ),
         param("mean(1e308,1e308)", "1e308", id="reduction-past-double-mean"),
-        param("median(1.7e308,1.7e308)", "1.7e308", id="reduction-past-double-median-pair"),
-        param("median(1e308,1.7e308)", "1.35e308", id="reduction-past-double-median-mean-pair"),
         param("var(1e200,-1e200)", "2e400", id="reduction-past-double-var"),
         param("varp(1e200,-1e200)", "1e400", id="reduction-past-double-varp"),
         param("var(1e-200,-1e-200)", "2e-400", id="reduction-past-double-var-underflow"),
@@ -1995,11 +2057,6 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("sum(1e-308,1,-1,1e-308)", "2e-308", id="reduction-wide-sum-keeps-two-small-terms"),
         param(
             "mean(1,1e-307,-1,0,0,0,0,0,0,0)", "1e-308", id="reduction-wide-mean-keeps-small-term"
-        ),
-        param(
-            "sum(1e200,1e308,1e308,-1e308,-1e308)",
-            "1e200",
-            id="reduction-wide-sum-keeps-term-before-overflow",
         ),
     ],
 )
@@ -2095,11 +2152,6 @@ def test_bigcomplex_exact_held_digits(expr: str, expected: str) -> None:
     ("expr", "expected"),
     [
         param("(1024÷9223372036854775808)⁻¹-9007199254740992", "0", id="recip-quotient-303"),
-        param(
-            "1÷(1÷(12000000000000000000÷2))-6000000000000000000",
-            "0",
-            id="double-recip-repeating-303",
-        ),
         param("(1÷(2^{63}))-(2^{63})^{-1}", "0", id="pow-neg-one-303"),
         param("(5^{20})^{-2}-(1÷(5^{40}))", "0", id="pow-neg-two-303"),
         param("(2^{63})⌄(-1)-(1÷2^{63})", "0", id="root-neg-one-303"),
@@ -2384,8 +2436,8 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
         ),
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
-        param("sum((1e308,1),(1e308,1))", "(2e+308, 2)", id="sum-point-past-double-max"),
-        param("prod((1e200,2),(1e200,3))", "(1e+400, 6)", id="prod-point-past-double-max"),
+        param("sum((1e308,1),(1e308,1))", "(2e308, 2)", id="sum-point-past-double-max"),
+        param("prod((1e200,2),(1e200,3))", "(1e400, 6)", id="prod-point-past-double-max"),
         param("mean((1e308,1),(1e308,1))", "(1e+308, 1)", id="mean-point-past-double-max"),
         param("mean((5e-324,1),(0,1))", "(2.5e-324, 1)", id="mean-point-part-underflow"),
         param(
@@ -2417,11 +2469,7 @@ class RootCase:
 
 # Not in the golden table: its pytest.approx accepts a result several ulps off.
 ROOT_CASES = [
-    RootCase("(1e300)⌄3", 1e100, 0, "root-cube-1e300"),
-    RootCase("(-1e300)⌄3", -1e100, 0, "root-cube-minus-1e300"),
     RootCase("(1e-300)⌄3", 1e-100, 0, "root-cube-1e-minus-300"),
-    RootCase("(1e300)⌄(-3)", 1e-100, 0, "root-minus-cube-1e300"),
-    RootCase("(1e100)⌄7", 193069772888325.03, 0, "root-seventh-1e100"),
     RootCase("9223372036854775807⌄3", 2097152.0, 0, "root-cube-i64-max"),
     RootCase("123456789⌄9", 7.926057519414248, 0, "root-ninth-123456789"),
     RootCase("109889063671⌄3", 4789.80858033901, 0, "root-integer-degree-correctly-rounded"),
@@ -2460,9 +2508,6 @@ ROOT_CASES = [
     RootCase("(2.5)⌄4", 1.2574334296829355, 0, "root-fourth-two-and-half"),
     RootCase("17⌄6", 1.6035216215125492, 0, "root-sixth-seventeen"),
     RootCase("(-2)⌄3", -1.2599210498948732, 0, "root-cube-minus-two"),
-    RootCase("(1.7976931348623157e308)⌄2", 1.3407807929942596e154, 0, "root-square-double-max"),
-    RootCase("(4.042789004645595e299)⌄2", 6.358293013573371e149, 0, "root-square-4e299"),
-    RootCase("(4.5699183073566334e170)⌄4", 4.623566508069751e42, 0, "root-midpoint-fourth"),
     RootCase(
         "(7.476256816597498e-159)⌄(-4)", 3.4007832048414286e39, 0, "root-midpoint-minus-fourth"
     ),
@@ -2638,6 +2683,13 @@ ROOT_CASES = [
     RootCase("cbrt((e))", 1.3956124250860895, 0, "e-cbrt-call-paren"),
     RootCase("e^{709.5}", 1.3549863193146328e308, 0, "e-pow-past-the-range-rule"),
     RootCase("e^{-708}", 3.307553003638408e-308, 0, "e-pow-minus-708"),
+    # #240: an integer past 2^53 next to a double the user wrote stays that double.
+    RootCase(
+        "9007199254740993*1e-1", 900719925474099.2, 0, "int-past-2-53-times-double-stays-double"
+    ),
+    RootCase(
+        "9007199254740993+1e-1", 9007199254740992.0, 0, "int-past-2-53-plus-double-stays-double"
+    ),
     RootCase("-e^{2}", -7.38905609893065, 0, "e-pow-negated"),
     RootCase("e⁻¹", 0.36787944117144233, 0, "e-recip"),
     RootCase("√e", 1.6487212707001282, 0, "e-sqrt-sign"),
@@ -2895,11 +2947,10 @@ class TestRational:
                 "(9007199255125041)^(900719925570883/455875633794574)",
                 id="pow-base-past-2-53-two-ulps",
             ),
-            param("mod(1" + "0" * 84 + "1,7)", id="mod-literal-past-held-digits"),
             param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
-            param("sin(1" + "0" * 84 + "1)", id="sin-literal-past-held-digits"),
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
+            param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
         ],
     )
     def test_raises_needs_multiprecision(self, expr: str) -> None:
@@ -3306,16 +3357,6 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
-        # A double that is whole turns: its zero is exact, not an underflow to rerun in BigReal.
-        param(
-            "sin(360*2e0^{250})",
-            calc_native.AngleUnit.DEG,
-            0.0,
-            id="sin-deg-double-whole-turns-past-boost-line",
-        ),
-        param(
-            "sin(360*2e0^{100})", calc_native.AngleUnit.DEG, 0.0, id="sin-deg-double-whole-turns"
-        ),
     ],
 )
 def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expected: float) -> None:
@@ -3356,6 +3397,8 @@ TRIG_BIG_CASES = [
     TrigBigCase("sin(4611686018427387905)", _RAD, "-0.97830074185441864170", "sin-int-past-2-53"),
     TrigBigCase("sin(2^{62}+1)", _RAD, "-0.97830074185441864170", "sin-sum-past-2-53"),
     TrigBigCase("sin(-9223372036854775807-1)", _DEG, "-0.13917310096006544411", "sin-deg-i64-min"),
+    TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
+    TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),
     TrigBigCase("sin(10^{60}/7)", _RAD, "0.9343477830937441", "sin-fraction-under-the-line"),
     TrigBigCase("sin(3^{40})", _RAD, "-0.60798103853538672651", "sin-past-int64"),
     TrigBigCase("sin(10^{75})", _RAD, "0.989151225168429", "sin-power-past-the-line"),

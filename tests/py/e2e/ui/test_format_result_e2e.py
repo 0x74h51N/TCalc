@@ -55,14 +55,14 @@ FORMAT_CASES = [
     pytest.param(
         FormatCase(_list([1000000, 2, 3]), False, "[1000000, 2, 3]"), id="collection-keeps-commas"
     ),
-    pytest.param(FormatCase(_eval("[2, 9e400]"), False, "[2, 9e+400]"), id="list-of-bigreal"),
+    pytest.param(FormatCase(_eval("[2, 9e400]"), False, "[2, 9e400]"), id="list-of-bigint"),
     pytest.param(FormatCase(_eval("(2.5, 1e400)"), False, "(2.5, 1e+400)"), id="point-of-bigreal"),
     pytest.param(FormatCase(_eval("[sqrt(-1), 2]"), False, "[i, 2]"), id="list-of-complex"),
     pytest.param(
         FormatCase(
             _eval("[" + ",".join(["9e400"] * 101) + "]"),
             False,
-            "[9e+400, 9e+400, 9e+400, 9e+400, ..., 9e+400, 9e+400]",
+            "[9e400, 9e400, 9e400, 9e400, ..., 9e400, 9e400]",
         ),
         id="list-past-preview-cap",
     ),
