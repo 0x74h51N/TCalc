@@ -49,10 +49,10 @@ BigReal cpp_rat_to_big(const CppRat &r);
 
 /// Sum_{n=a}^{b} p(n) for polynomial p with coefficients [c0..cd] (low degree first).
 std::optional<Scalar>
-faulhaber_sum(const std::vector<Scalar> &coeffs, std::int64_t a, std::int64_t b);
+faulhaber_sum(const std::vector<Scalar> &coeffs, const BigInt &a, const BigInt &b);
 
 /// The same sum for rational-only coefficients, which stay exact and cannot decline.
-CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, std::int64_t a, std::int64_t b);
+CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const BigInt &b);
 
 /// The span's value as a Scalar (coefficient, symbols, residual) when it is variable-free, or
 /// nullopt when it does not classify. Runs the closed forms' own walk with an empty bound
@@ -63,8 +63,9 @@ std::optional<Scalar> scalar_of_tokens(std::span<const parser::Token> rpn);
 /// The scalar as t half turns, so the angle is pi*t, or nullopt when it is not one. Radians
 /// accept only a rational multiple of pi, since a rational number of radians is an irrational
 /// number of half turns; degrees and grads accept only a plain rational and convert through the
-/// Calculator, which is where the 180 and 200 live.
-std::optional<Rational>
+/// Calculator, which is where the 180 and 200 live. Exact at any size (a phase of 10^{19}
+/// degrees).
+std::optional<CppRat>
 scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit unit);
 
 /// Matcher entry point: the closed-form Value, or nullopt (the caller then brute-forces).
@@ -72,8 +73,8 @@ std::optional<Value> try_closed_form(
     parser::LatexKind kind,
     std::span<const parser::Token> rpn,
     std::string_view var,
-    std::int64_t first,
-    std::int64_t last,
+    const BigInt &first,
+    const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit);
 

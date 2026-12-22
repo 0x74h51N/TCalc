@@ -952,14 +952,16 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 }
 
 /// A bound must be a whole number: 2.5 is an error, not a truncation.
-std::int64_t require_integer(const Value &v, std::string_view op_name) {
+BigInt require_integer(const Value &v, std::string_view op_name) {
+    if (const auto *n = std::get_if<BigInt>(&v))
+        return *n;
     if (const auto *b = std::get_if<BigReal>(&v))
         if (const auto i = calc_detail::whole_int64(*b))
-            return *i;
+            return BigInt(*i);
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));
-    return r->numerator();
+    return BigInt(r->numerator());
 }
 
 // On in production; a benchmark turns it off to force the brute-force path. Read once per
@@ -1021,8 +1023,8 @@ Value iterate(
         throw_invalid(errmsg::iterated_missing_upper(op_name));
 
     const auto [var, start_tokens] = peel_lower(tok.left, op_name);
-    const std::int64_t first = require_integer(eval_row(start_tokens, c, unit), op_name);
-    const std::int64_t last = require_integer(eval_row(tok.right, c, unit), op_name);
+    const BigInt first = require_integer(eval_row(start_tokens, c, unit), op_name);
+    const BigInt last = require_integer(eval_row(tok.right, c, unit), op_name);
 
     const bool is_sum = tok.kind == LatexKind::Sum;
     Value acc{Rational(is_sum ? 0 : 1)};
@@ -1063,10 +1065,11 @@ Value iterate(
     try {
         const OpId op = is_sum ? OpId::Add : OpId::Mul;
         std::int64_t steps = 0;
-        for (std::int64_t m = first; m <= last; ++m) {
+        // A BigInt counter counts a limit past int64 exactly.
+        for (BigInt m = first; m <= last; ++m) {
             if ((++steps & (kDeadlineCheckStride - 1)) == 0)
                 check_deadline(); // early-exit a runaway loop; amortized ~free
-            session_vars().set(var, Value{Rational(m)});
+            session_vars().set(var, tcalc::to_value(m));
             acc = apply(c, op, args_of(std::move(acc), eval_rpn(rpn, c, unit)), unit);
         }
     } catch (...) {

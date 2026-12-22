@@ -655,7 +655,9 @@ std::optional<Value> trig_from_tokens(
          arg.front().kind == TokenKind::Paren || arg.front().kind == TokenKind::Latex))
         if (const auto s = scalar_of_tokens(rpn_of(arg, scratch)))
             if (const auto t = scalar_half_turns(*s, c, Calculator::AngleUnit::RAD))
-                return at_half_turns(c, *fn, *t);
+                // A multiple of pi past int64 is #338's.
+                if (const auto r = to_rational(value_from_big_rational(*t)))
+                    return at_half_turns(c, *fn, *r);
     return angle_of(id, arg, c, unit);
 }
 
