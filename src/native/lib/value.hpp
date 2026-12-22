@@ -237,11 +237,10 @@ inline std::optional<std::int64_t> int64_of(const BigInt &n) {
     return n.convert_to<std::int64_t>();
 }
 
-/// An integer past the BigInt bound, which takes BigReal's path. Built on first use, so a throw
-/// reaches the caller, not the static initialization.
+/// An integer past the BigInt bound, which takes BigReal's path. Read from the top bit: comparing
+/// with the bound and its negation built 16385 bits on every call (39 ns). msb of zero throws.
 inline bool past_int_bound(const BigInt &n) {
-    static const BigInt kIntLimit = BigInt(1) << (kMaxIntBits + 1);
-    return n >= kIntLimit || n <= -kIntLimit;
+    return n != 0 && boost::multiprecision::msb(boost::multiprecision::abs(n)) > kMaxIntBits;
 }
 /// A BigReal whose integer would be past the bound, so none is built (1e1000000000).
 inline bool past_int_bound(const BigReal &x) {
