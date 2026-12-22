@@ -1154,10 +1154,14 @@ Value exact_angle_trig(
             boost::multiprecision::numerator(q), boost::multiprecision::denominator(q))
             .quot;
     const Value m = tcalc::to_value(whole);
-    const Value f = value_from_big_rational(q - CppRat(whole));
+    const Value sin_m = apply(calc, OpId::Sin, {m}, unit);
+    const CppRat frac = q - CppRat(whole);
+    // The fraction's trig in double would cut a BigReal whole part's digits at the 16th.
+    const Value f = std::holds_alternative<BigReal>(sin_m) ? Value{cpp_rat_to_big(frac)}
+                                                           : value_from_big_rational(frac);
     return angle_sum(
         is_sin,
-        apply(calc, OpId::Sin, {m}, unit),
+        sin_m,
         apply(calc, OpId::Cos, {m}, unit),
         apply(calc, OpId::Sin, {f}, unit),
         apply(calc, OpId::Cos, {f}, unit),
@@ -1195,8 +1199,11 @@ Value exact_slope_trig_sum(
     const Calculator &calc,
     Calculator::AngleUnit unit) {
     const BigInt count = b - a + 1;
+    // A slope of whole turns leaves the constant body: sin(k/2) is 0, and only an exact count of
+    // half turns says so (sin(180) in degrees reads as 1.2e-16).
+    const auto turns = scalar_half_turns(scalar_rational(k), calc, unit);
     Value total;
-    if (k == 0) {
+    if (turns && boost::multiprecision::denominator(CppRat(*turns / 2)) == 1) {
         total = apply(
             calc,
             OpId::Mul,
@@ -1239,14 +1246,14 @@ std::optional<Value> trig_sum(
     if (arg && arg->kind == ClosedTerm::Kind::Poly && arg->poly.size() == 2 &&
         scalar_is_rational(arg->poly[1]))
         return exact_slope_trig_sum(t, arg->poly[1].coeff, arg->poly[0], a, b, calc, unit);
+    const auto kphi = trig_arg_phi(t.trig_arg, var, calc, unit);
+    if (!kphi)
+        return std::nullopt;
     // A sampled slope rounds k*n as the limits grow; past int64 that is the multiprecision mode's.
     const auto lo = tcalc::int64_of(a);
     const auto hi = tcalc::int64_of(b);
     if (!lo || !hi)
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-    const auto kphi = trig_arg_phi(t.trig_arg, var, calc, unit);
-    if (!kphi)
-        return std::nullopt;
     const double c = unwrap(scalar_eval(t.c), "trig_sum: unresolvable coefficient");
     const double k = kphi->first;
     const double phi = kphi->second;
@@ -1327,12 +1334,18 @@ std::optional<Value> try_closed_form(
         }
         const std::vector<Scalar> coeffs =
             term->kind == ClosedTerm::Kind::Const ? std::vector<Scalar>{term->c} : term->poly;
-        const auto sum = faulhaber_sum(coeffs, first, last);
-        if (!sum)
-            return std::nullopt;
-        // The symbols over the exact rational part: one double would overflow where the rational
-        // part passes its range (\sum_{n=1}^{10^{400}} π*n).
-        return with_symbols(value_from_big_rational(sum->coeff), *sum, calc, unit);
+        // Each coefficient sums on its own, its symbols over its exact part: one double would
+        // overflow where a rational part passes its range (\sum_{n=1}^{10^{400}} (π*n+1)).
+        const auto term = [&](std::size_t i) {
+            std::vector<CppRat> one(i + 1);
+            one[i] = coeffs[i].coeff;
+            return with_symbols(
+                value_from_big_rational(faulhaber_sum(one, first, last)), coeffs[i], calc, unit);
+        };
+        Value total = term(0);
+        for (std::size_t i = 1; i < coeffs.size(); ++i)
+            total = apply(calc, OpId::Add, {total, term(i)}, unit);
+        return total;
     }
     // Prod: a var-free (constant) body closes to c^(last-first+1); a geometric one closes too,
     // since exponents add across a product: c*r^n multiplied over the range is c^count * r^E,
