@@ -1761,6 +1761,93 @@ def _eval(expr: str) -> object:
             "0.956377503043158",
             id="sin-literal-literal-past-int64",
         ),
+        param("mod(3^{200}*3,7)", "int", "6", id="bigint-mod-of-a-product-past-bigreal"),
+        param("mod(100!*7+3,7)", "int", "3", id="bigint-mod-of-a-factorial-sum"),
+        param(
+            "mod(2^{150}*2^{150},999999937)", "int", "868378523", id="bigint-mod-of-a-power-product"
+        ),
+        param("gcd(3^{100}*3^{100},6)", "int", "3", id="bigint-gcd-of-a-power-product"),
+        param(
+            "intdiv(3^{200}*3,3)",
+            "BigInt",
+            "265613988875874769338781322035779626829233452653394495974574961739092490901302182994384699044001",
+            id="bigint-intdiv-past-bigreal-digits",
+        ),
+        param("3^{200}/3^{199}", "int", "3", id="bigint-quotient-of-powers-narrows"),
+        param("1e16", "int", "10000000000000000", id="literal-1e16-is-an-integer"),
+        param("1e16+1", "Rational", "10000000000000001", id="literal-1e16-plus-one-stays-exact"),
+        param("1e20", "BigInt", "100000000000000000000", id="literal-1e20-is-a-bigint"),
+        param("1.5e19", "BigInt", "15000000000000000000", id="literal-dotted-whole-past-int64"),
+        param(
+            "10000000000000000000.0",
+            "BigInt",
+            "10000000000000000000",
+            id="literal-point-zero-past-int64",
+        ),
+        param("floor(1e20)", "BigInt", "100000000000000000000", id="floor-of-a-bigint-literal"),
+        param(
+            "9223372036854775807+1",
+            "BigInt",
+            "9223372036854775808",
+            id="int64-max-plus-one-is-a-bigint",
+        ),
+        param("2^{64}", "BigInt", "18446744073709551616", id="power-past-int64-is-a-bigint"),
+        param(
+            "100!",
+            "BigInt",
+            "93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000",
+            id="factorial-100-is-exact",
+        ),
+        param(
+            "123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890*10+1",
+            "BigInt",
+            "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901",
+            id="ninety-digit-literal-times-ten-plus-one",
+        ),
+        param(
+            "100!/3",
+            "BigInt",
+            "31108738481314717560566412952088900163571989421460540489530987965072533331076638536313821325385506095417899306942407919417061736972288000000000000000000000000",
+            id="factorial-over-a-divisor-is-exact",
+        ),
+        param(
+            "8^{100/3}",
+            "BigInt",
+            "1267650600228229401496703205376",
+            id="exact-fractional-power-past-int64",
+        ),
+        param("log(1e20)", "int", "20", id="log-of-a-bigint-literal-is-exact"),
+        param("mod(2^{150}*2^{150},1e1)", "int", "6", id="mod-of-a-power-product-by-1e1"),
+        param("mod(-2^{64},7)", "int", "-2", id="mod-of-a-negative-bigint"),
+        param("intdiv(-2^{64},3)", "int", "-6148914691236517205", id="intdiv-of-a-negative-bigint"),
+        param(
+            "-9223372036854775808", "int", "-9223372036854775808", id="int64-min-literal-is-an-int"
+        ),
+        param("1^{10^{30}}", "int", "1", id="one-to-a-bigint-power"),
+        param(
+            "\\sum_{n=1}^{1e16} n",
+            "BigInt",
+            "50000000000000005000000000000000",
+            id="sum-to-a-1e16-literal",
+        ),
+        param(
+            "\\sum_{n=1}^{10000000000000000000} n",
+            "BigInt",
+            "50000000000000000005000000000000000000",
+            id="sum-to-a-literal-past-int64",
+        ),
+        param(
+            "\\sum_{n=1}^{1.5e19} n",
+            "BigInt",
+            "112500000000000000007500000000000000000",
+            id="sum-to-a-dotted-literal-past-int64",
+        ),
+        param("10^{4000}", "BigInt", "1" + "0" * 4000, id="power-of-ten-within-the-bound"),
+        param(
+            "sin(1e20)", "BigReal", "-0.6452512852657808", id="sin-of-a-bigint-literal-is-bigreal"
+        ),
+        param("1.5e3", "Rational", "1500", id="literal-dotted-within-int64-stays-rational"),
+        param("1e-1", "float", 0.1, id="literal-negative-exponent-is-a-double"),
     ],
 )
 def test_native_eval_golden(expr: str, expected_type: str, expected_value: object) -> None:
@@ -2120,6 +2207,11 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param(
             "mean(1,1e-307,-1,0,0,0,0,0,0,0)", "1e-308", id="reduction-wide-mean-keeps-small-term"
         ),
+        param("10000000000000000000.5", "10000000000000000000.5", id="literal-fraction-past-int64"),
+        param("3^{40}*(1/3)", "4052555153018976267", id="power-times-a-fraction-stays-bigreal"),
+        param("1e20+1e-1", "100000000000000000000.1", id="bigint-plus-a-double-is-bigreal"),
+        param("10^{5000}", "1e5000", id="power-of-ten-past-the-bound-stays-bigreal"),
+        param("1e5000", "1e5000", id="literal-past-the-bound-stays-bigreal"),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -2202,6 +2294,7 @@ def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
         param(
             "mean[2^{62}+1,i]", "2305843009213693952.5+0.5i", id="reduction-int-past-2-53-beside-i"
         ),
+        param("2^{64}+i", "18446744073709551616+i", id="bigint-plus-i-is-bigcomplex"),
     ],
 )
 def test_bigcomplex_exact_held_digits(expr: str, expected: str) -> None:
@@ -2254,6 +2347,11 @@ def test_bigreal_exact_guard_limb_regression(expr: str, expected: str) -> None:
             "std(2e-162,-2e-162)",
             str(Context(prec=100).sqrt(Decimal("8e-324"))),
             id="reduction-past-double-std-subnormal-variance",
+        ),
+        param(
+            "100!/101",
+            str(Context(prec=100).divide(math.factorial(100), 101)),
+            id="factorial-over-a-non-divisor-stays-bigreal",
         ),
     ],
 )
@@ -2518,6 +2616,20 @@ def test_reduction_result_text(expr: str, written: str) -> None:
     from tcalc.ui.controller.utils import format_result
 
     assert format_result(_eval(expr)) == written
+
+
+@pytest.mark.parametrize(
+    "expr", [param("100!", id="factorial-100"), param("10^{20}", id="power-of-ten-past-int64")]
+)
+def test_bigint_result_text_reads_back(expr: str) -> None:
+    """The text written into the expression evaluates to the same integer."""
+    from tcalc.ui.controller.utils import format_result
+
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigInt)
+    back = _eval(format_result(out))
+    assert isinstance(back, calc_native.BigInt)
+    assert str(back) == str(out)
 
 
 @dataclass(frozen=True)
@@ -2985,6 +3097,7 @@ class TestRational:
             param("0^(-1/2)", id="zero-to-neg-fraction"),
             param("0⌄(-2)", id="zero-root-neg-degree"),
             param("mod(2^{300},0)", id="mod-power-by-zero"),
+            param("2^{64}/0", id="bigint-by-zero"),
         ],
     )
     def test_raises_math_error(self, expr: str) -> None:
@@ -3014,6 +3127,7 @@ class TestRational:
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
             param("\\sum_{n=1}^{10^{20}} sin(√(2)*n)", id="closed-trig-double-slope-past-int64"),
             param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
+            param("mod(2^{150}*2^{150},100e-1)", id="mod-power-product-by-a-double-ten"),
         ],
     )
     def test_raises_needs_multiprecision(self, expr: str) -> None:
