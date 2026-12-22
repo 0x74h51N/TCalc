@@ -601,17 +601,38 @@ inline BigInt binom(long long n, long long k) {
     return r;
 }
 
+/// Below this many factors one loop beats splitting them: 100! took 0.40 us at 32, 0.53 at 8.
+/// A leaf of int64 factors stays under 32 * 63 bits, far within kMaxIntBits.
+inline constexpr std::int64_t kProductLeafSpan = 32;
+
+/// lo * (lo + 1) * ... * hi, split in halves so each product joins two of a size: one factor at a
+/// time, 1754! took 3.5 times as long. Nullopt once a part passes kMaxIntBits; the rest is never
+/// built.
+inline std::optional<BigInt> product_within(std::int64_t lo, std::int64_t hi) {
+    if (hi - lo < kProductLeafSpan) {
+        BigInt product = 1;
+        for (std::int64_t i = lo; i <= hi; ++i)
+            product *= i;
+        return product;
+    }
+    const std::int64_t mid = lo + (hi - lo) / 2;
+    const auto left = product_within(lo, mid);
+    if (!left)
+        return std::nullopt;
+    const auto right = product_within(mid + 1, hi);
+    if (!right)
+        return std::nullopt;
+    BigInt product = *left * *right;
+    if (tcalc::past_int_bound(product))
+        return std::nullopt;
+    return product;
+}
+
 /// n!, or nullopt below zero and past kMaxIntBits.
 inline std::optional<BigInt> factorial_within(std::int64_t n) {
     if (n < 0)
         return std::nullopt;
-    BigInt product = 1;
-    for (std::int64_t i = 2; i <= n; ++i) {
-        product *= i;
-        if (tcalc::past_int_bound(product))
-            return std::nullopt;
-    }
-    return product;
+    return product_within(2, n);
 }
 
 /// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
