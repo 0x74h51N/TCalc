@@ -1014,6 +1014,55 @@ def _eval(expr: str) -> object:
         ),
         param("sum(1e308,1e308,-1e308,-1e308)", "int", "0", id="reduction-overflow-back-to-zero"),
         param("sum([2^{64},-2^{64}])", "int", "0", id="reduction-bigint-sum-back-within-int64"),
+        # A closed form past 2^53 stays exact: a rational slope's angles are reduced exactly (#352).
+        param(
+            "\\sum_{n=10^{20}+1}^{10^{20}+1} sin(n)",
+            "BigReal",
+            "0.294228171296185",
+            id="closed-trig-one-term-past-2-53",
+        ),
+        param(
+            "\\sum_{n=1}^{3} sin(n+10^{20})",
+            "BigReal",
+            "2.00402921583459",
+            id="closed-trig-phase-past-2-53",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{20}} sin(n)",
+            "BigReal",
+            "-0.106601004317804",
+            id="closed-trig-count-past-2-53",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{400}} sin(n)",
+            "BigReal",
+            "0.46544364818035",
+            id="closed-trig-angle-past-bigreal-digits",
+        ),
+        param(
+            "\\sum_{n=9223372036854775807}^{9223372036854775807} sin(n)",
+            "BigReal",
+            "0.530335266220223",
+            id="closed-trig-at-int64-max",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{400}} sin(0*n+1)",
+            "BigReal",
+            "8.41470984807896",
+            id="closed-trig-constant-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{400}} π*n",
+            "BigReal",
+            "1.57079632679489",
+            id="closed-symbolic-poly-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{19}+1} ((1-π)+(π-2))^{n}",
+            "float",
+            -1.0,
+            id="closed-geometric-real-odd-count-past-2-53",
+        ),
         param("var(1e308,1e308)", "BigReal", "0", id="reduction-overflow-var-zero"),
         param("std(1e308,1e308)", "BigReal", "0", id="reduction-overflow-std-zero"),
         param(
@@ -2951,6 +3000,7 @@ class TestRational:
             param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
+            param("\\sum_{n=1}^{10^{20}} sin(√(2)*n)", id="closed-trig-double-slope-past-int64"),
             param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
         ],
     )
@@ -3358,6 +3408,18 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
+        param(
+            "\\sum_{n=1}^{3} sin(n+10^{19})",
+            calc_native.AngleUnit.DEG,
+            -2.934144848966705,
+            id="closed-sum-deg-phase-past-int64",
+        ),
+        param(
+            "\\sum_{n=1}^{3} cos(180*√(2)*√(2)*n)",
+            calc_native.AngleUnit.DEG,
+            3.0,
+            id="closed-trig-sampled-slope-at-a-full-turn",
+        ),
     ],
 )
 def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expected: float) -> None:
@@ -3403,6 +3465,12 @@ TRIG_BIG_CASES = [
     TrigBigCase("sin(2^{300})", _RAD, "0.97726252106935677717", "sin-power-of-two-300"),
     TrigBigCase("sin(2^{300})", _DEG, "0.69465837045899728666", "sin-deg-power-of-two-300"),
     TrigBigCase("sin(10^{20})", _RAD, "-0.64525128526578084421", "sin-power-of-ten-20"),
+    TrigBigCase(
+        "\\sum_{n=1}^{3} sin(n/10^{20})",
+        _DEG,
+        "1.04719755119659774615e-21",
+        "closed-sum-deg-slope-past-period-cap",
+    ),
     TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
     TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),
     TrigBigCase("sin(10^{60}/7)", _RAD, "0.9343477830937441", "sin-fraction-under-the-line"),
