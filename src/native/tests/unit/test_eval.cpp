@@ -3193,6 +3193,11 @@ void unit_eval(TestContext &ctx) {
         {.id = "a large slope still returns a BigReal value",
          .input = "\\sum_{n=1}^{3} 2^{1000000n}",
          .expected = Arm::Big},
+        // A whole literal past int64 is an exact coefficient, so the body closes instead of
+        // looping (\sum_{n=1}^{10^{8}} (n+1e20) took over 30 s brute).
+        {.id = "a whole literal past int64 is an exact coefficient",
+         .input = "\\sum_{n=1}^{3} (n+1e20)",
+         .expected = Arm::BigInt},
     };
 
     for (const auto &tc : iterated_closed_arm_cases) {
