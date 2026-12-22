@@ -1807,6 +1807,35 @@ void unit_eval(TestContext &ctx) {
         {.id = "gcd of a BigInt product",
          .input = "gcd(3^{100}·3^{100},6)",
          .expected = Value{std::int64_t{3}}},
+        // A limit past int64 is the BigInt it is (#352): the closed forms take it, and a brute
+        // body counts it in BigInt.
+        {.id = "a sum to a dotted literal past int64",
+         .input = "\\sum_{n=1}^{1.5e19} n",
+         .expected = Value{BigInt("112500000000000000007500000000000000000")}},
+        {.id = "a sum to an exponent literal",
+         .input = "\\sum_{n=1}^{1e16} n",
+         .expected = Value{BigInt("50000000000000005000000000000000")}},
+        {.id = "a sum to a power past int64",
+         .input = "\\sum_{n=1}^{10^{19}} n",
+         .expected = Value{BigInt("50000000000000000005000000000000000000")}},
+        {.id = "a sum to a limit past int64",
+         .input = "\\sum_{n=1}^{10000000000000000000} n",
+         .expected = Value{BigInt("50000000000000000005000000000000000000")}},
+        {.id = "a sum from a limit past int64",
+         .input = "\\sum_{n=10000000000000000000}^{10000000000000000002} n",
+         .expected = Value{BigInt("30000000000000000003")}},
+        {.id = "a brute body past int64",
+         .input = "\\sum_{n=10000000000000000000}^{10000000000000000002} mod(n,7)",
+         .expected = Value{Rational(12)}},
+        {.id = "a brute body from int64 past it",
+         .input = "\\sum_{n=9223372036854775806}^{9223372036854775808} mod(n,7)",
+         .expected = Value{Rational(7)}},
+        {.id = "a brute body near BigReal's digits",
+         .input = "\\sum_{n=10^{71}}^{10^{71}} mod(n,7)",
+         .expected = Value{Rational(5)}},
+        {.id = "a brute body past BigReal's digits",
+         .input = "\\sum_{n=10^{80}}^{10^{80}+2} mod(n,7)",
+         .expected = Value{Rational(9)}},
         {.id = "mod of a BigInt product",
          .input = "mod(2^{150}·2^{150},999999937)",
          .expected = Value{std::int64_t{868378523}}},
@@ -2278,6 +2307,11 @@ void unit_eval(TestContext &ctx) {
         // INT64_MIN; that used to reach std::gcd and abort. Past 2^53 it takes the BigInt arm.
         {.id = "an INT64_MIN numerator does not abort",
          .input = {"sin(-9223372036854775807-1)", deg},
+         .expected = Arm::Big},
+        // A multiple of pi past int64 leaves the half-turn rule for the angle path, which reads pi
+        // as a double: the value is #338's, the row pins that it is no crash.
+        {.id = "a multiple of pi past int64 takes the angle path",
+         .input = {"sin(10^{20}π)", Calculator::AngleUnit::RAD},
          .expected = Arm::Big},
     };
     for (const auto &tc : exact_trig_arm_cases) {
@@ -2752,9 +2786,6 @@ void unit_eval(TestContext &ctx) {
         {.id = "sum bound near an integer",
          .input = "\\sum_{n=1}^{3^{40}/(3^{39}+12)} n",
          .expected = "Sum limits must be whole numbers."},
-        {.id = "sum whole bound past int64",
-         .input = "\\sum_{n=1}^{10^{19}} n",
-         .expected = "Sum limits must be whole numbers."},
     };
 
     for (const auto &tc : iterated_msg_cases) {
@@ -3070,16 +3101,16 @@ void unit_eval(TestContext &ctx) {
             s.coeff = CppRat(num, den);
             return s;
         };
-        EXPECT_EQ(ctx, *scalar_half_turns(pi, c, rad), Rational(1));
-        EXPECT_EQ(ctx, *scalar_half_turns(pi_times(1, 6), c, rad), Rational(1, 6));
-        EXPECT_EQ(ctx, *scalar_half_turns(pi_times(-3, 2), c, rad), Rational(-3, 2));
+        EXPECT_EQ(ctx, *scalar_half_turns(pi, c, rad), CppRat(1));
+        EXPECT_EQ(ctx, *scalar_half_turns(pi_times(1, 6), c, rad), CppRat(1, 6));
+        EXPECT_EQ(ctx, *scalar_half_turns(pi_times(-3, 2), c, rad), CppRat(-3, 2));
         // A plain rational is a number of radians, never a rational count of half turns.
         EXPECT_EQ(ctx, scalar_half_turns(scalar_rational(CppRat(1)), c, rad).has_value(), false);
-        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(0)), c, rad), Rational(0));
+        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(0)), c, rad), CppRat(0));
         // Degrees and grads want the plain rational and reject the symbol.
-        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(30)), c, deg), Rational(1, 6));
-        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(180)), c, deg), Rational(1));
-        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(100)), c, grad), Rational(1, 2));
+        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(30)), c, deg), CppRat(1, 6));
+        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(180)), c, deg), CppRat(1));
+        EXPECT_EQ(ctx, *scalar_half_turns(scalar_rational(CppRat(100)), c, grad), CppRat(1, 2));
         EXPECT_EQ(ctx, scalar_half_turns(pi, c, deg).has_value(), false);
         EXPECT_EQ(ctx, scalar_half_turns(pi, c, grad).has_value(), false);
     });
@@ -3212,19 +3243,18 @@ void unit_eval(TestContext &ctx) {
     }
 
     // Product-specific size guards, distinct from the shared ratio-size cap above: three
-    // independent checks -- E's int64 overflow, count's uint64 wrap, and the var-free
-    // product's kMaxIterations cap -- each proven with the exact range that trips it and no
-    // other. All report the same message because the calling site is what differs, not the
+    // independent checks -- E past int64, count past int64 (both feed a Pow exponent), and the
+    // var-free product's kMaxIterations cap -- each proven with the exact range that trips it and
+    // no other. All report the same message because the calling site is what differs, not the
     // wording.
     const std::vector<MsgCase> iterated_closed_product_guard_cases = {
         // E is quadratic in the range, so it overflows int64 long before a loop could finish.
         {.id = "geometric product's E overflowing int64 throws, not declines",
          .input = "\\prod_{n=1}^{5000000000} 2^{n}",
          .expected = "Product range is too large to compute."},
-        // Here count = span + 1 wraps to 0, making c^count into 1, so the product would
-        // silently return r^E. The coefficient is what exposes it: with c == 1 the wrong
-        // answer equals the right one.
-        {.id = "geometric product's count wrapping at the int64 extremes throws, not 0",
+        // count is 2^64 here, past the int64 a Pow exponent takes, while E telescopes to near 0;
+        // the coefficient is what makes the count matter.
+        {.id = "geometric product's count past int64 throws",
          .input = "\\prod_{n=-9223372036854775807-1}^{9223372036854775807} 3*2^{n}",
          .expected = "Product range is too large to compute."},
         // The var-free path raises c^count exactly, and one big-int squaring is a single
@@ -3232,9 +3262,11 @@ void unit_eval(TestContext &ctx) {
         {.id = "a var-free product over a huge range is still capped",
          .input = "\\prod_{n=1}^{2000000} 3",
          .expected = "Product range is too large to compute."},
-        // -...807-1 is exactly INT64_MIN; without the -1 the literal is off by one and the
-        // span never reaches the wrap this pins.
-        {.id = "a var-free product at the true INT64_MIN lower bound does not silently return 1",
+        {.id = "a var-free product to a limit past int64 is capped too",
+         .input = "\\prod_{n=1}^{10000000000000000000} 1",
+         .expected = "Product range is too large to compute."},
+        // -...807-1 is exactly INT64_MIN: the count is 2^64.
+        {.id = "a var-free product over the whole int64 span is capped",
          .input = "\\prod_{n=-9223372036854775807-1}^{9223372036854775807} 3",
          .expected = "Product range is too large to compute."},
     };
@@ -3468,12 +3500,9 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, std::abs(std::get<double>(big)) < 3.0, true);
     });
 
-    // k and phi are sampled from the argument by point-eval, so a pi-based argument (irrational
-    // in CppRat) still closes. A rational-multiple-of-pi argument is periodic and now closes
-    // exactly (Rational), not through this sampling; a constant-argument body (k = 0, "sin(2)"
-    // below) still reaches trig_sum's degenerate branch (sum = count * trig(phi)), and so does
-    // any argument whose sampled frequency merely lands near a full turn without being an exact
-    // rational multiple of pi (e.g. a decimal literal close to 2*pi).
+    // A pi-based argument that is not periodic still closes. A rational multiple of pi is periodic
+    // and closes exactly (Rational); a constant-argument body ("sin(2)" below) is a zero slope,
+    // count * trig(phi).
     test_detail::with_case(ctx, "closed form :: trig with π and constant bodies", [&] {
         constexpr double eps = 1e-9;
         const auto near = [&](const char *body, double want) {
@@ -3500,14 +3529,11 @@ void unit_eval(TestContext &ctx) {
         // A π frequency that is a full turn (2 pi) is periodic and closes exactly, O(1).
         EXPECT_EQ(ctx, eval_text(c, "\\sum_{n=1}^{1000000000} sin(2π n)"), Value{Rational(0)});
         EXPECT_EQ(ctx, near("\\sum_{n=1}^{1000000000} sin(2)", 1e9 * std::sin(2.0)), true);
-        // extreme bounds: b - a + 1 overflows int64 if computed there; must stay finite and
-        // signed like sin(2)
+        // extreme bounds: the count, 2^63 + 1, is a BigInt, so the sum is its BigReal multiple of
+        // sin(2), finite and signed like it
         const Value big_count = eval_text(c, "\\sum_{n=-1}^{9223372036854775807} sin(2)");
-        EXPECT_EQ(ctx, std::holds_alternative<double>(big_count), true);
-        EXPECT_EQ(
-            ctx,
-            std::isfinite(std::get<double>(big_count)) && std::get<double>(big_count) > 0.0,
-            true);
+        EXPECT_EQ(ctx, std::holds_alternative<BigReal>(big_count), true);
+        EXPECT_EQ(ctx, std::get<BigReal>(big_count) > 0, true);
     });
 
     // The closed form must agree with brute in every angle unit, since the argument's radian
@@ -3632,15 +3658,9 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
     });
 
-    // Regression: a == INT64_MIN, b == INT64_MAX makes span == UINT64_MAX, so count = span + 1
-    // must not be allowed to wrap to 0 and let the periodic route silently answer 0 (whole =
-    // tail = 0). Checked by arm, not value: trig_sum's sampled fallback is numerically
-    // ill-conditioned at this magnitude (a + b rounds to exactly 0.0 in double for these two
-    // particular int64 extremes, so no specific numeric value here is a fair hand derivation),
-    // but it always returns a double, whereas the wrap bug made periodic_trig_sum "succeed" with
-    // an exact Rational(0) -- the arm alone tells fixed from broken apart, and is reachable by
-    // reasoning about both functions' return types, not by running this input first.
-    test_detail::with_case(ctx, "periodic trig :: declines the full int64 span, not 0", [&] {
+    // The whole int64 span is 2^64 terms, a BigInt count: the period sums close it, never a count
+    // wrapped to 0 (whole = tail = 0). The tail's four terms leave -sqrt(3)/2, a double.
+    test_detail::with_case(ctx, "periodic trig :: the whole int64 span closes by its period", [&] {
         tcalc::eval::reset_closed_form_taken();
         const Value v =
             eval_text(c, "\\sum_{n=-9223372036854775807-1}^{9223372036854775807} sin(π n/3)");
@@ -3701,8 +3721,8 @@ void unit_eval(TestContext &ctx) {
         EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
     });
 
-    // periodic_trig_sum declines and the sampled Dirichlet route answers instead, either because
-    // the argument isn't periodic over the integers or because its period exceeds the cap.
+    // periodic_trig_sum declines and the Dirichlet route answers instead, either because the
+    // argument isn't periodic over the integers or because its period exceeds the cap.
     const std::vector<UnitArmCase> trig_declines_cases = {
         {.id = "plain n", .input = {"\\sum_{n=1}^{50} sin(n)", kRad}, .expected = Arm::Double},
         {.id = "half n", .input = {"\\sum_{n=1}^{60} sin(n/2)", kRad}, .expected = Arm::Double},
@@ -4425,10 +4445,8 @@ void unit_eval(TestContext &ctx) {
 
     test_detail::with_case(
         ctx, "closed form :: a var-free product at the int64 extremes does not overflow", [&] {
-            // first and last sit near the int64 extremes: last - first overflows a signed
-            // 64-bit subtraction. The count must be computed in uint64 (matching the
-            // Sum extreme-bounds test above), so this throws range-too-large instead of
-            // silently wrapping to a near-zero count and returning 1.
+            // first and last sit near the int64 extremes: the count, a BigInt, is far past
+            // kMaxIterations, so this throws range-too-large.
             EXPECT_THROWS(
                 ctx, eval_text(c, "\\prod_{n=-9223372036854775807}^{9223372036854775807} 3"));
         });
