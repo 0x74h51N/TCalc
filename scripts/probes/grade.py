@@ -66,6 +66,7 @@ _PREFIX_TYPES: dict[OperandKind, ValueType] = {
     OperandKind.RAT: ValueType.RATIONAL,
     OperandKind.BIG: ValueType.BIG_REAL,
     OperandKind.BIGCX: ValueType.BIG_COMPLEX,
+    OperandKind.BIGINT: ValueType.BIG_INT,
 }
 _INT_RE = re.compile(r"^[+-]?\d+$")
 _DEC_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
@@ -316,7 +317,7 @@ def measure_value(type_label: str, value_text: str, reference: Ref, digits: int)
                     return _double_grade(complex(_parse_float(value_text)), reference, digits)
                 case ValueType.COMPLEX:
                     return _double_grade(_parse_complex(value_text), reference, digits)
-                case ValueType.INT:
+                case ValueType.INT | ValueType.BIG_INT:
                     return _exact_grade(fmpq(int(value_text.strip())), reference, digits)
                 case ValueType.RATIONAL:
                     return _exact_grade(fraction_of(value_text), reference, digits)

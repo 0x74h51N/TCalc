@@ -371,6 +371,7 @@ MEASURE_CASES = [
         "near-zero ball exposes real error",
     ),
     MeasureCase(ValueType.RATIONAL, "2", "2", GradeStatus.EXACT, "exact against exact"),
+    MeasureCase(ValueType.BIG_INT, str(2**64), "fmpz(2)**64", GradeStatus.EXACT, "BigInt exact"),
     MeasureCase(
         ValueType.RATIONAL, "2", "log10(2) * 0 + 2", GradeStatus.EXACT, "exact against ball"
     ),
@@ -410,6 +411,7 @@ def test_measure_value(case: MeasureCase) -> None:
         param("bigcx:1+i", (ValueType.BIG_COMPLEX, "1+i"), id="prefix-bigcx"),
         param("rat:1/3", (ValueType.RATIONAL, "1/3"), id="prefix-rat"),
         param("int:42", (ValueType.INT, "42"), id="prefix-int"),
+        param("bigint:42", (ValueType.BIG_INT, "42"), id="prefix-bigint"),
         param("0.26185950714291484", (ValueType.FLOAT, "0.26185950714291484"), id="bare-float"),
         param("-0x1.8p+0", (ValueType.FLOAT, "-0x1.8p+0"), id="bare-signed-hex"),
         param(

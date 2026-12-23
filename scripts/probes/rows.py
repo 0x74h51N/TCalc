@@ -98,6 +98,7 @@ class ValueType(StrEnum):
     RATIONAL = "Rational"
     BIG_REAL = "BigReal"
     BIG_COMPLEX = "BigComplex"
+    BIG_INT = "BigInt"
     STR = "str"
     FMPQ = "fmpq"
     ACB = "acb"
