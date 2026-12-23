@@ -112,10 +112,11 @@ CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const B
     const BigInt before = a - 1;
     CppRat total = 0;
     for (std::size_t k = 0; k < coeffs.size(); ++k) {
-        if (coeffs[k] == 0)
+        const CppRat &c = coeffs.at(k);
+        if (c == 0)
             continue;
         const int degree = static_cast<int>(k);
-        total += coeffs[k] * (S_k(degree, b) - S_k(degree, before));
+        total += c * (S_k(degree, b) - S_k(degree, before));
     }
     return total;
 }
@@ -1256,8 +1257,8 @@ std::optional<Value> trig_sum(
     if (arg && arg->kind == ClosedTerm::Kind::Const)
         return exact_slope_trig_sum(t, CppRat(0), arg->c, a, b, calc, unit);
     if (arg && arg->kind == ClosedTerm::Kind::Poly && arg->poly.size() == 2 &&
-        scalar_is_rational(arg->poly[1]))
-        return exact_slope_trig_sum(t, arg->poly[1].coeff, arg->poly[0], a, b, calc, unit);
+        scalar_is_rational(arg->poly.back()))
+        return exact_slope_trig_sum(t, arg->poly.back().coeff, arg->poly.front(), a, b, calc, unit);
     const auto kphi = trig_arg_phi(t.trig_arg, var, calc, unit);
     if (!kphi)
         return std::nullopt;
@@ -1351,9 +1352,9 @@ std::optional<Value> try_closed_form(
         // (\sum_{n=1}^{10^{400}} (π*n+1)).
         std::vector<Scalar> parts;
         for (std::size_t i = 0; i < coeffs.size(); ++i) {
+            Scalar part = coeffs.at(i);
             std::vector<CppRat> one(i + 1);
-            one[i] = coeffs[i].coeff;
-            Scalar part = coeffs[i];
+            one.back() = part.coeff;
             part.coeff = faulhaber_sum(one, first, last);
             const auto like = std::ranges::find_if(
                 parts, [&](const Scalar &p) { return scalar_same_symbols(p, part); });
@@ -1367,7 +1368,7 @@ std::optional<Value> try_closed_form(
         };
         Value total = value(parts.front());
         for (std::size_t i = 1; i < parts.size(); ++i)
-            total = apply(calc, OpId::Add, {total, value(parts[i])}, unit);
+            total = apply(calc, OpId::Add, {total, value(parts.at(i))}, unit);
         return total;
     }
     // Prod: a var-free (constant) body closes to c^(last-first+1); a geometric one closes too,

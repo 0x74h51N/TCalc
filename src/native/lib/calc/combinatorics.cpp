@@ -70,9 +70,11 @@ BigReal Calculator::fact(const BigReal &a) const {
 // Past the bound, or below zero, BigReal takes it (2000!, (-1)!).
 BigInt Calculator::fact(const BigInt &a) const {
     const auto n = tcalc::int64_of(a);
-    calc_detail::require(n.has_value());
+    if (!n)
+        calc_detail::math_error();
     const auto f = calc_detail::factorial_within(*n);
-    calc_detail::require(f.has_value());
+    if (!f)
+        calc_detail::math_error();
     return *f;
 }
 
@@ -103,7 +105,7 @@ std::variant<BigInt, BigReal> Calculator::permute(long long a, long long b) cons
     }
 
     // a! / (a-b)! as one gamma ratio, so neither factorial is formed on its own.
-    const BigReal wide = round(
+    BigReal wide = round(
         boost::math::tgamma_delta_ratio(BigReal(a) + 1, BigReal(-b), calc_detail::InfOnOverflow()));
     if (tcalc::past_int_bound(wide))
         return wide;
@@ -126,8 +128,7 @@ std::variant<BigInt, BigReal> Calculator::choose(long long a, long long b) const
     }
     // In BigReal, beta's last digit is off past 1e47 and round would take the neighbor.
     using calc_detail::WideReal;
-    const BigReal wide(
-        round(1 / (WideReal(k) * boost::math::beta(WideReal(k), WideReal(a - k) + 1))));
+    BigReal wide(round(1 / (WideReal(k) * boost::math::beta(WideReal(k), WideReal(a - k) + 1))));
     if (tcalc::past_int_bound(wide))
         return wide;
     return calc_detail::binom(a, k);

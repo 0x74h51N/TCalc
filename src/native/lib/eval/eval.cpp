@@ -490,9 +490,9 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // A BigReal or BigInt base takes the root too: Boost's pow on the lifted exponent misses an
     // exact root in its 50th digit, where the root kernel lands on it (#288).
     if (args.size() > 1 &&
-        (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0]) ||
-         std::holds_alternative<BigInt>(args[0]) ||
-         (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args[0]))))
+        (negative_real(args.front()) || std::holds_alternative<BigReal>(args.front()) ||
+         std::holds_alternative<BigInt>(args.front()) ||
+         (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args.front()))))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
             // A degree whose reciprocal is past int64 takes the ordinary path instead, where

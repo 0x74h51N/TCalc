@@ -174,16 +174,19 @@ BigInt Calculator::pow(const BigInt &base, const BigInt &exp) const {
         return base;
     // Past the bound, BigReal takes it (10^{5000}).
     const auto power = calc_detail::power_within_int_bound(base, exp);
-    calc_detail::require(power.has_value());
+    if (!power)
+        calc_detail::math_error();
     return *power;
 }
 
 BigInt Calculator::root(const BigInt &a, const BigInt &degree) const {
     // A root that is not whole, or at a degree past long long, is BigReal's (√(2^{65})).
     const auto q = tcalc::int64_of(degree);
-    calc_detail::require(q.has_value());
+    if (!q)
+        calc_detail::math_error();
     const auto r = calc_detail::exact_int_root(a, static_cast<long long>(*q));
-    calc_detail::require(r.has_value());
+    if (!r)
+        calc_detail::math_error();
     return *r;
 }
 
