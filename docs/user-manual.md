@@ -206,7 +206,7 @@ A power or a root of *e* (**e^{x}**, **e²**, **√e**, **(e)⌄(n)**) is comput
 
 ### Factorial
 
-The factorial of a whole number is exact: an integer up to $20!$, and a BigReal past it, exact while the result has at most 50 significant digits. Up to $100!$ the value comes from Boost's correctly rounded factorial table ([Boost.Math factorial](https://www.boost.org/doc/libs/release/libs/math/doc/html/math_toolkit/factorials/sf_factorial.html)); past it, from the gamma function at 50 digits: $1000! \approx 4.023872600770938 \times 10^{2567}$.
+The factorial of a whole number is exact: an integer with every digit while it stays within 16384 bits ($1700!$ has 4756 digits), and past it a BigReal from the gamma function at 50 digits: $1800! \approx 6.126156018556026 \times 10^{5079}$.
 
 Any other input goes through the gamma function, $n! = \Gamma(n + 1)$, so a fraction has a factorial too: $(1/2)! = \sqrt{\pi}/2 \approx 0.8862269254527581$. A negative integer is a pole of the gamma function and has none: $(-1)!$ is a math error. The gamma function itself is the C library's [tgamma](https://git.musl-libc.org/cgit/musl/tree/src/math/tgamma.c), a [Lanczos approximation](https://mathworld.wolfram.com/LanczosApproximation.html).
 
@@ -218,7 +218,7 @@ TCalc keeps a number exact as long as it can and widens it only when it has to.
 
 - **Exact fractions.** Integers and fractions are kept as exact rationals: $0.1+0.2 = 0.3$, and $\frac{1}{3}+\frac{1}{3}+\frac{1}{3} = 1$.
 - **Floating point.** A result that is irrational is a 64-bit floating point number with about 16 significant digits: $2^{0.5} \approx 1.414213562373095$.
-- **50 digits.** A number past the 64-bit range becomes a BigReal, a decimal floating point number with 50 significant digits ([Boost.Multiprecision cpp_dec_float](https://www.boost.org/doc/libs/release/libs/multiprecision/doc/html/boost_multiprecision/tut/floats/cpp_dec_float.html)). $10^{400}$, **1e400** and $(1/2)^{2000}$ all have a value. Fifty digits is the limit: $10^{400}+1-10^{400}$ is $0$, because the 1 is the 401st digit.
+- **50 digits.** A whole number past the 64-bit range is a big integer that keeps every digit, up to 16384 bits (about 4932 digits): $2^{64}$, $100!$ and **1e400** are exact, and $10^{400}+1-10^{400}$ is $1$. The result line shows 20 of its digits; MR and `=` write all of them. Any other number past the 64-bit range becomes a BigReal, a decimal floating point number with 50 significant digits ([Boost.Multiprecision cpp_dec_float](https://www.boost.org/doc/libs/release/libs/multiprecision/doc/html/boost_multiprecision/tut/floats/cpp_dec_float.html)). $10^{5000}$, $10^{400}+\frac{1}{2}$ and $(1/2)^{2000}$ all have a value. Fifty digits is the limit: $10^{400}+\frac{1}{2}-10^{400}$ is $0$, because the half is the 401st digit.
 
 ### Does it compute with complex numbers?
 

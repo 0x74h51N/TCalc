@@ -11,7 +11,7 @@ Two commands look at one TCalc case on one layer at a time, so the first layer t
 - A mathematical reference value and nearest IEEE-754 double from `python-flint`: `probe ref "EXPR" [--digits N] [--unit UNIT] [--got VALUE]`.
 - Measuring a saved or piped probe table against an explicit reference: `probe grade FILE --expected "EXPR" [--digits N] [--unit UNIT]`.
 - Comparing two builds side by side (for example an older Boost build in a worktree against the current build): one-shot `probe eval "EXPR" --vs /path/to/other/src [--only eval]` (also on `layers`), or save two tables using `--src /path/to/other/src` (before or after `COMMAND`) and run `probe grade old.txt new.txt [--expected "EXPR"]`.
-- The same op on each arm (double, complex, BigReal, BigComplex, Rational): `native_probe kernel --arms`.
+- The same op on each arm (double, complex, BigReal, BigComplex, Rational, BigInt): `native_probe kernel --arms`.
 - Boost's own result, with TCalc bypassed: `native_probe boost`, after adding the function's row to `kBoostRows` in `src/native/tools/probe/boost_table.cpp`.
 - A wrong render: `probe render` (the result line), `probe paint` (a history item in math mode).
 - A misplaced cursor or a key that does the wrong thing: `probe editor` with `--step`.
@@ -20,7 +20,7 @@ Two commands look at one TCalc case on one layer at a time, so the first layer t
 
 ## Reading a row
 
-Every table has the columns `input`, `layer`, `type`, and `value`, followed by any extra columns its rows carry. `input` is what the layer read: the expression after `@NAME` definitions are substituted, or the op and its operands as they are held. `type` is the Python type name (`int`, `float`, `complex`, `Rational`, `BigReal`, `BigComplex`, `Collection`), `python-flint`'s (`fmpq`, `acb`) on `probe ref`, `str` for text, or the error's class. A value row carries a `unit` column naming the angle unit it was computed in (`--unit`, default `DEG`, the app's start unit).
+Every table has the columns `input`, `layer`, `type`, and `value`, followed by any extra columns its rows carry. `input` is what the layer read: the expression after `@NAME` definitions are substituted, or the op and its operands as they are held. `type` is the Python type name (`int`, `float`, `complex`, `Rational`, `BigReal`, `BigComplex`, `BigInt`, `Collection`), `python-flint`'s (`fmpq`, `acb`) on `probe ref`, `str` for text, or the error's class. A value row carries a `unit` column naming the angle unit it was computed in (`--unit`, default `DEG`, the app's start unit).
 
 ```
 $ scripts/probe eval "1/3" "sin(30)"
@@ -65,7 +65,7 @@ Available names inside `probe ref` and `--expected`:
 
 `--digits N` (default `80`) sets `ctx.workdps(N)` directly without capping output width. Raise `--digits` when cancellation hides digits (for example `--digits 350` resolves `sin(pi)` to `double = 0.0`, and `--digits 1000` resolves `atanh(10**400 + i)`). Short exact fractions print as `p/q`; huge `fmpq` values longer than `digits + 2` characters switch to `digits`-place scientific notation so tables stay aligned.
 
-Pass `--got VALUE` with a single input expression to measure a TCalc value against the reference in one command. `VALUE` can carry an explicit `OperandKind` prefix (`dbl:`, `big:`, `cx:`, `bigcx:`, `rat:`, `int:`) or be a bare value (`i` -> `BigComplex`, `j` -> `complex`, `/` -> `Rational`, integer -> `int`, `0x...` or finite decimal with at most 17 significant digits -> `float`, longer or non-double-range decimal -> `BigReal`).
+Pass `--got VALUE` with a single input expression to measure a TCalc value against the reference in one command. `VALUE` can carry an explicit `OperandKind` prefix (`dbl:`, `big:`, `cx:`, `bigcx:`, `rat:`, `int:`, `bigint:`) or be a bare value (`i` -> `BigComplex`, `j` -> `complex`, `/` -> `Rational`, integer -> `int`, `0x...` or finite decimal with at most 17 significant digits -> `float`, longer or non-double-range decimal -> `BigReal`).
 
 ```
 $ scripts/probe eval "atanh(10^{400}+i)" --unit rad --only eval
@@ -141,7 +141,7 @@ It builds itself on first use (`make native-probe`, after `make native-build` ha
 
 ### Typed operands
 
-An operand is `KIND:VALUE`, in the form `probe layers` prints, so an input row pastes back as arguments: `int:-5`, `dbl:0.1` or `dbl:0x1.999999999999ap-4` (hexadecimal is the double exactly), `rat:1/3`, `big:0.1`, `cx:RE,IM`, `bigcx:RE+IMi` (an imaginary part of one is written `i`, as `decimal_text` writes it: `bigcx:1e+20+i`, `bigcx:-i`). A collection is printed as `list:[...]` but not read back. `--def NAME=KIND:VALUE` names one, used as `@NAME`.
+An operand is `KIND:VALUE`, in the form `probe layers` prints, so an input row pastes back as arguments: `int:-5`, `dbl:0.1` or `dbl:0x1.999999999999ap-4` (hexadecimal is the double exactly), `rat:1/3`, `big:0.1`, `cx:RE,IM`, `bigcx:RE+IMi` (an imaginary part of one is written `i`, as `decimal_text` writes it: `bigcx:1e+20+i`, `bigcx:-i`), `bigint:18446744073709551616` (every digit, no exponent). A collection is printed as `list:[...]` but not read back. `--def NAME=KIND:VALUE` names one, used as `@NAME`.
 
 ```
 $ scripts/native_probe apply root dbl:1e300 int:3 | scripts/probe grade - --expected "arb('1e300') ** fmpq(1, 3)"

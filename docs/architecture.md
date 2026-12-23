@@ -5,8 +5,8 @@ bridged by pybind11 as the `calc_native` module.
 
 The native core owns everything hot, precise, or type-heavy: tokenizing the input
 string, the whole evaluator (the assignment peel, `normalize`, `shunting_yard`, and the
-RPN walk), the math kernels, the numeric value types (exact `Rational`, `BigReal`,
-`Complex`, `BigComplex`), the `Collection` type, the variable store, and the declarative
+RPN walk), the math kernels, the numeric value types (exact `Rational` and `BigInt`,
+`BigReal`, `Complex`, `BigComplex`), the `Collection` type, the variable store, and the declarative
 **ops table** that both the tokenizer and the evaluator read from. An expression crosses
 the boundary once: Python hands a `TokensBranch` to `evaluate()` and gets a value back.
 
@@ -66,7 +66,8 @@ Under `src/native/`:
   typed-variant items (`CollectionItem`). (A columnar SoA representation is drafted but
   not yet implemented.)
 - `lib/types.hpp` the numeric value types: exact `Rational` (`boost::rational`),
-  `BigReal` (`cpp_dec_float_50`), `Complex`, `BigComplex`.
+  exact `BigInt` (`cpp_int`, up to `kMaxIntBits` = 16384 bits), `BigReal`
+  (`cpp_dec_float_50`), `Complex`, `BigComplex`.
 - `python/bindings/` pybind11 bindings (one file per type), assembled in
   `module.cpp` into the `calc_native` module.
 
@@ -110,8 +111,10 @@ Under `src/tcalc/`:
   still knows its arity and rejects bare-infix forms.
 
 - **Exact first, promote on demand.** Integers and fractions stay exact `Rational`s as
-  long as possible. Values promote up the ladder (`Rational` -> `BigReal` /
-  `Complex` -> `BigComplex`) only when an op needs it. Which arms an op supports is
+  long as possible, and a whole number past int64 is an exact `BigInt` up to 16384
+  bits. Values promote up the ladder (`Rational` -> `BigInt` -> `BigReal` /
+  `Complex` -> `BigComplex`) only when an op needs it: a `BigInt` beside a fraction or a
+  double, or past its bound, goes to `BigReal`. Which arms an op supports is
   derived from the `Calculator` method signatures themselves, not from a hand-kept flag
   table, so it cannot drift.
 
