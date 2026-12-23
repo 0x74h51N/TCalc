@@ -3623,6 +3623,18 @@ TRIG_BIG_CASES = [
     TrigBigCase("sin(2^{300})", _DEG, "0.69465837045899728666", "sin-deg-power-of-two-300"),
     TrigBigCase("sin(10^{20})", _RAD, "-0.64525128526578084421", "sin-power-of-ten-20"),
     TrigBigCase(
+        "\\sum_{n=1}^{2} sin(n*10^{23})",
+        _RAD,
+        "-0.298718169579689294583",
+        "closed-sum-slope-ten-23",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{2} sin(n*10^{60})",
+        _RAD,
+        "-0.0949682699413542625861",
+        "closed-sum-slope-ten-60",
+    ),
+    TrigBigCase(
         "\\sum_{n=1}^{3} sin(n/10^{20})",
         _DEG,
         "1.04719755119659774615e-21",
