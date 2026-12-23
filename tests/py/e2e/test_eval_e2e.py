@@ -2605,6 +2605,10 @@ def test_bigreal_kept_off_the_integer(expr: str, shown: str) -> None:
             "9223372036854775806",
             id="reduction-guard-median-near-int64-max-keeps-digits",
         ),
+        param("[1e400,0.1i]", "[1e+400, 0.1i]", id="list-bigint-beside-complex"),
+        param(
+            "[9007199254740993,i]", "[9007199254740993, i]", id="list-int-past-2-53-beside-complex"
+        ),
         param("[0.1,1e400]", "[0.1, 1e+400]", id="list-double-beside-bigreal"),
         param("(1e400,0.1)", "(1e+400, 0.1)", id="point-double-beside-bigreal"),
         param("sum((1e308,1),(1e308,1))", "(2e308, 2)", id="sum-point-past-double-max"),
