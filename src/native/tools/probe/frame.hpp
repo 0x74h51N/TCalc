@@ -123,6 +123,15 @@ inline std::optional<Value> int_operand(std::string_view text) {
     return value ? std::optional<Value>{*value} : std::nullopt;
 }
 
+inline std::optional<Value> bigint_operand(std::string_view text) {
+    // cpp_int reads an empty text as 0 (bigint:), where Boost's floats refuse it.
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    const auto value = read_number<BigInt>(text);
+    return value ? std::optional<Value>{*value} : std::nullopt;
+}
+
 inline std::optional<Value> double_operand(std::string_view text) {
     const auto value = read_double(text);
     return value ? std::optional<Value>{*value} : std::nullopt;
@@ -214,6 +223,7 @@ inline constexpr std::array kOperandKinds{
     OperandKind{"big", big_operand},
     OperandKind{"cx", complex_operand},
     OperandKind{"bigcx", big_complex_operand},
+    OperandKind{"bigint", bigint_operand},
 };
 
 inline std::string prefixes() {
@@ -307,6 +317,8 @@ inline ArmNames arm_names(Arm arm) {
         return {"Rational", "rat"};
     case Arm::Coll:
         return {"Collection", "list"};
+    case Arm::BigInt:
+        return {"BigInt", "bigint"};
     case Arm::Count:
         break;
     }
@@ -362,6 +374,7 @@ inline std::string exact_text(const Value &v) {
             [](const BigReal &b) { return decimal_text(b, 0); },
             [](const BigComplex &c) { return decimal_text(c, 0); },
             [](const Rational &r) { return detail::fraction(r); },
+            [](const BigInt &n) { return n.str(); },
             // no space, so the list stays one operand word
             [](const Collection &c) { return collection_text(c, exact_text, ","); },
         },
@@ -378,6 +391,7 @@ inline std::string value_text(const Value &v) {
             [](const BigReal &b) { return decimal_text(b, 0); },
             [](const BigComplex &c) { return decimal_text(c, 0); },
             [](const Rational &r) { return detail::fraction(r); },
+            [](const BigInt &n) { return n.str(); },
             [](const Collection &c) { return collection_text(c, value_text, ", "); },
         },
         v);

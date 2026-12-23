@@ -112,6 +112,15 @@ Value lift_to_big(const Value &v) {
         v);
 }
 
+/// Widen a whole operand to BigInt: an int64, or a whole Rational's numerator.
+Value lift_to_big_int(const Value &v) {
+    if (const auto *i = std::get_if<std::int64_t>(&v))
+        return Value{BigInt(*i)};
+    if (const auto *r = std::get_if<Rational>(&v))
+        return Value{BigInt(r->numerator())};
+    return v;
+}
+
 /// An operand an op cannot take is a math error. Invalid and Malformed are reserved for
 /// the parser.
 [[noreturn]] void throw_math(const std::string &message) {
@@ -301,6 +310,10 @@ bool promote_big(OpId id, std::vector<Value> &args) {
         return false;
     if (ops::has_trait(id, ops::Trait::DoubleKernelRange) && exact_lift_accepts(present))
         return false;
+    // Integers run exact where the op has a BigInt arm: its retry holds the integer, and BigReal
+    // takes one past the bound (2^{16384}, 2^{16385}).
+    if (has_arm(ops::arms_of(id), Arm::BigInt) && all_whole(args))
+        return false;
 
     if (!rule(as_double(args[0]), as_double(args[1])))
         return false;
@@ -311,7 +324,7 @@ bool promote_big(OpId id, std::vector<Value> &args) {
 
 std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     const ArmMask arms = ops::arms_of(id);
-    const ArmMask present = arms_present(args);
+    ArmMask present = arms_present(args);
 
     // Collections are settled first: none of the numeric lifts has a Collection overload,
     // so one must never reach them.
@@ -319,6 +332,24 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
         if (!has_arm(arms, Arm::Coll))
             throw_math(errmsg::unsupported_operand(op_name(id)));
         return args;
+    }
+
+    // A BigInt keeps its arm beside integers, where the op has one; anywhere else it is the
+    // whole BigReal it stands for, and the ladder below takes it as one. An integer a double
+    // does not hold takes the BigInt arm of an op with no exact one: the cast would drop its
+    // last digits (sin(2^{62}+1)).
+    const bool wide_int = has_arm(arms, Arm::BigInt) && !has_arm(arms, Arm::Rat) &&
+                          std::ranges::any_of(args, past_exact_int);
+    if (has_arm(present, Arm::BigInt) || wide_int) {
+        if (has_arm(arms, Arm::BigInt) && all_whole(args)) {
+            for (auto &a : args)
+                a = lift_to_big_int(a);
+            return args;
+        }
+        for (auto &a : args)
+            if (const auto *n = std::get_if<BigInt>(&a))
+                a = Value{to_big(*n)};
+        present = arms_present(args);
     }
 
     const bool has_big = has_arm(present, Arm::Big);
@@ -403,6 +434,9 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     }
 
     if (has_arm(arms, Arm::Int64)) {
+        // A whole Rational is the integer it holds (nCr(2^{62}+1,1)).
+        for (auto &a : args)
+            a = rational_downcast(a);
         bool all_int = true;
         for (const auto &a : args)
             if (arm_of(a) != Arm::Int64)
@@ -436,8 +470,16 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
             if (const auto *e = std::get_if<Rational>(&args[1]);
                 e != nullptr && !calc_detail::whole(*e) &&
                 calc_detail::rational_pow_overflows(*x, e->numerator(), e->denominator()))
-                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator()))
+                if (const auto root = calc_detail::exact_rational_root(*x, e->denominator())) {
+                    // A whole root raises in BigInt, which holds the power to the bound.
+                    if (calc_detail::whole(*root))
+                        return apply(
+                            c,
+                            id,
+                            {Value{BigInt(root->numerator())}, Value{BigInt(e->numerator())}},
+                            unit);
                     return Value{c.pow(to_big(*root), BigReal(e->numerator()))};
+                }
 
     // TODO(#230): real first. A negative base under p/q with an odd q has the real value
     // root(x^p, q), the exact arm's own definition, and it is taken here because lifting
@@ -445,11 +487,12 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // complex power below; a complex number set skips this and promotes every q. A root's
     // fractional degree loses its numerator the same way, so it becomes that power first,
     // over an exact base too, where the power above reads it.
-    // A BigReal base takes the root too: Boost's pow on the lifted exponent misses an exact
-    // root in its 50th digit, where the root kernel lands on it (#288).
+    // A BigReal or BigInt base takes the root too: Boost's pow on the lifted exponent misses an
+    // exact root in its 50th digit, where the root kernel lands on it (#288).
     if (args.size() > 1 &&
-        (negative_real(args[0]) || std::holds_alternative<BigReal>(args[0]) ||
-         (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args[0]))))
+        (negative_real(args.front()) || std::holds_alternative<BigReal>(args.front()) ||
+         std::holds_alternative<BigInt>(args.front()) ||
+         (ops::has_trait(id, ops::Trait::InverseDegree) && to_rational(args.front()))))
         if (const auto *e = std::get_if<Rational>(&args[1]);
             e != nullptr && !calc_detail::whole(*e)) {
             // A degree whose reciprocal is past int64 takes the ordinary path instead, where
@@ -484,7 +527,9 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // rounding is not reversible once the kernel has returned.
     promote_big(id, args);
 
-    if (ops::has_trait(id, ops::Trait::ExactFraction) && has_arm(arms_present(args), Arm::Big) &&
+    const ArmMask held = arms_present(args);
+    if (ops::has_trait(id, ops::Trait::ExactFraction) &&
+        (has_arm(held, Arm::Big) || has_arm(held, Arm::BigInt)) &&
         std::ranges::any_of(args, [](const Value &v) {
             const auto *r = std::get_if<Rational>(&v);
             return r != nullptr && r->denominator() != 1;
@@ -501,11 +546,16 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     // (mod(1e100,1e400) is 1e+100), and after coerce, which reports an operand the op has no arm
     // for (mod(10^{72}+1,i)). What the tokens prove exact the exact layer has answered (#291,
     // #260).
+    // A BigInt reads the same once coerce lifts it to BigReal (mod(2^{300},1e1)); one that keeps
+    // its arm reads its low digits exactly (mod(2^{300},7)).
     const auto *arrived = std::get_if<BigReal>(&args.front());
-    const bool past_line = ops::has_trait(id, ops::Trait::ReadsLowDigits) && arrived != nullptr &&
-                           calc_detail::past_exact_digits(*arrived);
+    const auto *arrived_int = std::get_if<BigInt>(&args.front());
+    const bool past_line =
+        ops::has_trait(id, ops::Trait::ReadsLowDigits) &&
+        ((arrived != nullptr && calc_detail::past_exact_digits(*arrived)) ||
+         (arrived_int != nullptr && calc_detail::past_exact_digits(*arrived_int)));
     std::vector<Value> dispatch_args = coerce(id, std::move(args));
-    if (past_line)
+    if (past_line && !std::holds_alternative<BigInt>(dispatch_args.front()))
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     if (promote_complex(id, dispatch_args))
         dispatch_args = coerce(id, dispatch_args);
@@ -519,13 +569,24 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
         // reaches an answer anyway. The trigger is what the failing call actually ran with,
         // not what the caller passed: coerce lifts plain integers into Rational, so it is the
         // lifted arguments that need unwinding.
-        if (!has_arm(arms_present(dispatch_args), Arm::Rat) ||
-            ops::has_trait(id, ops::Trait::RationalFinal))
+        const ArmMask ran = arms_present(dispatch_args);
+        if (!has_arm(ran, Arm::BigInt) &&
+            (!has_arm(ran, Arm::Rat) || ops::has_trait(id, ops::Trait::RationalFinal)))
             throw;
-        // The op's row names the arm: BigReal holds a rational answer that overflowed int64.
-        // coerce made every operand Rational, as the rule reads them.
-        if (const ops::RetryArmRule retry = ops::retry_arm_of(id);
-            retry != nullptr && retry(dispatch_args) == Arm::Big) {
+        // The op's row names the arm: BigInt holds an integer answer that overflowed int64,
+        // BigReal a rational one. coerce made every operand Rational, as the rule reads them.
+        // A BigInt kernel's own refusal (a fraction, a result past the bound) is BigReal's.
+        Arm arm = Arm::Big;
+        if (!has_arm(ran, Arm::BigInt)) {
+            const ops::RetryArmRule retry = ops::retry_arm_of(id);
+            arm = retry != nullptr ? retry(dispatch_args) : Arm::Double;
+        }
+        if (arm == Arm::BigInt) {
+            for (auto &a : dispatch_args)
+                a = lift_to_big_int(a);
+            return apply(c, id, std::move(dispatch_args), unit);
+        }
+        if (arm == Arm::Big) {
             for (auto &a : dispatch_args)
                 a = lift_to_big(a);
         } else {
@@ -891,14 +952,16 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 }
 
 /// A bound must be a whole number: 2.5 is an error, not a truncation.
-std::int64_t require_integer(const Value &v, std::string_view op_name) {
+BigInt require_integer(const Value &v, std::string_view op_name) {
+    if (const auto *n = std::get_if<BigInt>(&v))
+        return *n;
     if (const auto *b = std::get_if<BigReal>(&v))
         if (const auto i = calc_detail::whole_int64(*b))
-            return *i;
+            return BigInt(*i);
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));
-    return r->numerator();
+    return BigInt(r->numerator());
 }
 
 // On in production; a benchmark turns it off to force the brute-force path. Read once per
@@ -960,8 +1023,8 @@ Value iterate(
         throw_invalid(errmsg::iterated_missing_upper(op_name));
 
     const auto [var, start_tokens] = peel_lower(tok.left, op_name);
-    const std::int64_t first = require_integer(eval_row(start_tokens, c, unit), op_name);
-    const std::int64_t last = require_integer(eval_row(tok.right, c, unit), op_name);
+    const BigInt first = require_integer(eval_row(start_tokens, c, unit), op_name);
+    const BigInt last = require_integer(eval_row(tok.right, c, unit), op_name);
 
     const bool is_sum = tok.kind == LatexKind::Sum;
     Value acc{Rational(is_sum ? 0 : 1)};
@@ -1002,10 +1065,11 @@ Value iterate(
     try {
         const OpId op = is_sum ? OpId::Add : OpId::Mul;
         std::int64_t steps = 0;
-        for (std::int64_t m = first; m <= last; ++m) {
+        // A BigInt counter counts a limit past int64 exactly.
+        for (BigInt m = first; m <= last; ++m) {
             if ((++steps & (kDeadlineCheckStride - 1)) == 0)
                 check_deadline(); // early-exit a runaway loop; amortized ~free
-            session_vars().set(var, Value{Rational(m)});
+            session_vars().set(var, tcalc::to_value(m));
             acc = apply(c, op, args_of(std::move(acc), eval_rpn(rpn, c, unit)), unit);
         }
     } catch (...) {

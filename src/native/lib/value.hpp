@@ -10,8 +10,11 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -24,10 +27,10 @@ namespace tcalc {
 
 /// Runtime value: every type an expression can evaluate to.
 using Value =
-    std::variant<std::int64_t, double, Complex, BigReal, BigComplex, Rational, Collection>;
+    std::variant<std::int64_t, double, Complex, BigReal, BigComplex, Rational, Collection, BigInt>;
 
 /// Variant arms, in variant index order.
-enum class Arm : std::uint8_t { Int64, Double, Cx, Big, BigCx, Rat, Coll, Count };
+enum class Arm : std::uint8_t { Int64, Double, Cx, Big, BigCx, Rat, Coll, BigInt, Count };
 
 /// Arm must name the variant's own index, since arm_of() reads one as the other.
 template <Arm A, class T>
@@ -41,6 +44,7 @@ static_assert(kArmIs<Arm::Big, BigReal>);
 static_assert(kArmIs<Arm::BigCx, BigComplex>);
 static_assert(kArmIs<Arm::Rat, Rational>);
 static_assert(kArmIs<Arm::Coll, Collection>);
+static_assert(kArmIs<Arm::BigInt, BigInt>);
 static_assert(std::variant_size_v<Value> == static_cast<std::size_t>(Arm::Count));
 
 /// The arm that holds T, read at compile time.
@@ -71,6 +75,7 @@ inline bool is_num_or_big(const Value &v) {
     case Arm::Double:
     case Arm::Big:
     case Arm::Rat:
+    case Arm::BigInt:
         return true;
     default:
         return false;
@@ -204,6 +209,45 @@ inline BigReal to_big(std::int64_t i) {
 inline BigReal to_big(double d) {
     return BigReal(detail::shortest_decimal(d));
 }
+/// Rounded from its leading digits, which are all BigReal reads of its text: the whole text of
+/// a 16384-bit integer takes 0.8 ms, its leading digits 0.02 ms.
+inline BigReal to_big(const BigInt &n) {
+    // msb reads no bit in zero (the divisor of 2^{64}/0).
+    if (n == 0)
+        return BigReal(0);
+    // More digits than BigReal reads, guard digits included.
+    constexpr std::int64_t kLeadingDigits = 100;
+    const double bits =
+        static_cast<double>(boost::multiprecision::msb(boost::multiprecision::abs(n)));
+    const auto digits =
+        static_cast<std::int64_t>(bits * std::numbers::ln2 * std::numbers::log10e) + 1;
+    const auto ten = std::max<std::int64_t>(digits - kLeadingDigits, 0);
+    // The division truncates toward zero, so the leading digits keep n's sign.
+    const BigInt lead =
+        n / boost::multiprecision::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
+    return BigReal(lead.str() + kExponentMarks.front() + std::to_string(ten));
+}
+
+/// n as an int64, when it fits.
+inline std::optional<std::int64_t> int64_of(const BigInt &n) {
+    if (n < std::numeric_limits<std::int64_t>::min() ||
+        n > std::numeric_limits<std::int64_t>::max()) {
+        return std::nullopt;
+    }
+    return n.convert_to<std::int64_t>();
+}
+
+/// An integer past the BigInt bound, which takes BigReal's path. Read from the top bit: comparing
+/// with the bound and its negation built 16385 bits on every call (39 ns). msb of zero throws.
+inline bool past_int_bound(const BigInt &n) {
+    return n != 0 && boost::multiprecision::msb(boost::multiprecision::abs(n)) > kMaxIntBits;
+}
+/// A BigReal whose integer would be past the bound, so none is built (nCr(100000,50000)).
+inline bool past_int_bound(const BigReal &x) {
+    static const BigReal kIntLimit =
+        boost::multiprecision::ldexp(BigReal(1), static_cast<int>(kMaxIntBits + 1));
+    return boost::multiprecision::abs(x) >= kIntLimit;
+}
 
 /// Widen to Complex. The real arms embed with a zero imaginary part. BigReal has no
 /// overload on purpose: pairing it with a complex must join upward to BigComplex, never
@@ -225,6 +269,14 @@ inline Complex to_complex(const Rational &r) {
 inline bool past_exact_int(const Value &v) {
     const auto r = to_rational(v);
     return r && r->denominator() == 1 && !double_holds(r->numerator());
+}
+
+/// Every operand an integer: an int64, a BigInt or a whole Rational.
+inline bool all_whole(std::span<const Value> args) {
+    return std::ranges::all_of(args, [](const Value &v) {
+        const auto r = to_rational(v);
+        return std::holds_alternative<BigInt>(v) || (r && r->denominator() == 1);
+    });
 }
 
 namespace detail {
@@ -257,6 +309,9 @@ inline BigComplex to_big_complex(double d) {
 }
 inline BigComplex to_big_complex(const Rational &r) {
     return detail::real_to_big_complex(to_big(r));
+}
+inline BigComplex to_big_complex(const BigInt &n) {
+    return detail::real_to_big_complex(to_big(n));
 }
 
 namespace detail {
@@ -306,6 +361,19 @@ inline std::string decimal_text(std::int64_t i, int digits) {
 inline std::string decimal_text(const Rational &r, int digits) {
     return decimal_text(to_big(r), digits);
 }
+inline std::string decimal_text(const BigInt &n, int digits) {
+    return decimal_text(to_big(n), digits);
+}
+/// Every digit of n, its trailing zeros written as an exponent (1e20), as the literal reads back.
+inline std::string integer_text(const BigInt &n) {
+    const std::string text = n.str();
+    const std::string_view digits = detail::mantissa_to_last_nonzero(text);
+    const std::size_t zeros = text.size() - digits.size();
+    if (zeros == 0) {
+        return text;
+    }
+    return std::string(digits) + kExponentMarks.front() + std::to_string(zeros);
+}
 /// A part that is zero is not written; both zero is "0". An imaginary part written as 1 is
 /// written i, as a Complex writes it; the rounded text decides, as for a BigReal.
 /// Formats cpp_bin_float_50 components directly so exact binary values never pick up
@@ -352,8 +420,15 @@ inline Value to_value(const BigComplex &v) {
 inline Value to_value(const Rational &v) {
     return Value{v};
 }
-inline Value to_value(const std::variant<double, Complex> &v) {
-    return std::visit([](const auto &x) { return Value{x}; }, v);
+/// The one narrowing out of a BigInt: int64 when it fits, BigReal past the bound.
+inline Value to_value(const BigInt &v) {
+    if (const auto i = int64_of(v)) {
+        return Value{*i};
+    }
+    return past_int_bound(v) ? Value{to_big(v)} : Value{v};
+}
+template <class... T> Value to_value(const std::variant<T...> &v) {
+    return std::visit([](const auto &x) { return to_value(x); }, v);
 }
 inline Value to_value(const Collection &v) {
     return Value{v};
@@ -369,7 +444,7 @@ inline Value to_value(const CollectionItem &it) {
             if constexpr (std::is_same_v<T, std::shared_ptr<const Collection>>)
                 return Value{*x};
             else
-                return Value{x};
+                return to_value(x);
         },
         it);
 }

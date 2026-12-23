@@ -10,6 +10,7 @@ type CalcValue = (
     | calc_native.BigComplex
     | calc_native.Rational
     | calc_native.Collection
+    | calc_native.BigInt
 )
 
 

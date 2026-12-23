@@ -71,6 +71,13 @@ inline BigReal reduce_turn(const BigReal &x, Calculator::AngleUnit unit) {
     return calc_detail::trunc_div(x, BigReal(turn)).rem;
 }
 
+// The same for a BigInt in degrees and grads: the whole turns come off in cpp_int, and the BigReal
+// kernel reads the rest in full, as angle_of does past 10^72.
+inline BigReal reduce_turn(const BigInt &x, Calculator::AngleUnit unit) {
+    const auto turn = static_cast<std::int64_t>(turn_of(unit));
+    return tcalc::to_big(calc_detail::trunc_div(x, BigInt(turn)).rem);
+}
+
 // An odd quarter turn in degrees or grads, where tan has a pole. Comparing exactly is sound here
 // and only here: the quarter turn is exact in both types, so a value either is one or is not.
 template <class T> bool at_tan_pole(const T &r, Calculator::AngleUnit unit) {
@@ -272,6 +279,14 @@ BigComplex Calculator::polar(const BigReal &a, AngleUnit unit) const {
     return big_complex(cos, sin);
 }
 
+// In radians a BigInt has no exact turn, so its sine and cosine come from its exact value.
+BigComplex Calculator::polar(const BigInt &a, AngleUnit unit) const {
+    if (unit != AngleUnit::RAD)
+        return polar(reduce_turn(a, unit), unit);
+    const auto [sin, cos] = calc_detail::wide_sin_cos(a);
+    return big_complex(cos, sin);
+}
+
 BigComplex Calculator::polar(const BigComplex &a, AngleUnit unit) const {
     const BigComplex i(0, 1);
     return boost::multiprecision::exp(i * to_radians(a, unit));
@@ -319,6 +334,22 @@ BigReal Calculator::tan(const BigReal &a, AngleUnit unit) const {
         return boost::multiprecision::tan(r);
     const auto [sin, cos] = calc_detail::wide_sin_cos(r);
     return sin / cos;
+}
+
+BigReal Calculator::sin(const BigInt &a, AngleUnit unit) const {
+    if (unit != AngleUnit::RAD)
+        return sin(reduce_turn(a, unit), unit);
+    return calc_detail::wide_sin_cos(a).sin;
+}
+BigReal Calculator::cos(const BigInt &a, AngleUnit unit) const {
+    if (unit != AngleUnit::RAD)
+        return cos(reduce_turn(a, unit), unit);
+    return calc_detail::wide_sin_cos(a).cos;
+}
+BigReal Calculator::tan(const BigInt &a, AngleUnit unit) const {
+    if (unit != AngleUnit::RAD)
+        return tan(reduce_turn(a, unit), unit);
+    return calc_detail::trig_of(TrigFn::Tan, calc_detail::wide_sin_cos(a));
 }
 
 BigComplex Calculator::sin(const BigComplex &a, AngleUnit unit) const {

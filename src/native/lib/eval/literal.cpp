@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -177,6 +178,25 @@ auto mantissa_digits(std::string_view number) {
            std::views::filter([](char c) { return c != kDecimalPoint; });
 }
 
+/// The integer a literal writes when its value is whole, its digits past int64 included
+/// (93326…864e24 is 100!); nullopt for a fraction and for a power of ten past the BigInt bound
+/// (1e5000), and a product past it is master's BigReal through to_value (3e4932). Text that is not
+/// a number throws Boost's runtime error here, as real_double_or_big's BigReal does.
+std::optional<BigInt> whole_value(std::string_view number) {
+    auto digits = mantissa_digits(number);
+    const long long power = leading_power(number) - std::ranges::distance(digits) + 1;
+    if (power < 0) {
+        return std::nullopt;
+    }
+    const auto scale = calc_detail::power_within_int_bound(BigInt(kDecimalBase), BigInt(power));
+    if (!scale) {
+        return std::nullopt;
+    }
+    std::string text;
+    std::ranges::copy(digits, std::back_inserter(text));
+    return BigInt(text) * *scale;
+}
+
 /// Boost reads an exponent near int64's edge as zero (15e9223372036854775807), so the range is
 /// decided from the leading power before BigReal reads the text.
 Value big_in_range(const std::string &text, long long leading) {
@@ -231,6 +251,9 @@ Value lift_imaginary(const Value &real) {
     if (const auto *d = std::get_if<double>(&real)) {
         return Value{Complex(0.0, *d)};
     }
+    if (const auto *n = std::get_if<BigInt>(&real)) {
+        return Value{calc_detail::big_complex(BigReal(0), to_big(*n))};
+    }
     return Value{calc_detail::big_complex(BigReal(0), std::get<BigReal>(real))};
 }
 
@@ -243,8 +266,8 @@ Value literal_value(std::string_view text) {
     }
     std::int64_t whole = 0;
     const auto [rest, whole_fits] = read_int(text, whole);
-    if (rest.empty()) {
-        const Value real = whole_fits ? Value{whole} : Value{BigReal(std::string(text))};
+    if (rest.empty() && whole_fits) {
+        const Value real{whole};
         return imaginary ? lift_imaginary(real) : real;
     }
 
@@ -258,6 +281,21 @@ Value literal_value(std::string_view text) {
         }
     } else if (long long exp = 0; whole_fits && read_clamped_exponent(rest.substr(1), exp)) {
         decimal = Decimal{.coeff = whole, .power = exp};
+        // Digits and an exponent of zero or more write an integer (#352): the int64 where it fits,
+        // and a zero at any power, past exact_rational's powers of ten (0e20).
+        if (exp >= 0) {
+            const auto exact = whole == 0 ? std::optional<Rational>(0) : exact_rational(*decimal);
+            if (exact) {
+                const Value real{exact->numerator()};
+                return imaginary ? lift_imaginary(real) : real;
+            }
+        }
+    }
+    // A whole value past int64 is the BigInt it writes (#352); within int64 a point and a negative
+    // exponent keep master's reading.
+    if (const auto n = whole_value(text); n && !tcalc::int64_of(*n)) {
+        const Value real = to_value(*n);
+        return imaginary ? lift_imaginary(real) : real;
     }
     if (decimal) {
         if (const auto d = short_double(*decimal)) {

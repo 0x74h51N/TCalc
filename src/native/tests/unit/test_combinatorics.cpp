@@ -3,13 +3,14 @@
 
 #include <cmath>
 #include <limits>
+#include <variant>
 #include <vector>
 
 namespace {
 
 using RealFn = double (Calculator::*)(double) const;
 using BigFn = BigReal (Calculator::*)(const BigReal &) const;
-using CombFn = BigReal (Calculator::*)(long long, long long) const;
+using CombFn = std::variant<BigInt, BigReal> (Calculator::*)(long long, long long) const;
 
 /// tol 0 is equality.
 struct RealCase {
@@ -29,14 +30,15 @@ struct BigCase {
     const char *tol;
 };
 
-/// a and b, then the expected value as text. A null tol asserts exact equality; a tol is
-/// relative, since the results span hundreds of thousands of decades.
+/// a and b, then the expected value: the integer within the bound, the BigReal past it. A null
+/// tol asserts exact equality; a tol is relative, since the results span hundreds of thousands
+/// of decades.
 struct CombCase {
     const char *id;
     CombFn fn;
     long long a;
     long long b;
-    const char *expected;
+    std::variant<BigInt, BigReal> expected;
     const char *tol;
 };
 
@@ -181,95 +183,96 @@ void unit_combinatorics(TestContext &ctx) {
          .fn = &Calculator::permute,
          .a = 5,
          .b = 2,
-         .expected = "20",
+         .expected = BigInt(20),
          .tol = nullptr},
         {.id = "choose :: basic",
          .fn = &Calculator::choose,
          .a = 5,
          .b = 2,
-         .expected = "10",
+         .expected = BigInt(10),
          .tol = nullptr},
         {.id = "permute :: out of range",
          .fn = &Calculator::permute,
          .a = 5,
          .b = 6,
-         .expected = "0",
+         .expected = BigInt(0),
          .tol = nullptr},
         {.id = "choose :: out of range",
          .fn = &Calculator::choose,
          .a = 5,
          .b = 6,
-         .expected = "0",
+         .expected = BigInt(0),
          .tol = nullptr},
         {.id = "choose :: all",
          .fn = &Calculator::choose,
          .a = kMax,
          .b = kMax,
-         .expected = "1",
+         .expected = BigInt(1),
          .tol = nullptr},
         {.id = "permute :: full 30",
          .fn = &Calculator::permute,
          .a = 30,
          .b = 30,
-         .expected = "265252859812191058636308480000000",
+         .expected = BigInt("265252859812191058636308480000000"),
          .tol = nullptr},
         {.id = "permute :: large a small b",
          .fn = &Calculator::permute,
          .a = 1000000000000000000,
          .b = 3,
-         .expected = "999999999999999997000000000000000002000000000000000000",
+         .expected = BigInt("999999999999999997000000000000000002000000000000000000"),
          .tol = nullptr},
         {.id = "choose :: exact mid",
          .fn = &Calculator::choose,
          .a = 60,
          .b = 30,
-         .expected = "118264581564861424",
+         .expected = BigInt("118264581564861424"),
          .tol = nullptr},
         {.id = "choose :: exact 100",
          .fn = &Calculator::choose,
          .a = 100,
          .b = 50,
-         .expected = "100891344545564193334812497256",
+         .expected = BigInt("100891344545564193334812497256"),
          .tol = nullptr},
         {.id = "choose :: exact 48 digits",
          .fn = &Calculator::choose,
          .a = 176,
          .b = 60,
-         .expected = "700938637298704280812242467451564851471559064800",
+         .expected = BigInt("700938637298704280812242467451564851471559064800"),
          .tol = nullptr},
         {.id = "permute :: million",
          .fn = &Calculator::permute,
          .a = 1000000,
          .b = 1000000,
-         .expected = "8.2639316883312400623766461031726662911353479789639e+5565708",
+         .expected = BigReal("8.2639316883312400623766461031726662911353479789639e+5565708"),
          .tol = "1e-45"},
         {.id = "choose :: million",
          .fn = &Calculator::choose,
          .a = 1000000,
          .b = 500000,
-         .expected = "7.8995787722769708417702379031791126849833959830511e+301026",
+         .expected = BigReal("7.8995787722769708417702379031791126849833959830511e+301026"),
          .tol = "1e-45"},
         {.id = "permute :: past BigReal range",
          .fn = &Calculator::permute,
          .a = kMax,
          .b = kMax,
-         .expected = "inf",
+         .expected = BigReal("inf"),
          .tol = nullptr},
         {.id = "choose :: past BigReal range",
          .fn = &Calculator::choose,
          .a = kMax,
          .b = kMax / 2,
-         .expected = "inf",
+         .expected = BigReal("inf"),
          .tol = nullptr},
     };
     for (const auto &tc : comb_cases) {
         test_detail::with_case(ctx, tc.id, [&] {
-            const BigReal got = (c.*tc.fn)(tc.a, tc.b);
-            const BigReal want(tc.expected);
-            if (tc.tol == nullptr)
-                EXPECT_EQ(ctx, got, want);
-            else
-                EXPECT_TRUE(ctx, approx_big(got, want, BigReal(tc.tol) * abs(want)));
+            const auto got = (c.*tc.fn)(tc.a, tc.b);
+            if (tc.tol == nullptr) {
+                EXPECT_EQ(ctx, got, tc.expected);
+                return;
+            }
+            const auto &want = std::get<BigReal>(tc.expected);
+            EXPECT_TRUE(ctx, approx_big(std::get<BigReal>(got), want, BigReal(tc.tol) * abs(want)));
         });
     }
     TEST_CASE(ctx, "permute :: domain throws", { EXPECT_THROWS(ctx, c.permute(-1, 2)); });

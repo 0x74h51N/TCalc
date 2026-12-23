@@ -22,8 +22,14 @@ namespace tcalc {
 
 struct Collection;
 
-using CollectionItem = std::
-    variant<std::int64_t, double, BigReal, Complex, BigComplex, std::shared_ptr<const Collection>>;
+using CollectionItem = std::variant<
+    std::int64_t,
+    double,
+    BigReal,
+    Complex,
+    BigComplex,
+    std::shared_ptr<const Collection>,
+    BigInt>;
 
 enum class CollectionKind : std::uint8_t { List, Point };
 
@@ -48,6 +54,7 @@ struct Collection {
 
 enum class ScalarArm : std::uint8_t {
     I64,
+    BigInt,
     Double,
     BigReal,
     Complex,

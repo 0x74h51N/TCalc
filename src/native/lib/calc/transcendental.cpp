@@ -346,6 +346,18 @@ BigComplex Calculator::ln(const BigComplex &a) const {
 }
 
 // -----------------
+// BigInt
+// -----------------
+
+BigInt Calculator::log(const BigInt &a, const BigInt &base) const {
+    // A log that is not whole is BigReal's (log(2^{64})).
+    const auto k = calc_detail::exact_int_log(a, base);
+    if (!k)
+        calc_detail::math_error();
+    return BigInt(*k);
+}
+
+// -----------------
 // Rational
 // -----------------
 

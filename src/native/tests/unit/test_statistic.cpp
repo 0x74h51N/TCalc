@@ -296,40 +296,59 @@ void unit_statistic(TestContext &ctx) {
     });
 
     // ---- A result past its arm's range ---------------------------------
-    // An Int64 total past int64, or a double total past double max: the exact answer is a BigReal.
+    // An Int64 total past int64 is a BigInt; a double total past double max is a BigReal.
     struct Int64ReduceCase {
         const char *id;
         CollectionItem (Calculator::*fn)(const Collection &) const;
         std::vector<CollectionItem> items;
-        const char *expected;
+        CollectionItem expected;
     };
     constexpr std::int64_t kMax = (std::numeric_limits<std::int64_t>::max)();
     const std::vector<Int64ReduceCase> int64_reduce_cases = {
         {.id = "sum :: past int64 max",
          .fn = &Calculator::sum,
          .items = {kMax, std::int64_t{1}},
-         .expected = "9223372036854775808"},
+         .expected = BigInt("9223372036854775808")},
         {.id = "sum :: past int64 min",
          .fn = &Calculator::sum,
          .items = {-kMax, std::int64_t{-2}},
-         .expected = "-9223372036854775809"},
+         .expected = BigInt("-9223372036854775809")},
+        {.id = "prod :: past int64 max",
+         .fn = &Calculator::prod,
+         .items = {std::int64_t{4294967296}, std::int64_t{4294967296}},
+         .expected = BigInt("18446744073709551616")},
+        {.id = "max :: a BigInt",
+         .fn = &Calculator::max,
+         .items = {BigInt("18446744073709551616"), std::int64_t{1}},
+         .expected = BigInt("18446744073709551616")},
+        {.id = "median :: an odd BigInt pair sum",
+         .fn = &Calculator::median,
+         .items = {BigInt("18446744073709551616"), std::int64_t{1}},
+         .expected = BigReal("9223372036854775808.5")},
+        {.id = "median :: an even BigInt pair sum",
+         .fn = &Calculator::median,
+         .items = {BigInt("18446744073709551616"), BigInt("18446744073709551618")},
+         .expected = BigInt("18446744073709551617")},
+        {.id = "mean :: BigInt items",
+         .fn = &Calculator::mean,
+         .items = {BigInt("18446744073709551616"), std::int64_t{1}},
+         .expected = BigReal("9223372036854775808.5")},
+        {.id = "var :: BigInt items",
+         .fn = &Calculator::variance,
+         .items = {BigInt("18446744073709551616"), BigInt("18446744073709551618")},
+         .expected = BigReal(2)},
         {.id = "sum :: past double max",
          .fn = &Calculator::sum,
          .items = {1e308, 1e308},
-         .expected = "2e308"},
+         .expected = BigReal("2e308")},
         {.id = "sum :: a small term the wide rerun keeps",
          .fn = &Calculator::sum,
          .items = {1.0, 1e-308, -1.0},
-         .expected = "1e-308"},
+         .expected = BigReal("1e-308")},
     };
     for (const auto &c : int64_reduce_cases) {
-        test_detail::with_case(ctx, c.id, [&] {
-            const auto r = (calc.*c.fn)(list(c.items));
-            // get_if: a wrong arm fails the index check without aborting the suite.
-            EXPECT_EQ(ctx, r.index(), 2u);
-            if (const auto *b = std::get_if<BigReal>(&r))
-                EXPECT_EQ(ctx, *b, BigReal(c.expected));
-        });
+        test_detail::with_case(
+            ctx, c.id, [&] { EXPECT_EQ(ctx, (calc.*c.fn)(list(c.items)), c.expected); });
     }
 
     // ---- A double answer -----------------------------------------------

@@ -98,6 +98,7 @@ class ValueType(StrEnum):
     RATIONAL = "Rational"
     BIG_REAL = "BigReal"
     BIG_COMPLEX = "BigComplex"
+    BIG_INT = "BigInt"
     STR = "str"
     FMPQ = "fmpq"
     ACB = "acb"
@@ -112,6 +113,7 @@ class OperandKind(StrEnum):
     BIG = "big"
     CX = "cx"
     BIGCX = "bigcx"
+    BIGINT = "bigint"
     LIST = "list"
 
 
@@ -173,6 +175,8 @@ def _operand_kind(value: CalcValue) -> OperandKind:
             return OperandKind.BIG
         case calc_native.BigComplex():
             return OperandKind.BIGCX
+        case calc_native.BigInt():
+            return OperandKind.BIGINT
         case calc_native.Collection():
             return OperandKind.LIST
         case _:
@@ -194,6 +198,8 @@ def _format_value(value: CalcValue, *, exact: bool) -> str:
         case calc_native.BigReal() | calc_native.BigComplex():
             # Boost's str(0): every digit the value holds
             return calc_native.decimal_text(value, 0)
+        case calc_native.BigInt():
+            return str(value)
         case calc_native.Collection():
             if exact:
                 # no space, so the list stays one operand word

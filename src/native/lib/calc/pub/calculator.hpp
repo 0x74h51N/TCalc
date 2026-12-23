@@ -77,6 +77,24 @@ class Calculator {
     BigReal floor(const BigReal &a) const;
     BigReal ceil(const BigReal &a) const;
 
+    // BigInt ops: an exact integer, or a refusal that apply's catch takes to BigReal
+    BigInt add(const BigInt &a, const BigInt &b) const { return a + b; }
+    BigInt sub(const BigInt &a, const BigInt &b) const { return a - b; }
+    BigInt mul(const BigInt &a, const BigInt &b) const { return a * b; }
+    BigInt div(const BigInt &a, const BigInt &b) const;
+    BigInt intdiv(const BigInt &a, const BigInt &b) const;
+    BigInt mod(const BigInt &a, const BigInt &b) const;
+    BigInt pow(const BigInt &base, const BigInt &exp) const;
+    BigInt sqrt(const BigInt &a) const;
+    BigInt cbrt(const BigInt &a) const;
+    BigInt root(const BigInt &a, const BigInt &degree) const;
+    BigInt log(const BigInt &a, const BigInt &base) const;
+    BigInt trunc(const BigInt &a) const { return a; }
+    BigInt floor(const BigInt &a) const { return a; }
+    BigInt ceil(const BigInt &a) const { return a; }
+    BigInt fact(const BigInt &a) const;
+    BigInt gamma(const BigInt &a) const;
+
     // Complex ops
     Complex add(Complex a, Complex b) const { return a + b; }
     Complex sub(Complex a, Complex b) const { return a - b; }
@@ -149,6 +167,7 @@ class Calculator {
     Complex polar(double a, AngleUnit unit) const;
     Complex polar(Complex a, AngleUnit unit) const;
     BigComplex polar(const BigReal &a, AngleUnit unit) const;
+    BigComplex polar(const BigInt &a, AngleUnit unit) const;
     BigComplex polar(const BigComplex &a, AngleUnit unit) const;
 
     // Trig ops
@@ -163,6 +182,10 @@ class Calculator {
     BigReal sin(const BigReal &a, AngleUnit unit) const;
     BigReal cos(const BigReal &a, AngleUnit unit) const;
     BigReal tan(const BigReal &a, AngleUnit unit) const;
+
+    BigReal sin(const BigInt &a, AngleUnit unit) const;
+    BigReal cos(const BigInt &a, AngleUnit unit) const;
+    BigReal tan(const BigInt &a, AngleUnit unit) const;
 
     BigComplex sin(const BigComplex &a, AngleUnit unit) const;
     BigComplex cos(const BigComplex &a, AngleUnit unit) const;
@@ -238,9 +261,9 @@ class Calculator {
 
     std::int64_t fact(const Rational &a) const;
     std::int64_t gamma(const Rational &a) const;
-    // Permute/Choose
-    BigReal permute(long long a, long long b) const;
-    BigReal choose(long long a, long long b) const;
+    // Permute/Choose: the integer within the BigInt bound, the BigReal past it
+    std::variant<BigInt, BigReal> permute(long long a, long long b) const;
+    std::variant<BigInt, BigReal> choose(long long a, long long b) const;
 
     // Collection reductions
     CollectionItem mean(const Collection &a) const;

@@ -169,10 +169,6 @@ def test_variadic_call_args(expr: str, expected: float) -> None:
         ),
         param("gcd(10^{19}+1/2,3)", "only defined for integers", id="gcd-bigreal-half-past-int64"),
         param(
-            "gcd(2^{265}+1,3)", "needs multiprecision mode", id="gcd-rounded-bigreal-past-72-digits"
-        ),
-        param("gcd(10^{80}+1,3)", "needs multiprecision mode", id="gcd-bigreal-past-72-digits"),
-        param(
             "gcd(10^{400000},10^{399999})",
             "needs multiprecision mode",
             id="gcd-power-token-past-bit-bound",
@@ -255,8 +251,11 @@ def test_call_arg_errors(expr: str, expected_msg_substr: str) -> None:
         param("nCr(3^{40}/3^{39},2)", 3, id="ncr-bigreal-exact-quotient"),
         param("nPr(3^{40}/3^{39},2)", 6, id="npr-bigreal-exact-quotient"),
         param("nCr((1/3)^{40}*3^{41},2)", 3, id="ncr-bigreal-noise-under-integer"),
-        param("nCr((3^{60})^{1/60},2)", 3, id="ncr-bigreal-root-power"),
-        param("nPr(\\sqrt{3^{42}}/3^{20},2)", 6, id="npr-bigreal-sqrt-noise"),
+        param("nCr((3^{60})^{1/60},2)", 3, id="ncr-root-power"),
+        param("nPr(\\sqrt{3^{42}}/3^{20},2)", 6, id="npr-sqrt-quotient"),
+        param("nCr(2^{62}+1,1)", 4611686018427387905, id="ncr-whole-rational-past-2-53"),
+        param("gcd(2^{265}+1,3)", 3, id="gcd-power-sum-past-72-digits"),
+        param("gcd(10^{80}+1,3)", 1, id="gcd-power-past-72-digits"),
     ],
 )
 def test_fixed_arity_calls(expr: str, expected: int) -> None:

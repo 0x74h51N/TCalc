@@ -63,6 +63,11 @@ inline void require_nonzero(const BigReal &x) {
     require(x != 0);
 }
 
+// cpp_int's own zero divisor throws a std::overflow_error, which apply's catch does not read.
+inline void require_nonzero(const BigInt &x) {
+    require(x != 0);
+}
+
 inline void require_nonzero(const boost::rational<std::int64_t> &x) {
     require(x != 0);
 }
@@ -126,6 +131,10 @@ inline bool odd_integer(std::int64_t n) {
     return n % kParityModulus != 0;
 }
 
+inline bool odd_integer(const BigInt &n) {
+    return n % kParityModulus != 0;
+}
+
 /// v as an int when it is one, read on its own type: a BigComplex part cast to double turns
 /// 1e-400 into 0.
 template <class T> std::optional<int> as_int(const T &v) {
@@ -162,6 +171,13 @@ inline std::optional<Calculator::Complex> integer_power(Calculator::Complex x, i
 /// shorten may still land just under its integer, and trunc drops a unit; a remainder reaching
 /// the divisor is what catches that.
 /// An operand reads as the integer it stands for, as floor and trunc read it.
+/// Truncated division of integers: cpp_int's own, both parts in one division.
+inline DivRem<BigInt> trunc_div(const BigInt &dividend, const BigInt &divisor) {
+    DivRem<BigInt> out;
+    boost::multiprecision::divide_qr(dividend, divisor, out.quot, out.rem);
+    return out;
+}
+
 inline DivRem<BigReal> trunc_div(const BigReal &dividend, const BigReal &divisor) {
     using boost::multiprecision::abs;
     using boost::multiprecision::trunc;
@@ -562,10 +578,62 @@ inline DivRem<WideRational> trunc_div(const Rational &a, const Rational &b) {
 using BigStep = boost::multiprecision::cpp_int (*)(
     const boost::multiprecision::cpp_int &, const boost::multiprecision::cpp_int &);
 
-/// The largest msb of an integer gcd and lcm build (about 4900 digits); past it they need
-/// multiprecision mode. The bound is the cost of a fold: an lcm of 40 arguments up to it takes
-/// 1 ms, most of it Boost's division in each gcd step.
-inline constexpr std::size_t kMaxIntBits = 16384;
+using ::kMaxIntBits;
+
+/// base^exp within kMaxIntBits, for |base| >= 2 and exp >= 0. One whose lowest bits,
+/// msb(|base|) * exp, are past the bound already is never built; any other is at most twice it.
+inline std::optional<BigInt> power_within_int_bound(const BigInt &base, const BigInt &exp) {
+    const auto bits = boost::multiprecision::msb(boost::multiprecision::abs(base));
+    if (BigInt(bits) * exp > kMaxIntBits)
+        return std::nullopt;
+    BigInt power = boost::multiprecision::pow(base, exp.convert_to<unsigned>());
+    if (tcalc::past_int_bound(power))
+        return std::nullopt;
+    return power;
+}
+
+/// C(n, k), built incrementally in exact BigInt: C(n, i + 1) = C(n, i) (n - i) / (i + 1).
+/// See: https://en.wikipedia.org/wiki/Binomial_coefficient
+inline BigInt binom(long long n, long long k) {
+    BigInt r = 1;
+    for (long long i = 0; i < k; ++i)
+        r = r * (n - i) / (i + 1);
+    return r;
+}
+
+/// Below this many factors one loop beats splitting them: 100! took 0.40 us at 32, 0.53 at 8.
+/// A leaf of int64 factors stays under 32 * 63 bits, far within kMaxIntBits.
+inline constexpr std::int64_t kProductLeafSpan = 32;
+
+/// lo * (lo + 1) * ... * hi, split in halves so each product joins two of a size: one factor at a
+/// time, 1754! took 3.5 times as long. Nullopt once a part passes kMaxIntBits; the rest is never
+/// built.
+inline std::optional<BigInt> product_within(std::int64_t lo, std::int64_t hi) {
+    if (hi - lo < kProductLeafSpan) {
+        BigInt product = 1;
+        for (std::int64_t i = lo; i <= hi; ++i)
+            product *= i;
+        return product;
+    }
+    const std::int64_t mid = lo + (hi - lo) / 2;
+    const auto left = product_within(lo, mid);
+    if (!left)
+        return std::nullopt;
+    const auto right = product_within(mid + 1, hi);
+    if (!right)
+        return std::nullopt;
+    BigInt product = *left * *right;
+    if (tcalc::past_int_bound(product))
+        return std::nullopt;
+    return product;
+}
+
+/// n!, or nullopt below zero and past kMaxIntBits.
+inline std::optional<BigInt> factorial_within(std::int64_t n) {
+    if (n < 0)
+        return std::nullopt;
+    return product_within(2, n);
+}
 
 /// BigReal holds 73 digits, so from 10^72 a whole BigReal may be a rounded one, and an op that
 /// reads its lowest digits (gcd, mod, an angle's turns) gets a wrong number, not a rounded one
@@ -583,10 +651,11 @@ template <class T> bool past_exact_digits(const T &x) {
 
 /// |v| as uint64, where INT64_MIN has its magnitude too.
 std::uint64_t magnitude(std::int64_t v);
-/// A whole magnitude: an Int64, a whole double, or a whole BigReal below 10^72, from where a
-/// BigReal's 73 digits may be a rounded integer. A BigReal past it throws kNeedsMultiprecision,
-/// a value that is not whole integers_only(name).
+/// A whole magnitude: an Int64, a BigInt, a whole double, or a whole BigReal below 10^72, from
+/// where a BigReal's 73 digits may be a rounded integer. A BigReal past it throws
+/// kNeedsMultiprecision, a value that is not whole integers_only(name).
 boost::multiprecision::cpp_int whole_operand(std::int64_t v, const char *name);
+boost::multiprecision::cpp_int whole_operand(const BigInt &n, const char *name);
 boost::multiprecision::cpp_int whole_operand(double d, const char *name);
 boost::multiprecision::cpp_int whole_operand(const BigReal &b, const char *name);
 boost::multiprecision::cpp_int whole_operand(const Rational &r, const char *name);
@@ -622,8 +691,7 @@ gcd_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint6
 /// A multiple of m^e, so past kMaxIntBits too, unless the fold is 0.
 boost::multiprecision::cpp_int
 lcm_power(const boost::multiprecision::cpp_int &acc, std::uint64_t m, std::uint64_t e);
-/// An Int64 when it fits, else its text rounded to a BigReal, signed; past kMaxIntBits it throws
-/// kNeedsMultiprecision.
+/// An Int64 when it fits, else the BigInt; past kMaxIntBits it throws kNeedsMultiprecision.
 CollectionItem item_of(const boost::multiprecision::cpp_int &n);
 
 } // namespace calc_detail

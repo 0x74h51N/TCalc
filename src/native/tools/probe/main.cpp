@@ -389,6 +389,13 @@ const std::array kLifts{
             const auto r = tcalc::to_rational(v);
             return r ? std::optional<Value>{*r} : std::nullopt;
         }},
+    ArmLift{
+        Arm::BigInt,
+        [](const Value &v) {
+            const auto r = tcalc::to_rational(v);
+            return r && r->denominator() == 1 ? std::optional<Value>{BigInt(r->numerator())}
+                                              : held<BigInt>(v);
+        }},
     ArmLift{Arm::Coll, held<tcalc::Collection>},
 };
 

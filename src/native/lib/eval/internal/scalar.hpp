@@ -68,6 +68,8 @@ inline Scalar scalar_rational(const CppRat &c) {
 /// A Value as an exact rational, or nullopt. A double is never lifted: 0.1 has no exact rational
 /// form, and pretending otherwise would fake precision.
 inline std::optional<CppRat> const_coeff(const Value &v) {
+    if (const auto *n = std::get_if<BigInt>(&v))
+        return CppRat(*n); // a whole literal past int64 (1e20)
     const std::optional<Rational> r = to_rational(v);
     if (!r)
         return std::nullopt;

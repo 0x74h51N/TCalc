@@ -41,7 +41,7 @@ double Calculator::gamma(double a) const {
     return std::tgamma(a);
 }
 
-// Past 20, or for a fraction, it throws, and the op's row retries a whole number in BigReal and
+// Past 20, or for a fraction, it throws, and the op's row retries a whole number in BigInt and
 // a fraction in double. Every factorial up to 20 is exact in Boost's double table.
 std::int64_t Calculator::fact(const Rational &a) const {
     calc_detail::require(calc_detail::whole(a));
@@ -67,6 +67,21 @@ BigReal Calculator::fact(const BigReal &a) const {
     return tgamma(a + 1);
 }
 
+// Past the bound, or below zero, BigReal takes it (2000!, (-1)!).
+BigInt Calculator::fact(const BigInt &a) const {
+    const auto n = tcalc::int64_of(a);
+    if (!n)
+        calc_detail::math_error();
+    const auto f = calc_detail::factorial_within(*n);
+    if (!f)
+        calc_detail::math_error();
+    return *f;
+}
+
+BigInt Calculator::gamma(const BigInt &a) const {
+    return fact(BigInt(a - 1));
+}
+
 BigReal Calculator::gamma(const BigReal &a) const {
     // gamma's poles sit on the non-positive integers, so integerness is read at the digits
     // BigReal is right to rather than off its guard digits.
@@ -83,27 +98,38 @@ BigReal Calculator::gamma(const BigReal &a) const {
 //
 // Permute
 //
-BigReal Calculator::permute(long long a, long long b) const {
+// Below the bound, which the BigReal shows, the b factors of a! / (a-b)! in cpp_int.
+std::variant<BigInt, BigReal> Calculator::permute(long long a, long long b) const {
     if (!calc_detail::nonneg_or_zero(a, b)) {
-        return BigReal(0);
+        return BigInt(0);
     }
 
     // a! / (a-b)! as one gamma ratio, so neither factorial is formed on its own.
-    return round(
+    BigReal wide = round(
         boost::math::tgamma_delta_ratio(BigReal(a) + 1, BigReal(-b), calc_detail::InfOnOverflow()));
+    if (tcalc::past_int_bound(wide))
+        return wide;
+    BigInt product = 1;
+    for (long long i = 0; i < b; ++i)
+        product *= a - i;
+    return product;
 }
 
-BigReal Calculator::choose(long long a, long long b) const {
+// Below the bound, which the BigReal shows, the exact binomial.
+std::variant<BigInt, BigReal> Calculator::choose(long long a, long long b) const {
     if (!calc_detail::nonneg_or_zero(a, b)) {
-        return BigReal(0);
+        return BigInt(0);
     }
 
     const long long k = std::min(b, a - b);
     // beta(0, x) is a pole.
     if (k == 0) {
-        return BigReal(1);
+        return BigInt(1);
     }
     // In BigReal, beta's last digit is off past 1e47 and round would take the neighbor.
     using calc_detail::WideReal;
-    return BigReal(round(1 / (WideReal(k) * boost::math::beta(WideReal(k), WideReal(a - k) + 1))));
+    BigReal wide(round(1 / (WideReal(k) * boost::math::beta(WideReal(k), WideReal(a - k) + 1))));
+    if (tcalc::past_int_bound(wide))
+        return wide;
+    return calc_detail::binom(a, k);
 }
