@@ -33,10 +33,8 @@
 
 namespace tcalc::eval {
 
-/// Size bound for the var-free product closed form (c^count). Its exponentiation squares a
-/// big integer, and one squaring is a single allocation the wall-clock deadline cannot
-/// interrupt, so the count needs an a-priori cap. Brute-force loops and Faulhaber sums have
-/// no such single-shot blow-up and are bounded by the deadline (or exempt) instead.
+/// The most factors a var-free product (c^count) takes; past it the range is too large.
+/// Brute-force loops are bounded by the deadline, and Faulhaber sums need no bound.
 inline constexpr std::int64_t kMaxIterations = 1'000'000;
 
 /// Convert an exact big rational to a Value the calc's way: an int64-range numerator and

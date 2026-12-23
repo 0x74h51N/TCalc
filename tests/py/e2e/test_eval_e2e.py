@@ -2146,6 +2146,7 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
     ("expr", "expected"),
     [
         param("7^{30}/(2*7^{29})", "3.5", id="div-exact-half"),
+        param("\\prod_{n=1}^{2500} 1e4000", "1e10000000", id="closed-prod-bigint-constant"),
         param("3^{41}/(2*3^{39})", "4.5", id="div-exact-half-9"),
         param("ln((7^{30}/(2*7^{29}))/3.5)", "0", id="div-exact-ln-half"),
         param("intdiv(3^{40}/(3^{39}+12),1)", "2", id="div-near-intdiv-under"),

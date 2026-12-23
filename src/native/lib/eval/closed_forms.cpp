@@ -1395,28 +1395,13 @@ std::optional<Value> try_closed_form(
             apply(calc, OpId::Pow, {value_from_big_rational(term->r.coeff), Value{*e}}, unit);
         return apply(calc, OpId::Mul, {pow_c, pow_r}, unit);
     }
-    // c^count grows exponentially, and one big-int squaring is a single allocation the wall-clock
-    // deadline cannot interrupt mid-flight, so this needs its own size bound. Over it the product
-    // is genuinely too large: throw rather than hand a runaway count to the (now uncapped) brute
-    // loop.
     const BigInt count = last - first + 1;
     if (count > kMaxIterations)
         throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-    // c^count by exponentiation by squaring: O(log count) multiplies, not count.
-    //
-    // See: https://cp-algorithms.com/algebra/binary-exp.html
-    //      https://en.wikipedia.org/wiki/Exponentiation_by_squaring
-    CppRat base = term->c.coeff;
-    CppRat acc = 1;
-    auto q = unwrap(tcalc::int64_of(count), "try_closed_form: a count past kMaxIterations");
-    while (q > 0) {
-        check_deadline(); // a large base near the cap makes each squaring a big-int multiply
-        if (q & 1)
-            acc *= base;
-        base *= base;
-        q >>= 1;
-    }
-    return value_from_big_rational(acc);
+    // The calculator's own Pow, as above: it leaves the integers at their bound, where an exact
+    // power of a long constant (1e4000) would run for minutes.
+    return apply(
+        calc, OpId::Pow, {value_from_big_rational(term->c.coeff), tcalc::to_value(count)}, unit);
 }
 
 } // namespace tcalc::eval
