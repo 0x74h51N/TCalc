@@ -471,60 +471,26 @@ std::optional<Value> fold_rule(
     return to_value(calc_detail::item_of(acc));
 }
 
-/// A Number token too short, with no exponent, to name an integer past 10^72.
-bool short_number(const Token &t) {
-    const std::string &text = std::get<parser::NumberToken>(t.data).value;
-    return text.size() <= static_cast<std::size_t>(calc_detail::kExactBigDigits) &&
-           text.find_first_of(kExponentMarks) == std::string::npos;
-}
-
-/// A lone short number, a letter or a constant: what most calls and an iterated loop pass, and
-/// no integer past 10^72, so it leaves before any reader runs (20 ns of mod(30,7), findings).
+/// A lone number, a letter or a constant: what most calls and an iterated loop pass, and no
+/// power or factorial, so it leaves before any reader runs (20 ns of mod(30,7), findings).
 bool plain_operand(std::span<const Token> row) {
     return row.size() == 1 && row.front().kind != TokenKind::Latex &&
-           row.front().kind != TokenKind::Paren &&
-           (row.front().kind != TokenKind::Number || short_number(row.front()));
+           row.front().kind != TokenKind::Paren;
 }
 
-/// The text of a lone literal, its minus and parens aside, long enough to name an integer past
-/// 10^72; null for any other row.
-const std::string *long_literal(std::span<const Token> row) {
-    const auto inner = unsigned_row(row).first;
-    if (inner.size() != 1 || inner.front().kind != TokenKind::Number || short_number(inner.front()))
-        return nullptr;
-    return &std::get<parser::NumberToken>(inner.front().data).value;
-}
-
-/// The integer of a lone literal BigReal holds whole (9e400), from its value and its text
-/// (long_literal's; none for a null one), whose digits are counted and exponent never parsed
-/// (#333).
-std::optional<BigInt> held_literal(const std::string *text, const Value &value) {
-    // 1e1000000000 would build a billion-digit integer; gcd builds none past the bound either.
-    const auto *b = std::get_if<BigReal>(&value);
-    if (text == nullptr || b == nullptr || !calc_detail::whole(*b) || tcalc::past_int_bound(*b) ||
-        tcalc::detail::significant_digits(*text) > calc_detail::kExactBigDigits)
-        return std::nullopt;
-    const BigInt n = calc_detail::whole_of(*b);
-    return *b < 0 ? BigInt(-n) : n;
-}
-
-/// The divisor as an exact rational: an integer or a fraction, a whole double below 2^53 (2e0),
-/// a whole BigReal below 10^72 (3^{100}), or a literal BigReal holds whole (3e400), whose sign
-/// the remainder never reads.
-std::optional<CppRat> exact_divisor(const Value &d, std::span<const Token> row) {
+/// The divisor as an exact rational: an integer (3e400 is a BigInt) or a fraction, a whole double
+/// below 2^53 (2e0), or a whole BigReal below 10^72 (3^{100}), whose sign the remainder never
+/// reads.
+std::optional<CppRat> exact_divisor(const Value &d) {
     if (auto r = const_coeff(d))
         return r;
     if (const auto *x = std::get_if<double>(&d);
         x != nullptr && calc_detail::whole(*x) &&
         std::fabs(*x) < static_cast<double>(kExactIntLimit))
         return CppRat(static_cast<std::int64_t>(*x));
-    if (const auto *n = std::get_if<BigInt>(&d))
-        return CppRat(*n);
     const auto *b = std::get_if<BigReal>(&d);
-    if (b == nullptr)
+    if (b == nullptr || calc_detail::past_exact_digits(*b))
         return std::nullopt;
-    if (calc_detail::past_exact_digits(*b))
-        return held_literal(long_literal(row), d);
     const BigReal n = calc_detail::snap_integer(*b);
     if (!calc_detail::whole(n))
         return std::nullopt;
@@ -562,17 +528,11 @@ std::optional<Value> mod_rule(
         return std::nullopt;
     if (plain_operand(top))
         return std::nullopt;
-    // A literal is read once: held whole it is the integer, else its value takes master's path.
-    Arg dividend;
-    if (const auto shape = int_row(top)) {
-        dividend = read_int_row(*shape, c, unit);
-    } else if (const std::string *text = long_literal(top)) {
-        Value value = eval_element(top, c, unit);
-        const auto n = held_literal(text, value);
-        dividend = n ? Arg{*n} : Arg{std::move(value)};
-    } else {
+    // A literal already is the integer it writes (#352), or a value no token reading makes exact.
+    const auto shape = int_row(top);
+    if (!shape)
         return std::nullopt;
-    }
+    Arg dividend = read_int_row(*shape, c, unit);
     // A power that is no integer (2.5^{3}) has no value here; the call takes it.
     if (std::holds_alternative<NotInteger>(dividend))
         return std::nullopt;
@@ -587,39 +547,35 @@ std::optional<Value> mod_rule(
     if (auto *v = std::get_if<Value>(&dividend))
         return apply(c, id, args_of(std::move(*v), std::move(divisor)), unit);
     // mod(2^{300},π): the remainder is made of digits the divisor does not hold.
-    const auto y = exact_divisor(divisor, bottom);
+    const auto y = exact_divisor(divisor);
     if (!y)
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     calc_detail::require(*y != 0);
     const auto [p, q] = calc_detail::rational_parts(*y);
     const CppRat rest = exact_rest(dividend, p, q);
-    // As wide as a held divisor (mod(1e400,3e400)), the remainder is item_of's to round: BigReal
-    // of a cpp_int puts noise in the guard digits.
+    // As wide as a BigInt divisor (mod(10^{400},3e400)), the remainder is item_of's to round:
+    // BigReal of a cpp_int puts noise in the guard digits.
     if (const BigInt &r = boost::multiprecision::numerator(rest); calc_detail::past_exact_digits(r))
         return to_value(calc_detail::item_of(r));
     return Value{cpp_rat_to_big(rest)};
 }
 
-/// sin, cos, tan or ∠ of a power, a factorial or a long literal, evaluated once. A BigReal past
-/// 10^72 has lost the turns they read, so the integer its tokens name is read again from them,
-/// exactly (#260). Any other row, a stray paren the infix form hands over included, is the call's.
+/// sin, cos, tan or ∠ of a power or a factorial, evaluated once. A BigReal past 10^72 has lost
+/// the turns they read, so the integer its tokens name is read again from them, exactly (#260).
+/// Any other row, a literal (#352 already reads it) and a stray paren the infix form hands over
+/// included, is the call's.
 std::optional<Value>
 angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
     if (plain_operand(arg))
         return std::nullopt;
     const auto shape = int_row(arg);
-    const std::string *text = shape ? nullptr : long_literal(arg);
-    if (!shape && text == nullptr)
+    if (!shape)
         return std::nullopt;
     Value v = eval_element(arg, c, unit);
     if (const auto *b = std::get_if<BigReal>(&v);
         b != nullptr && calc_detail::past_exact_digits(*b)) {
         // A power that is no integer (2.5^{200}) names none, and apply answers it nmm.
-        Arg read = NotInteger{};
-        if (shape)
-            read = read_int_row(*shape, c, unit);
-        else if (const auto held = held_literal(text, v))
-            read = *held;
+        const Arg read = read_int_row(*shape, c, unit);
         const auto *n = std::get_if<BigInt>(&read);
         if (unit != Calculator::AngleUnit::RAD &&
             (n != nullptr || std::holds_alternative<HugePower>(read))) {
