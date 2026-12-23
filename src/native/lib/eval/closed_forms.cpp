@@ -1149,6 +1149,10 @@ Value angle_sum(
 /// an angle past its 73 digits ((10^{400}+1)/2).
 Value exact_angle_trig(
     bool is_sin, const CppRat &q, const Calculator &calc, Calculator::AngleUnit unit) {
+    // Near a zero the split's two halves cancel, so an angle a double holds is read as it is.
+    const Value angle = value_from_big_rational(q);
+    if (const auto *r = std::get_if<Rational>(&angle); r != nullptr && double_holds(*r))
+        return apply(calc, is_sin ? OpId::Sin : OpId::Cos, {angle}, unit);
     const BigInt whole =
         calc_detail::trunc_div(
             boost::multiprecision::numerator(q), boost::multiprecision::denominator(q))

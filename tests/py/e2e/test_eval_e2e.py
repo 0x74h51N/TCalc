@@ -2875,6 +2875,10 @@ ROOT_CASES = [
     RootCase(
         "9007199254740993+1e-1", 9007199254740992.0, 0, "int-past-2-53-plus-double-stays-double"
     ),
+    # A closed trig sum whose middle angle, 1952.5, is near a zero of the cosine.
+    RootCase(
+        "\\sum_{n=1}^{10} cos(355*n)", -2.4988755886512026e-08, 1, "closed-trig-near-a-cosine-zero"
+    ),
     RootCase("-e^{2}", -7.38905609893065, 0, "e-pow-negated"),
     RootCase("e⁻¹", 0.36787944117144233, 0, "e-recip"),
     RootCase("√e", 1.6487212707001282, 0, "e-sqrt-sign"),
