@@ -572,24 +572,17 @@ angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::A
     if (!shape)
         return std::nullopt;
     Value v = eval_element(arg, c, unit);
+    // Within the bound the integer is a BigInt, so only m^e past it is read here; in radians that
+    // costs more than the 4.6 ms measured at 10^4900.
     if (const auto *b = std::get_if<BigReal>(&v);
-        b != nullptr && calc_detail::past_exact_digits(*b)) {
+        b != nullptr && unit != Calculator::AngleUnit::RAD && calc_detail::past_exact_digits(*b)) {
         // A power that is no integer (2.5^{200}) names none, and apply answers it nmm.
         const Arg read = read_int_row(*shape, c, unit);
-        const auto *n = std::get_if<BigInt>(&read);
-        if (unit != Calculator::AngleUnit::RAD &&
-            (n != nullptr || std::holds_alternative<HugePower>(read))) {
-            // Whole turns off, exactly: the BigReal kernel reads the rest in full, as it reads 280.
+        // Whole turns off, exactly: the BigReal kernel reads the rest in full, as it reads 280.
+        if (const auto *power = std::get_if<HugePower>(&read)) {
             const auto turn = static_cast<std::int64_t>(calc_detail::turn_of(unit));
-            v = Value{cpp_rat_to_big(exact_rest(read, turn, 1))};
-        } else if (n != nullptr) {
-            const auto h = calc_detail::wide_sin_cos(*n);
-            const auto fn = trig_fn_of(id);
-            // ∠ has no trig function of its own: its value is cos + i sin.
-            return fn ? Value{calc_detail::trig_of(*fn, h)}
-                      : Value{calc_detail::big_complex(h.cos, h.sin)};
+            v = Value{cpp_rat_to_big(huge_mod(*power, turn, 1))};
         }
-        // m^e past kMaxIntBits in radians costs more than the 4.6 ms measured at 10^4900.
     }
     if (auto t = trig_from_value(id, v, c, unit))
         return t;
