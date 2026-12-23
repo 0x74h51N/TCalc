@@ -1058,6 +1058,12 @@ def _eval(expr: str) -> object:
             id="closed-trig-constant-past-double",
         ),
         param(
+            "\\sum_{n=1}^{100000} (6*π*n^{2}-400002*π*n+π/100000)",
+            "float",
+            math.pi,
+            id="closed-symbolic-poly-like-symbols-cancel",
+        ),
+        param(
             "\\sum_{n=1}^{10^{400}} π*n",
             "BigReal",
             "1.57079632679489",

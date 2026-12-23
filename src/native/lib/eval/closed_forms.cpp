@@ -1338,17 +1338,28 @@ std::optional<Value> try_closed_form(
         }
         const std::vector<Scalar> coeffs =
             term->kind == ClosedTerm::Kind::Const ? std::vector<Scalar>{term->c} : term->poly;
-        // Each coefficient sums on its own, its symbols over its exact part: one double would
-        // overflow where a rational part passes its range (\sum_{n=1}^{10^{400}} (π*n+1)).
-        const auto term = [&](std::size_t i) {
+        // Like symbols add exactly, so they cancel before any double; unlike ones add as values,
+        // since one double would overflow where a rational part passes its range
+        // (\sum_{n=1}^{10^{400}} (π*n+1)).
+        std::vector<Scalar> parts;
+        for (std::size_t i = 0; i < coeffs.size(); ++i) {
             std::vector<CppRat> one(i + 1);
             one[i] = coeffs[i].coeff;
-            return with_symbols(
-                value_from_big_rational(faulhaber_sum(one, first, last)), coeffs[i], calc, unit);
+            Scalar part = coeffs[i];
+            part.coeff = faulhaber_sum(one, first, last);
+            const auto like = std::ranges::find_if(
+                parts, [&](const Scalar &p) { return scalar_same_symbols(p, part); });
+            if (like == parts.end())
+                parts.push_back(part);
+            else
+                like->coeff += part.coeff;
+        }
+        const auto value = [&](const Scalar &part) {
+            return with_symbols(value_from_big_rational(part.coeff), part, calc, unit);
         };
-        Value total = term(0);
-        for (std::size_t i = 1; i < coeffs.size(); ++i)
-            total = apply(calc, OpId::Add, {total, term(i)}, unit);
+        Value total = value(parts.front());
+        for (std::size_t i = 1; i < parts.size(); ++i)
+            total = apply(calc, OpId::Add, {total, value(parts[i])}, unit);
         return total;
     }
     // Prod: a var-free (constant) body closes to c^(last-first+1); a geometric one closes too,
