@@ -1699,6 +1699,16 @@ def _eval(expr: str) -> object:
         ),
         param("mod(1e400,7)", "int", "4", id="mod-literal-held-whole"),
         param("mod(2e4932,7)", "int", "2", id="mod-literal-held-whole-at-the-bit-bound"),
+        param("mod(1" + "0" * 400 + "e-1,7)", "int", "6", id="mod-whole-literal-negative-exponent"),
+        param(
+            "mod(2^{300},3" + "0" * 400 + "e-1)",
+            "BigInt",
+            str(2**300),
+            id="mod-power-by-whole-literal-negative-exponent",
+        ),
+        param("mod(1" + "0" * 400 + ".0,7)", "int", "4", id="mod-whole-literal-point-zero"),
+        param("mod(-1e400,7)", "int", "-4", id="mod-negative-literal-held-whole"),
+        param("mod((1e400),7)", "int", "4", id="mod-parenthesised-literal-held-whole"),
         param("mod(1e400,3e400)-1e400", "int", "0", id="mod-literal-by-wider-literal-diff"),
         param(
             "mod(-1e400,3e400)+1e400", "int", "0", id="mod-negative-literal-by-wider-literal-diff"
@@ -2212,6 +2222,7 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         param("1e20+1e-1", "100000000000000000000.1", id="bigint-plus-a-double-is-bigreal"),
         param("10^{5000}", "1e5000", id="power-of-ten-past-the-bound-stays-bigreal"),
         param("1e5000", "1e5000", id="literal-past-the-bound-stays-bigreal"),
+        param("mod(2^{300},2^{100}+1)", str(2**100), id="mod-power-by-bigint-sum"),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -3123,6 +3134,10 @@ class TestRational:
                 id="pow-base-past-2-53-two-ulps",
             ),
             param("mod(1e10000,7)", id="mod-literal-past-bit-bound"),
+            param("mod(1e5000,7)", id="mod-literal-just-past-bit-bound"),
+            param("mod(2^{300},1e5000)", id="mod-power-by-literal-past-bit-bound"),
+            param("mod(1" + "0" * 80 + ".5,7)", id="mod-fractional-literal-past-the-line"),
+            param("mod(2^{300},1" + "0" * 80 + ".5)", id="mod-power-by-fractional-literal"),
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
             param("\\sum_{n=1}^{10^{20}} sin(√(2)*n)", id="closed-trig-double-slope-past-int64"),
@@ -3666,6 +3681,14 @@ TRIG_BIG_CASES = [
     TrigBigCase("sin(10^{400})", _DEG, "-0.984807753012208", "sin-deg-power-past-the-line"),
     TrigBigCase("cos(10^{400})", _DEG, "0.17364817766693036", "cos-deg-power-past-the-line"),
     TrigBigCase("sin(10^{10^{7}})", _DEG, "-0.984807753012208", "sin-deg-power-past-bit-bound"),
+    TrigBigCase(
+        "sin(1" + "0" * 400 + "e-1)",
+        _DEG,
+        "-0.98480775301220805937",
+        "sin-deg-whole-literal-negative-exponent",
+    ),
+    TrigBigCase("sin(1" + "0" * 80 + ".5)", _DEG, None, "sin-deg-fractional-literal-past-the-line"),
+    TrigBigCase("sin(1e5000)", _DEG, None, "sin-deg-literal-past-bit-bound"),
     TrigBigCase(
         "sin(10^{100}+1)",
         _DEG,
