@@ -3641,6 +3641,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "huge lower bound, many whole periods",
          .input = {"\\sum_{n=1000000000000000}^{1000000400000001} cos(π n^{2}/2)", kRad},
          .expected = Value{Rational(200000001)}},
+        {.id = "a slope of whole turns past int64",
+         .input = {"\\sum_{n=1}^{36000000} sin(360*2^{64}*n+30)", kDeg},
+         .expected = Value{Rational(18000000)}},
     };
     for (const auto &tc : periodic_trig_cases) {
         test_detail::with_case(ctx, std::string("periodic trig :: ") + tc.id, [&] {
@@ -4049,6 +4052,15 @@ void unit_eval(TestContext &ctx) {
         {.id = "G1 affine exponent over a shifted range",
          .input = "\\sum_{n=4}^{6} 2^{2n}",
          .expected = Value{Rational(5376)}},
+        {.id = "a whole constant past kMaxDegree",
+         .input = "\\sum_{n=4}^{6} 2^{25}",
+         .expected = Value{Rational(100663296)}},
+        {.id = "a whole constant past kMaxDegree, negative exponent",
+         .input = "\\sum_{n=4}^{6} 2^{-25}",
+         .expected = Value{Rational(3, 33554432)}},
+        {.id = "the factorial of a constant",
+         .input = "\\sum_{n=4}^{6} (n+5!)",
+         .expected = Value{Rational(375)}},
     };
 
     // Each row asserts both the value and that the closed-form path is the one that produced it.
@@ -4359,9 +4371,15 @@ void unit_eval(TestContext &ctx) {
         {.id = "sum: a divisor depending on the variable",
          .input = "\\sum_{n=4}^{6} 1/(n-3)",
          .expected = Value{Rational(11, 6)}},
-        {.id = "sum: an exponent past kMaxDegree on a const base",
-         .input = "\\sum_{n=4}^{6} 2^{25}",
-         .expected = Value{Rational(100663296)}},
+        {.id = "sum: a zero base past kMaxDegree",
+         .input = "\\sum_{n=4}^{6} 0^{25}",
+         .expected = Value{Rational(0)}},
+        {.id = "sum: a fraction base past kMaxDegree",
+         .input = "\\sum_{n=4}^{6} (3/2)^{25}",
+         .expected = Value{Rational(2541865828329, 33554432)}},
+        {.id = "sum: a geometric base past kMaxDegree",
+         .input = "\\sum_{n=0}^{1} (2*2^{n})^{25}",
+         .expected = Value{Rational(1125899940397056)}},
         {.id = "sum: a poly base under a negative exponent",
          .input = "\\sum_{n=4}^{6} n^{-2}",
          .expected = Value{Rational(469, 3600)}},

@@ -602,6 +602,14 @@ std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, std::string_v
     return rat_pow(*root, e_num < 0 ? -e_i64 : e_i64);
 }
 
+// The integer a constant term is, or nullopt for a fraction, a symbol or a term in the variable.
+std::optional<BigInt> whole_const(const ClosedTerm &t) {
+    if (t.kind != ClosedTerm::Kind::Const || !scalar_is_rational(t.c) ||
+        boost::multiprecision::denominator(t.c.coeff) != 1)
+        return std::nullopt;
+    return boost::multiprecision::numerator(t.c.coeff);
+}
+
 // Walk the body RPN, classifying it as a single Const / Poly / Geo term, or nullopt when it is
 // none of those (a Call, a variable divisor, a polynomial times a geometric term, etc.).
 // Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); sin(n) -> nullopt.
@@ -663,7 +671,7 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
                     return std::nullopt;
                 if (exp->kind == ClosedTerm::Kind::Const) {
                     // base ^ (integer constant): a polynomial power by repeated convolution
-                    // (n^2 = [0,1] convolved with itself), capped at kMaxDegree. A Geo base
+                    // (n^2 = [0,1] convolved with itself), up to kMaxDegree. A Geo base
                     // folds the same way (G2): ct_mul already combines two Geo terms into one
                     // ((c_a r_a^n)(c_b r_b^n) = (c_a c_b)(r_a r_b)^n), so the loop below lands on
                     // (c r^n)^k = c^k (r^k)^n without any extra case.
@@ -678,15 +686,25 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
                         base.kind != ClosedTerm::Kind::Geo)
                         return std::nullopt;
                     const BigInt mag = neg ? -num : num;
-                    if (mag > static_cast<std::int64_t>(kMaxDegree))
-                        return std::nullopt;
-                    const auto ex = static_cast<std::int64_t>(mag);
                     ClosedTerm acc = ct_const(scalar_one());
-                    for (std::int64_t p = 0; p < ex; ++p) {
-                        auto m = ct_mul(acc, base);
-                        if (!m)
+                    if (mag > static_cast<std::int64_t>(kMaxDegree)) {
+                        // A whole constant has no degree, only the integers' own bound (2^{64}),
+                        // which reads no base under 2.
+                        const auto whole = whole_const(base);
+                        if (!whole || boost::multiprecision::abs(*whole) < 2)
                             return std::nullopt;
-                        acc = std::move(*m);
+                        const auto power = calc_detail::power_within_int_bound(*whole, mag);
+                        if (!power)
+                            return std::nullopt;
+                        acc = ct_const(scalar_rational(CppRat(*power)));
+                    } else {
+                        const auto ex = static_cast<std::int64_t>(mag);
+                        for (std::int64_t p = 0; p < ex; ++p) {
+                            auto m = ct_mul(acc, base);
+                            if (!m)
+                                return std::nullopt;
+                            acc = std::move(*m);
+                        }
                     }
                     if (neg) {
                         auto inv = ct_div(ct_const(scalar_one()), acc);
@@ -754,6 +772,17 @@ classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view
                 if (stack.empty())
                     return std::nullopt;
                 stack.back() = ct_negate(std::move(stack.back()));
+                break;
+            }
+            if (id == OpId::Fact) {
+                if (stack.empty())
+                    return std::nullopt;
+                const auto whole = whole_const(stack.back());
+                const auto n = whole ? tcalc::int64_of(*whole) : std::nullopt;
+                const auto f = n ? calc_detail::factorial_within(*n) : std::nullopt;
+                if (!f)
+                    return std::nullopt;
+                stack.back() = ct_const(scalar_rational(CppRat(*f)));
                 break;
             }
             if (stack.size() < 2)

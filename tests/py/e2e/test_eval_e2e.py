@@ -1064,6 +1064,18 @@ def _eval(expr: str) -> object:
             id="closed-symbolic-poly-like-symbols-cancel",
         ),
         param(
+            "\\sum_{n=1}^{3} 2^{20000}",
+            "BigReal",
+            "1.19408305210139",
+            id="brute-sum-power-past-the-bigint-bound",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (2*π)^{30}",
+            "float",
+            3 * (2 * math.pi) ** 30,
+            id="brute-sum-symbolic-power-past-the-degree-cap",
+        ),
+        param(
             "\\sum_{n=1}^{10^{400}} π*n",
             "BigReal",
             "1.57079632679489",
@@ -2035,6 +2047,7 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         # A power of e runs as exp, so its error names exp (#241).
         param("e^{[1, 2]}", "unsupported operand type for exp", id="e-pow-list-names-exp"),
         param("(e)⌄([1, 2])", "unsupported operand type for exp", id="e-root-list-names-exp"),
+        param("\\sum_{n=1}^{3} !", "Pop operand", id="closed-sum-factorial-of-nothing"),
         param("(e)⌄(0)", "Math error", id="e-root-zero-degree-math-error"),
         param("(e)⌄(0i)", "Math error", id="e-root-complex-zero-degree-math-error"),
         # A paren of other than one element matches no log base, so the base reports its own error.
@@ -3124,6 +3137,7 @@ class TestRational:
             param("(0/1)^(-2)", id="zero-frac-neg-exp"),
             param("intdiv(7,0)", id="intdiv-by-zero"),
             param("(-1)!", id="factorial-of-negative-integer"),
+            param("\\sum_{n=1}^{3} (n+(-1)!)", id="closed-sum-factorial-of-negative-integer"),
             param("Γ(0)", id="gamma-pole"),
             param("(5)⌄(0)", id="root-zero-degree"),
             param("0^(-1/2)", id="zero-to-neg-fraction"),
@@ -3688,6 +3702,18 @@ TRIG_BIG_CASES = [
         _RAD,
         "0.3757702561828417674018913981127910512384",
         "closed-sum-bigint-literal-phase",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{100000000} sin(n+2^{64})",
+        _RAD,
+        "-1.709137147306997118630719",
+        "closed-sum-power-phase",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{100000000} sin(n+100!)",
+        _RAD,
+        "-1.717570378255430481781233",
+        "closed-sum-factorial-phase",
     ),
     TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
     TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),
