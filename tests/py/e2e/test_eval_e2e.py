@@ -3602,6 +3602,14 @@ TRIG_BIG_CASES = [
     TrigBigCase("cos(10^{60})", _RAD, "-0.5571829482485667", "cos-power-under-the-line"),
     TrigBigCase("tan(10^{60})", _RAD, "-1.4903359261613562", "tan-power-under-the-line"),
     TrigBigCase("sin(-10^{60})", _RAD, "-0.8303897652193427", "sin-negative-under-the-line"),
+    TrigBigCase(
+        "sin(9007199254740993)", _RAD, "-0.903403988013353771620", "sin-int-just-past-2-53"
+    ),
+    TrigBigCase(
+        "sin(1000000000000000001)", _RAD, "-0.436897018469352062040", "sin-int-ten-18-plus-one"
+    ),
+    TrigBigCase("cos(9223372036854775807)", _RAD, "0.847788007348018782808", "cos-int64-max"),
+    TrigBigCase("tan(9007199254740995)", _RAD, "1.19100962391831810752", "tan-int-just-past-2-53"),
     TrigBigCase("sin(4611686018427387905)", _RAD, "-0.97830074185441864170", "sin-int-past-2-53"),
     TrigBigCase("sin(2^{62}+1)", _RAD, "-0.97830074185441864170", "sin-sum-past-2-53"),
     TrigBigCase("sin(-9223372036854775807-1)", _DEG, "-0.13917310096006544411", "sin-deg-i64-min"),
