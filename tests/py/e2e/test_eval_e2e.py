@@ -1046,6 +1046,12 @@ def _eval(expr: str) -> object:
             id="closed-trig-at-int64-max",
         ),
         param(
+            "\\sum_{n=9223372036854775807}^{9223372036854775807} mod(n,7)",
+            "Rational",
+            "0",
+            id="brute-sum-ends-at-int64-max",
+        ),
+        param(
             "\\sum_{n=1}^{10^{400}} sin(0*n+1)",
             "BigReal",
             "8.41470984807896",
