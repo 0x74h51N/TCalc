@@ -242,7 +242,7 @@ inline std::optional<std::int64_t> int64_of(const BigInt &n) {
 inline bool past_int_bound(const BigInt &n) {
     return n != 0 && boost::multiprecision::msb(boost::multiprecision::abs(n)) > kMaxIntBits;
 }
-/// A BigReal whose integer would be past the bound, so none is built (1e1000000000).
+/// A BigReal whose integer would be past the bound, so none is built (nCr(100000,50000)).
 inline bool past_int_bound(const BigReal &x) {
     static const BigReal kIntLimit =
         boost::multiprecision::ldexp(BigReal(1), static_cast<int>(kMaxIntBits + 1));

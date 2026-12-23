@@ -41,7 +41,7 @@ double Calculator::gamma(double a) const {
     return std::tgamma(a);
 }
 
-// Past 20, or for a fraction, it throws, and the op's row retries a whole number in BigReal and
+// Past 20, or for a fraction, it throws, and the op's row retries a whole number in BigInt and
 // a fraction in double. Every factorial up to 20 is exact in Boost's double table.
 std::int64_t Calculator::fact(const Rational &a) const {
     calc_detail::require(calc_detail::whole(a));

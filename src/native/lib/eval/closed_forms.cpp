@@ -107,38 +107,17 @@ CppRat S_k(int k, const BigInt &m) {
 
 } // namespace
 
-std::optional<Scalar>
-faulhaber_sum(const std::vector<Scalar> &coeffs, const BigInt &a, const BigInt &b) {
+CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const BigInt &b) {
     // Sum_{n=a}^{b} sum_k c_k n^k = sum_k c_k (S_k(b) - S_k(a-1)).
-    const BigInt &bb = b;
-    const BigInt aa = a - 1;
-    Scalar total = scalar_zero();
+    const BigInt before = a - 1;
+    CppRat total = 0;
     for (std::size_t k = 0; k < coeffs.size(); ++k) {
-        if (scalar_is_zero(coeffs[k]))
+        if (coeffs[k] == 0)
             continue;
-        const auto span = S_k(static_cast<int>(k), bb) - S_k(static_cast<int>(k), aa);
-        const auto term = scalar_mul(coeffs[k], scalar_rational(span));
-        if (!term)
-            return std::nullopt;
-        const auto next = scalar_add(total, *term, 1);
-        if (!next)
-            return std::nullopt;
-        total = *next;
+        const int degree = static_cast<int>(k);
+        total += coeffs[k] * (S_k(degree, b) - S_k(degree, before));
     }
     return total;
-}
-
-CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const BigInt &b) {
-    std::vector<Scalar> s;
-    s.reserve(coeffs.size());
-    for (const CppRat &c : coeffs)
-        s.push_back(scalar_rational(c));
-    const auto sum = faulhaber_sum(s, a, b);
-    // Symbol-free scalars are plain rational arithmetic, so no slot can overflow and the sum
-    // exists. Checked anyway: an unchecked optional is a crash if that ever stops holding.
-    if (!sum)
-        calc_detail::math_error();
-    return sum->coeff;
 }
 
 BigReal cpp_rat_to_big(const CppRat &r) {

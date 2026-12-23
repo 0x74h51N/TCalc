@@ -553,29 +553,26 @@ std::optional<Value> mod_rule(
     calc_detail::require(*y != 0);
     const auto [p, q] = calc_detail::rational_parts(*y);
     const CppRat rest = exact_rest(dividend, p, q);
-    // As wide as a BigInt divisor (mod(10^{400},3e400)), the remainder is item_of's to round:
-    // BigReal of a cpp_int puts noise in the guard digits.
+    // As wide as a BigInt divisor (mod(10^{400},3e400)), the remainder is a BigInt too.
     if (const BigInt &r = boost::multiprecision::numerator(rest); calc_detail::past_exact_digits(r))
-        return to_value(calc_detail::item_of(r));
+        return to_value(r);
     return Value{cpp_rat_to_big(rest)};
 }
 
-/// sin, cos, tan or ∠ of a power or a factorial, evaluated once. A BigReal past 10^72 has lost
-/// the turns they read, so the integer its tokens name is read again from them, exactly (#260).
-/// Any other row, a literal (#352 already reads it) and a stray paren the infix form hands over
-/// included, is the call's.
+/// sin, cos, tan or ∠ of a power in degrees or grads. Within the bound it is a BigInt, which holds
+/// its turns; past it a BigReal has lost them, so m^e is read again from its tokens, exactly
+/// (#260). In radians that costs more than the 4.6 ms measured at 10^4900, so there, as for any
+/// other row, a stray paren the infix form hands over included, the call answers.
 std::optional<Value>
 angle_of(OpId id, std::span<const Token> arg, const Calculator &c, Calculator::AngleUnit unit) {
-    if (plain_operand(arg))
+    if (unit == Calculator::AngleUnit::RAD || plain_operand(arg))
         return std::nullopt;
     const auto shape = int_row(arg);
     if (!shape)
         return std::nullopt;
     Value v = eval_element(arg, c, unit);
-    // Within the bound the integer is a BigInt, so only m^e past it is read here; in radians that
-    // costs more than the 4.6 ms measured at 10^4900.
     if (const auto *b = std::get_if<BigReal>(&v);
-        b != nullptr && unit != Calculator::AngleUnit::RAD && calc_detail::past_exact_digits(*b)) {
+        b != nullptr && calc_detail::past_exact_digits(*b)) {
         // A power that is no integer (2.5^{200}) names none, and apply answers it nmm.
         const Arg read = read_int_row(*shape, c, unit);
         // Whole turns off, exactly: the BigReal kernel reads the rest in full, as it reads 280.

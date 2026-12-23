@@ -28,7 +28,6 @@
 #include "calc/pub/calculator.hpp"
 #include "eval/internal/scalar.hpp"
 #include "parser/pub/parser.hpp"
-#include "eval/internal/scalar.hpp"
 #include "value.hpp"
 
 namespace tcalc::eval {
@@ -37,19 +36,14 @@ namespace tcalc::eval {
 /// Brute-force loops are bounded by the deadline, and Faulhaber sums need no bound.
 inline constexpr std::int64_t kMaxIterations = 1'000'000;
 
-/// Convert an exact big rational to a Value the calc's way: an int64-range numerator and
-/// denominator become a Rational, anything larger a double (the calc has no Rational->BigReal
-/// promotion; overflowing Rational arithmetic already falls to double).
+/// An exact big rational as the Value the calc's own ops give: a Rational while both parts are
+/// int64, past it a BigInt when whole and a BigReal when not.
 Value value_from_big_rational(const CppRat &r);
 
 /// An exact CppRat as a BigReal, through checked_div so dyadic and decimal ratios stay exact.
 BigReal cpp_rat_to_big(const CppRat &r);
 
-/// Sum_{n=a}^{b} p(n) for polynomial p with coefficients [c0..cd] (low degree first).
-std::optional<Scalar>
-faulhaber_sum(const std::vector<Scalar> &coeffs, const BigInt &a, const BigInt &b);
-
-/// The same sum for rational-only coefficients, which stay exact and cannot decline.
+/// Sum_{n=a}^{b} p(n) for polynomial p with coefficients [c0..cd] (low degree first), exact.
 CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const BigInt &b);
 
 /// The span's value as a Scalar (coefficient, symbols, residual) when it is variable-free, or
