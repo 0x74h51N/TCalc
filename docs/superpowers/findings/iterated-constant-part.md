@@ -47,3 +47,13 @@ One period of a trig sum was folded in double, left about 1e-16 where the terms 
 Time, Release `native_probe eval --time 100`, one run, before and after: `\sum_{n=1}^{1000000} sin(π/50*n+1)` 49 and 4 us, `sin(π/50*n^{2}+1)` 64 and 114 us, `sin(π/2039*n^{2}+1)` (near the period cap) 3.3 and 6.2 ms.
 
 Still open (#366): a higher degree whose period runs through every residue sums to 0 without opposite terms, and keeps the residue. `\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5})` is `-0.0006661338147750939` and `\sum_{n=1}^{22000000000000} cos(2*π/11*n^{3})` is `0.0008881784197001252`, both `0`.
+
+## A Scalar kept its inexact factor in a double (2026-12-24, on `9c28d33`)
+
+Once `constant_part` read constants such as `√(2)`, bodies that the loop used to answer closed, and the closed form cut their values to `Scalar::real`, a `double`. The evaluator is in BigReal for the same values. Right on `7a91c2d`, wrong on `9c28d33`: `\sum_{n=1}^{3} n*(1e-200*1e-200)` was `0` for `6e-400`, `\sum_{n=1}^{3} sqrt(2)*cos(n+sqrt(2)+10^{20})` was `0.791` for `-2.676`, `\sum_{n=1}^{3} e^{700}*n*π^{10}` was `inf` for `5.69885e309`. No test had a constant factor or a phase of that size.
+
+- `real` is a `std::optional<Value>` now, empty while there is no inexact factor, and `scalar_mul`, `scalar_div`, `scalar_add` and `scalar_eval` step through `apply`, so a factor leaves double where the evaluator does. `sizeof(Scalar)` went from 112 to 256 bytes. A plain `Value` holding `1.0` cost about 130 ns more per coefficient product: each `1*1` went through `apply` (68 ns, 17 in the kernel) and each zero check built a `BigReal(0)`.
+- Tried and taken out: range checks on the result of each `Scalar` step, and an int64 limit in `scalar_add`. The first did not see lost digits, and the second sent five sums over $10^{13}$ terms back to the loop, into the time limit, `\sum_{n=1}^{10^{13}} (n+π+10^{20})` among them.
+- `kTrigDegenerateEps` took a small slope for a full turn: `\sum_{n=1}^{3} 2*sin(sqrt(2)*1e-10*n)` was `0.0`, on `7a91c2d` too. It is measured against the slope while the slope is small.
+
+Time, Release `native_probe eval --time`, one run, before and after: `\sum_{n=1}^{100} (n^{2}+n+41)^{12}` 311 and 316 us (354 with the plain `Value`), `(√(2)*n+π)^{12}` 100 and 122 us, `sin(sqrt(2)*n+1)` 5.4 and 8.1 us. The last is the phase joined by the angle sum, which is what makes `\sum_{n=1}^{3} sin(sqrt(2)*n+10^{17}+1)` `1.20788956041928` where `9c28d33` gave `-0.609` and the loop gives `-1.394`.
