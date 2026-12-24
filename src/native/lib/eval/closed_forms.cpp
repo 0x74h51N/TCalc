@@ -1176,8 +1176,8 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
             return s.coeff == 0 ? std::optional<CppRat>(CppRat(0)) : std::nullopt;
         // Otherwise pi to the first power and nothing else: then the coefficient counts half
         // turns.
-        if (s.n_syms != 1 || s.real || s.syms[0].exp != 1 ||
-            s.syms[0].id != const_sym(consts::ConstId::Pi))
+        if (s.n_syms != 1 || s.real || s.syms.front().exp != 1 ||
+            s.syms.front().id != const_sym(consts::ConstId::Pi))
             return std::nullopt;
         return s.coeff;
     }
