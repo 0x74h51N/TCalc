@@ -35,11 +35,15 @@ Sweeps of bodies against `7a91c2d` and `--no-closed-forms`, and a Gemini review,
 - Cost, one run each, `native_probe eval --time 5000`: `\sum_{n=1}^{50} 2^{n}` 3.6 to 3.8 us, `\sum_{n=1}^{10^{6}} (1/2)^{n}` 7.2 to 11.4 us, `\sum_{n=1}^{16000} 2^{n}` 4.7 to 19.7 us.
 - #360 (`nan` when both end powers pass BigReal's range) is not touched by it.
 
-## A period's rounding residue is multiplied by the periods (#362, open, 2026-12-24)
+## A period's rounding residue was multiplied by the periods (#362, 2026-12-24, on `f3a0eae`)
 
-The issue names an inexact phase. An exact phase has the same residue when the period's terms are not pairwise opposites, so `canonical_half_turn` cannot cancel them: `\sum_{n=1}^{14000000000000} cos(2*π/7*n)` is `-0.0004440892098500626` and `\sum_{n=1}^{22000000000000} sin(2*π/11*n+π/7)` is `0.0004163336342344337`, both `0`.
+One period of a trig sum was folded in double, left about 1e-16 where the terms sum to 0, and was multiplied by the number of whole periods: `\sum_{n=1}^{9223372036854775806} sin(π*n+1)` was `512.0`. The issue names an inexact phase. An exact phase had the same residue when the period's terms are not pairwise opposites, so `canonical_half_turn` cannot cancel them: `\sum_{n=1}^{14000000000000} cos(2*π/7*n)` was `-0.0004440892098500626`. Two fixes, since each leaves rows the other mends:
 
-Two candidates, each tried alone on `be28562` plus the geometric sum, in a separate worktree:
+- An inexact phase joins the exact sums of the bare argument by the angle-sum identity (`trig_at`, `angle_sum`), instead of being added to every term. It alone mends `sin(π*n^{2}+1)`. A phase whose denominator does not fit int64 beside the period takes the same path, so the period's sum cannot fail any more.
+- A linear argument whose slope is not whole turns sums to 0 over a whole period (roots of unity), so that period is not summed. It alone mends the exact phases.
 
-- A, a linear argument whose slope is not a whole number of turns sums to 0 over a whole period (roots of unity), so the period is not summed. It fixes the six rows of the issue and the two above, and `\sum_{n=1}^{1000000} sin(π/50*n+1)` takes 3.6 us instead of 49.6. It leaves `\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)` at `5.551115123125783e-05`. One native row changes: `\sum_{n=1}^{2} sin(π n + π/9223372036854775807)` becomes an exact `0`.
-- B, an inexact phase joined by the angle-sum identity to the exact sums of the bare argument. It fixes the six rows and the squared one, not the two exact-phase rows, and takes 87.4 us.
+3024 sums (sin and cos, three units, degrees 1 to 3, seven phases) against `--no-closed-forms`: the largest difference went from `157` to `8.6e-12`, and the 32 rows past `1e-12` that were looked at are the loop's own rounding.
+
+Time, Release `native_probe eval --time 100`, one run, before and after: `\sum_{n=1}^{1000000} sin(π/50*n+1)` 49 and 4 us, `sin(π/50*n^{2}+1)` 64 and 114 us, `sin(π/2039*n^{2}+1)` (near the period cap) 3.3 and 6.2 ms.
+
+Still open: a higher degree whose period runs through every residue sums to 0 without opposite terms, and keeps the residue. `\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5})` is `-0.0006661338147750939` and `\sum_{n=1}^{22000000000000} cos(2*π/11*n^{3})` is `0.0008881784197001252`, both `0`.
