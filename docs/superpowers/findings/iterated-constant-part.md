@@ -1,0 +1,45 @@
+# Constant parts of an iterated body
+
+## A trig argument was called linear from three samples (#364, 2026-12-24, `7a91c2d` against `3c3e47a`)
+
+`trig_arg_phi` evaluated the argument at n = 0, 1 and 2 and took it as `k n + phi` when the three were in line. `mod(n,5)`, `intdiv(n,3)`, `min(n,5)` and `n^{3}-3*n^{2}` pass that test and are not linear; `n^{2}/10^{10}` passes it because the curve is under the tolerance.
+
+The samples did a second job: they were the only reader of a constant the walk has no rule for, so `sin(√(2)*n)`, `sin(nCr(5,2)*n)` and `sin(ln(5)*n+1)` closed through them. Deleting the samples alone would send those to the brute loop. `classify_walk` now asks the evaluator for a part that does not read the loop variable (`constant_part`) and keeps its value as a constant, and the angle is the polynomial the walk read.
+
+```bash
+scripts/native_probe eval --unit RAD '\sum_{n=1}^{10} sin(mod(n,5))'
+```
+
+- `sin(mod(n,5))` over 1..10: `1.4111883712180104` before, `2.2701718487710343` now, the same as python-flint.
+- `\sum_{n=1}^{100000000} √(2)*n` closes now; it ran term by term before.
+- `sin(π)`, `cos(π/2)`, `sin(180)` in degrees and `sin(200)` in grads as a whole body are an exact `0` now, whatever the range (#361): the evaluator gives the constant its exact value before the trig sum sees it. Over 1..9223372036854775807 they were `1129.5373042279405`, `564.7686521139702`, `1129.5373042279405` and `-2966.4626957720598`.
+
+## What the folding broke on the way
+
+Sweeps of bodies against `7a91c2d` and `--no-closed-forms`, and a Gemini review, found shapes no test held. Folding sent new inputs to paths that were already wrong for others.
+
+- A geometric sum with a double ratio was `inf` past double's range: `\sum_{n=1}^{1000} π^{n}` on master, and `\sum_{n=1}^{3000} (√(2))^{n}` once `√(2)` folds. A first fix that looked only for `inf` missed the other end: `\sum_{n=3000}^{3005} (√(2))^{-n}` gave `-0.0`. Every step goes through `apply`, which leaves double for BigReal at either end. The two paths agree to about `2e-13`, not to 50 digits, because the ratio is a double.
+- A geometric product with a fraction in front left the integers: `\prod_{n=1}^{30} 1/2*2^{n}` was a BigReal, and `(2)⁻¹*2^{n}` became one. It is computed as one fraction within `kMaxIntBits` now, so a whole result stays a BigInt.
+
+## What must not be removed
+
+- The branch past `kMaxDegree` in `whole_power` and the factorial arm look dead after the folding, since the evaluator reads `2^{64}` and `5!` too. They are not: `scalar_of_tokens` walks without a calculator, and `cos(2^{30}*π)`, `sin(2^{62}*π)` and `cos(20!*π)` lose their exact value without them.
+- The `r == 0` decline in `ct_geo`: a product adds its exponents up, so without it `\prod_{n=-2}^{2} 0^{n}` is `1` and `\prod_{n=-3}^{-1} 0^{n}` a raw division error, where the loop raises Math error. A sum no longer needs it.
+- `TablesScope off` around `try_closed_form` is still needed: the constant part is evaluated from a row the walk frees. Without it 361 of 700 nested sums were wrong, `\sum_{n=1}^{3} (max(n,2)+\sum_{m=1}^{4} sin(√(2+1)*m)+\sum_{m=1}^{4} sin(√(3+4)*m))` among them (`5.982365894647673` for `7.3159190802141225`). The older case, `sin(0.5m)` beside `cos(1.5m)`, no longer reaches it.
+
+## One geometric sum instead of two (2026-12-24, on `be28562`)
+
+`geometric_sum_exact` powered, multiplied and divided by hand beside `apply`, and left the integers past its own 62 bits: `\sum_{n=1}^{300} 2^{n}` was `4.07407195266897217253689137681875632210293678733187250127228089870876259952e+90`, a BigReal, where term by term is the exact BigInt. One `geometric_sum` through `apply` replaces it and `geometric_sum_real`.
+
+- 1564 expressions against `be28562`: 1302 the same, none further from the term by term value, 83 now of its type.
+- Cost, one run each, `native_probe eval --time 5000`: `\sum_{n=1}^{50} 2^{n}` 3.6 to 3.8 us, `\sum_{n=1}^{10^{6}} (1/2)^{n}` 7.2 to 11.4 us, `\sum_{n=1}^{16000} 2^{n}` 4.7 to 19.7 us.
+- #360 (`nan` when both end powers pass BigReal's range) is not touched by it.
+
+## A period's rounding residue is multiplied by the periods (#362, open, 2026-12-24)
+
+The issue names an inexact phase. An exact phase has the same residue when the period's terms are not pairwise opposites, so `canonical_half_turn` cannot cancel them: `\sum_{n=1}^{14000000000000} cos(2*π/7*n)` is `-0.0004440892098500626` and `\sum_{n=1}^{22000000000000} sin(2*π/11*n+π/7)` is `0.0004163336342344337`, both `0`.
+
+Two candidates, each tried alone on `be28562` plus the geometric sum, in a separate worktree:
+
+- A, a linear argument whose slope is not a whole number of turns sums to 0 over a whole period (roots of unity), so the period is not summed. It fixes the six rows of the issue and the two above, and `\sum_{n=1}^{1000000} sin(π/50*n+1)` takes 3.6 us instead of 49.6. It leaves `\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)` at `5.551115123125783e-05`. One native row changes: `\sum_{n=1}^{2} sin(π n + π/9223372036854775807)` becomes an exact `0`.
+- B, an inexact phase joined by the angle-sum identity to the exact sums of the bare argument. It fixes the six rows and the squared one, not the two exact-phase rows, and takes 87.4 us.
