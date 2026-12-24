@@ -12,7 +12,6 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
-#include <boost/math/constants/constants.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
@@ -165,6 +164,21 @@ constexpr std::size_t kMaxDegree = 24;
 // definitions further down the file, next to the geometric sum that also uses them.
 int rat_bitlen(const CppRat &r);
 CppRat rat_pow(CppRat base, std::int64_t e);
+// periodic_trig_sum joins a phase with these, defined next to trig_sum.
+Value angle_sum(
+    bool is_sin,
+    const Value &sin_a,
+    const Value &cos_a,
+    const Value &sin_b,
+    const Value &cos_b,
+    const Calculator &calc,
+    Calculator::AngleUnit unit);
+Value trig_at(
+    bool is_sin,
+    const CppRat &q,
+    const Scalar &phi,
+    const Calculator &calc,
+    Calculator::AngleUnit unit);
 
 // Drop trailing (highest-degree) zero coefficients so the degree stays exact.
 void trim(Poly &p) {
@@ -760,12 +774,12 @@ Value geometric_sum(
 
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The
 // constant term is separate because it does not have to be exact for the summand to repeat: it
-// only shifts the phase. When it is exact too the whole sum can be.
+// only shifts the phase. When it is exact too the whole sum can be; when it is not it stays 0 here
+// and periodic_trig_sum joins it to the finished sums.
 struct PeriodicArg {
     std::vector<CppRat>
         turns; // index 0 is the coefficient of n^1, in the form periodic_reduced uses
-    std::optional<CppRat> phase_turns;
-    double phase_real = 0.0; // radians; used only when phase_turns is nullopt
+    CppRat phase_turns = 0;
     std::int64_t period = 0; // 2Q, Q the common denominator of turns
 };
 
@@ -799,15 +813,6 @@ periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit u
         q = q / g * d;
         out.turns.push_back(*t);
     }
-    if (const auto p = scalar_half_turns(coeffs[0], calc, unit)) {
-        out.phase_turns = *p;
-    } else {
-        // The resolved value is in `unit`, but sum_periodic_terms combines it with an
-        // already-radian angle and calls sin/cos as RAD, so it has to become radians here rather
-        // than staying in whatever unit it was written in.
-        const double phase = scalar_eval(coeffs[0]);
-        out.phase_real = calc.angle_to_radians(phase, unit);
-    }
     if (q > kMaxPeriod / 2)
         return std::nullopt; // the per-step cap above is looser than this; a q just under it
                              // (e.g. 2049) still fails here
@@ -816,11 +821,10 @@ periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit u
 }
 
 // T(n) reduced modulo two turns, so a lookup sees one period and the double conversion below
-// stays small however large n was. nullopt when the reduced fraction overflows int64: the period
-// cap bounds the turns' denominators, but not the phase's, which can be any int64 denominator on
-// its own and still blow past int64 once combined with a turn.
-std::optional<Rational> periodic_reduced(const PeriodicArg &arg, const BigInt &n) {
-    CppRat total = arg.phase_turns.value_or(CppRat(0));
+// stays small however large n was. It fits int64: the period cap bounds the turns' denominators,
+// and periodic_trig_sum only sets a phase whose denominator fits beside them.
+Rational periodic_reduced(const PeriodicArg &arg, const BigInt &n) {
+    CppRat total = arg.phase_turns;
     CppRat power = 1;
     for (const CppRat &t : arg.turns) {
         power *= CppRat(n);
@@ -831,7 +835,7 @@ std::optional<Rational> periodic_reduced(const PeriodicArg &arg, const BigInt &n
     const BigInt den = boost::multiprecision::denominator(total);
     const BigInt two_den = 2 * den;
     const BigInt rem = ((boost::multiprecision::numerator(total) % two_den) + two_den) % two_den;
-    return to_rational(value_from_big_rational(CppRat(rem, den)));
+    return {rem.convert_to<std::int64_t>(), den.convert_to<std::int64_t>()};
 }
 
 // A reduced t as a sign and a key in [0, 1/2], where sine and cosine are both non-negative, so a
@@ -862,15 +866,14 @@ struct ResidualTerm {
     std::int64_t count;
 };
 
-// Sum the term at n = start .. start+count-1. nullopt if any reduction overflows int64. Shared by
-// periodic_trig_sum's period loop (start = 0) and its tail loop (start = a) below: same
-// accumulation, different range.
+// Sum the term at n = start .. start+count-1. Shared by periodic_trig_sum's period loop (start = 0)
+// and its tail loop (start = a) below: same accumulation, different range.
 //
 // Exact terms add exactly. The rest are collected by canonical key rather than folded on sight,
 // so a pair like sin(60 deg) and sin(240 deg) cancels as a pair of integers. Folding first would
 // leave the rounding residue of two doubles instead, which is what made a period whose irrational
 // parts sum to zero come out at 1e-16.
-std::optional<Value> sum_periodic_terms(
+Value sum_periodic_terms(
     const PeriodicArg &arg,
     bool is_sin,
     const BigInt &start,
@@ -881,26 +884,12 @@ std::optional<Value> sum_periodic_terms(
     Value total{Rational(0)};
     std::vector<ResidualTerm> residual;
     for (std::uint64_t i = 0; i < count; ++i) {
-        const auto t = periodic_reduced(arg, start + i);
-        if (!t)
-            return std::nullopt;
-        if (!arg.phase_turns) {
-            // An inexact phase has no table entry and no exact opposite to pair with, so there is
-            // nothing to cancel and the term folds here. pi*t is already radians, and phase_real
-            // was converted to radians when it was resolved (periodic_arg), so both terms are in
-            // the same unit before the hardcoded RAD.
-            const double angle =
-                boost::math::constants::pi<double>() * t->to_double() + arg.phase_real;
-            const double v = is_sin ? calc.sin(angle, Calculator::AngleUnit::RAD)
-                                    : calc.cos(angle, Calculator::AngleUnit::RAD);
-            total = apply(calc, OpId::Add, {total, Value{v}}, unit);
-            continue;
-        }
-        if (const auto exact = calc.exact_half_turns(fn, *t)) {
+        const Rational t = periodic_reduced(arg, start + i);
+        if (const auto exact = calc.exact_half_turns(fn, t)) {
             total = apply(calc, OpId::Add, {total, Value{*exact}}, unit);
             continue;
         }
-        const auto [key, sign] = canonical_half_turn(is_sin, *t);
+        const auto [key, sign] = canonical_half_turn(is_sin, t);
         const auto at =
             std::find_if(residual.begin(), residual.end(), [&key](const ResidualTerm &r) {
                 return r.key == key;
@@ -928,34 +917,45 @@ std::optional<Value> periodic_trig_sum(
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto arg = periodic_arg(t.poly, calc, unit);
+    auto arg = periodic_arg(t.poly, calc, unit);
     if (!arg)
         return std::nullopt;
     const auto period = static_cast<std::uint64_t>(arg->period);
     const auto [whole, rem] = calc_detail::trunc_div(BigInt(b - a + 1), BigInt(period));
     // Below the period, which kMaxPeriod keeps small.
     const auto tail = rem.convert_to<std::uint64_t>();
-    // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so the summand
-    // repeats every `period` terms and any `period` consecutive terms sum to the same value:
-    // start at 0, not a, so the period's indices stay small. Skipped when whole == 0: the
-    // multiply below would discard it anyway, so there is nothing to pay for.
-    Value period_sum{Rational(0)};
-    if (whole != 0) {
-        const auto s = sum_periodic_terms(*arg, t.is_sin, BigInt(0), period, calc, unit);
-        if (!s)
-            return std::nullopt;
-        period_sum = *s;
-    }
-    Value total = apply(calc, OpId::Mul, {period_sum, tcalc::to_value(whole)}, unit);
-    // When whole != 0 every residue was already exercised, checked, by the period sum above, so a
-    // tail value cannot newly fail here; but when whole == 0 that sum was skipped and these are
-    // the first calls for their residues, so the check stays live rather than assuming safety the
-    // skip no longer earns.
-    if (tail != 0) {
-        const auto s = sum_periodic_terms(*arg, t.is_sin, a, tail, calc, unit);
-        if (!s)
-            return std::nullopt;
-        total = apply(calc, OpId::Add, {total, *s}, unit);
+    const auto sum = [&](bool is_sin) {
+        Value total{Rational(0)};
+        // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
+        // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
+        // Skipped when whole == 0: the multiply would discard it anyway.
+        if (whole != 0)
+            total = apply(
+                calc,
+                OpId::Mul,
+                {sum_periodic_terms(*arg, is_sin, BigInt(0), period, calc, unit),
+                 tcalc::to_value(whole)},
+                unit);
+        return apply(
+            calc, OpId::Add, {total, sum_periodic_terms(*arg, is_sin, a, tail, calc, unit)}, unit);
+    };
+    const Scalar &phi = t.poly.front();
+    const auto phase = scalar_half_turns(phi, calc, unit);
+    Value total;
+    if (phase &&
+        tcalc::int64_of(BigInt(boost::multiprecision::denominator(*phase) * arg->period))) {
+        arg->phase_turns = *phase;
+        total = sum(t.is_sin);
+    } else {
+        // Added to each term, an inexact phase would leave no two of them exact opposites.
+        total = angle_sum(
+            t.is_sin,
+            sum(true),
+            sum(false),
+            trig_at(true, CppRat(0), phi, calc, unit),
+            trig_at(false, CppRat(0), phi, calc, unit),
+            calc,
+            unit);
     }
     // with_symbols only factors in the symbolic part; per its own contract (see above), the
     // caller must already have multiplied in the coefficient's rational part, same as the

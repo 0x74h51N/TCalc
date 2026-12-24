@@ -3680,6 +3680,42 @@ def test_trig_exact_at_rational_turns(
             3.0,
             id="closed-trig-double-slope-at-a-full-turn",
         ),
+        param(
+            "\\sum_{n=1}^{1000000} sin(π*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-1-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(π*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-1-int64-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(π*n+e)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-e-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775804} cos(π/2*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-cos-quarter-turns-phase-1-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(180*n+e)",
+            calc_native.AngleUnit.DEG,
+            0.0,
+            id="sum-of-sin-half-turns-deg-phase-e-362",
+        ),
+        param(
+            "\\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-square-phase-1-362",
+        ),
     ],
 )
 def test_trig_declines_stay_float(expr: str, unit: calc_native.AngleUnit, expected: float) -> None:
