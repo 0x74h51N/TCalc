@@ -46,23 +46,32 @@ inline constexpr std::size_t kMaxSyms = 6;
 // The exponent is an int8_t, and every arithmetic path checks against these before narrowing.
 inline constexpr int kMaxSymExp = 127;
 inline constexpr int kMinSymExp = -128;
-// Size ceiling for Scalar, 112 as measured. What keeps a std::vector out of the struct: one would
+// Size ceiling for Scalar, 256 as measured. What keeps a std::vector out of the struct: one would
 // add its own header plus a heap block per coefficient, and Poly holds one Scalar per degree.
-inline constexpr std::size_t kMaxScalarBytes = 128;
+inline constexpr std::size_t kMaxScalarBytes = 256;
 
-/// A product term: coeff * PRODUCT(sym^exp) * real. `real` is 1 unless the symbolic form was
-/// lost, which happens when two unlike products are added.
+/// A product term: coeff * PRODUCT(sym^exp) * real. `real` is there only once the symbolic form
+/// was lost, which happens when two unlike products are added; it is then a double or a BigReal,
+/// as the evaluator has it.
 struct Scalar {
     CppRat coeff{1};
     std::array<Sym, kMaxSyms> syms{};
     std::uint8_t n_syms = 0;
-    double real = 1.0;
+    std::optional<Value> real;
 };
 
 inline Scalar scalar_rational(const CppRat &c) {
     Scalar s;
     s.coeff = c;
     return s;
+}
+
+Value value_from_big_rational(const CppRat &r);
+
+/// One step on two reals as the evaluator takes it, so a real leaves double where it does. These
+/// ops read no angle unit.
+inline Value real_op(ops::OpId id, const Value &a, const Value &b) {
+    return apply(Calculator{}, id, {a, b}, Calculator::AngleUnit::RAD);
 }
 
 /// A Value as an exact rational, or nullopt. A double is never lifted: 0.1 has no exact rational
@@ -93,12 +102,12 @@ inline Scalar scalar_variable(char name) {
 
 /// No symbols and no residual: the value is exactly `coeff`, so every existing exact path applies.
 inline bool scalar_is_rational(const Scalar &s) {
-    return s.n_syms == 0 && s.real == 1.0;
+    return s.n_syms == 0 && !s.real;
 }
 
 /// Zero on the effective value: a zero coefficient or a zero residual makes the whole term zero.
 inline bool scalar_is_zero(const Scalar &s) {
-    return s.coeff == 0 || s.real == 0.0;
+    return s.coeff == 0 || (s.real && (*s.real == Value{0.0} || *s.real == Value{BigReal(0)}));
 }
 
 /// Structural. Two scalars are the same factor when their symbol sets and residuals match; the
@@ -125,17 +134,19 @@ inline double sym_value(const Sym &s) {
     return std::get<double>(resolve_name(std::string(1, sym_var_name(s.id))));
 }
 
-/// The whole term as a double.
-inline double scalar_eval(const Scalar &s) {
-    double acc = s.coeff.convert_to<double>() * s.real;
+/// The whole term in the arm the evaluator gives it.
+inline Value scalar_eval(const Scalar &s) {
+    Value acc = value_from_big_rational(s.coeff);
+    if (s.real)
+        acc = real_op(ops::OpId::Mul, acc, *s.real);
     for (std::size_t i = 0; i < s.n_syms; ++i) {
-        const double v = sym_value(s.syms[i]);
-        // Repeated multiply or divide, not std::pow: exponents here are small integers, and a
-        // reciprocal built by division lands on the same double the expression it came from does.
+        const Value v{sym_value(s.syms[i])};
+        // Repeated multiply or divide, not a power: exponents here are small integers, and a
+        // reciprocal built by division lands on the same value the expression it came from does.
         for (int k = 0; k < s.syms[i].exp; ++k)
-            acc *= v;
+            acc = real_op(ops::OpId::Mul, acc, v);
         for (int k = 0; k > s.syms[i].exp; --k)
-            acc /= v;
+            acc = real_op(ops::OpId::Div, acc, v);
     }
     return acc;
 }
@@ -180,7 +191,8 @@ inline bool scalar_push(Scalar &s, std::int16_t id, int exp) {
 inline std::optional<Scalar> scalar_mul(const Scalar &a, const Scalar &b) {
     Scalar r = a;
     r.coeff *= b.coeff;
-    r.real *= b.real;
+    if (b.real)
+        r.real = real_op(ops::OpId::Mul, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, b.syms[i].exp))
             return std::nullopt;
@@ -192,7 +204,8 @@ inline std::optional<Scalar> scalar_div(const Scalar &a, const Scalar &b) {
         return std::nullopt; // the caller raises the calc's own division error
     Scalar r = a;
     r.coeff /= b.coeff;
-    r.real /= b.real;
+    if (b.real)
+        r.real = real_op(ops::OpId::Div, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, -b.syms[i].exp))
             return std::nullopt;
@@ -218,7 +231,7 @@ inline Scalar scalar_add(const Scalar &a, const Scalar &b, int sign) {
         return r;
     }
     Scalar r;
-    r.real = scalar_eval(a) + sign * scalar_eval(b);
+    r.real = real_op(sign < 0 ? ops::OpId::Sub : ops::OpId::Add, scalar_eval(a), scalar_eval(b));
     return r;
 }
 

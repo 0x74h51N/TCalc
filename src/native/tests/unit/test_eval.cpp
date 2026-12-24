@@ -3056,8 +3056,8 @@ void unit_eval(TestContext &ctx) {
             const Scalar sum = tcalc::eval::scalar_add(two, pi, 1);
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(sum), false);
             EXPECT_EQ(ctx, tcalc::eval::scalar_equal(sum, pi), false);
-            const double want = 2.0 + tcalc::eval::scalar_eval(pi);
-            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum) == want, true);
+            const double want = 2.0 + std::get<double>(tcalc::eval::scalar_eval(pi));
+            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum) == tcalc::Value{want}, true);
         });
     }
 
@@ -3072,7 +3072,7 @@ void unit_eval(TestContext &ctx) {
         };
         const auto pi_coeff = [&](const char *src) -> std::optional<CppRat> {
             const auto s = of(src);
-            if (!s || s->n_syms != 1 || s->real != 1.0 || s->syms[0].exp != 1)
+            if (!s || s->n_syms != 1 || s->real || s->syms[0].exp != 1)
                 return std::nullopt;
             if (s->syms[0].id != tcalc::eval::const_sym(tcalc::consts::ConstId::Pi))
                 return std::nullopt;
@@ -3836,7 +3836,7 @@ void unit_eval(TestContext &ctx) {
         {.id = "a call other than sine and cosine", .input = "tan(n)", .expected = false},
         {.id = "degrees", .input = "sin(90*mod(n,3))", .expected = false, .unit = kDeg},
         {.id = "polynomial that n cancels in", .input = "sin(mod(n-n+7,5)*n)", .expected = false},
-        {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = false},
+        {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = true},
         {.id = "complex constant", .input = "sin(√(-2)*n)", .expected = false},
     };
     for (const auto &tc : constant_part_cases) {
@@ -3848,8 +3848,12 @@ void unit_eval(TestContext &ctx) {
             tcalc::eval::reset_closed_form_taken();
             const Value closed = eval_text(c, row.c_str(), tc.unit);
             EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), tc.expected);
+            const auto real = [](const Value &v) {
+                const auto *b = std::get_if<BigReal>(&v);
+                return b != nullptr ? tcalc::to_double(*b) : std::get<double>(v);
+            };
             if (tc.expected)
-                EXPECT_EQ(ctx, near_rel(std::get<double>(closed), std::get<double>(brute)), true);
+                EXPECT_EQ(ctx, near_rel(real(closed), real(brute)), true);
             else
                 EXPECT_EQ(ctx, closed == brute, true);
         });

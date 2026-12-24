@@ -297,7 +297,7 @@ std::optional<ClosedTerm> token_term(const Token &tok) {
             return ct_const(scalar_rational(CppRat(0)));
         return ct_const(scalar_variable(std::get<parser::CharToken>(tok.data).value));
     }
-    return std::nullopt; // BigReal and anything else: decline, brute keeps the precision
+    return std::nullopt; // no exact value and no name: constant_part takes it
 }
 
 // A polynomial value, normalized: a degree-0 polynomial folds back to a Const.
@@ -526,20 +526,30 @@ bool reads_var(std::span<const Token> row, const Loop &loop) {
     });
 }
 
+// The magnitude of a Scalar's real.
+double real_size(const Value &v) {
+    const auto *b = std::get_if<BigReal>(&v);
+    return std::abs(b != nullptr ? to_double(*b) : std::get<double>(v));
+}
+
+// A value the evaluator gave, exact where it is exact; a complex number or a collection has none.
+std::optional<Scalar> scalar_of_value(const Value &v) {
+    if (const auto exact = const_coeff(v))
+        return scalar_rational(*exact);
+    if (!std::holds_alternative<double>(v) && !std::holds_alternative<BigReal>(v))
+        return std::nullopt;
+    Scalar s;
+    s.real = v;
+    return s;
+}
+
 // A part with no rule in the walk (a root, a remainder) is a constant when it does not read the
-// variable, and the evaluator gives its value. A Scalar would cut a BigReal to a double: decline.
+// variable, and the evaluator gives its value.
 std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *loop) {
     if (loop == nullptr || reads_var(rpn, *loop))
         return std::nullopt;
-    const Value v = eval_rpn(rpn, *loop->calc, loop->unit);
-    if (const auto exact = const_coeff(v))
-        return ct_const(scalar_rational(*exact));
-    const auto *d = std::get_if<double>(&v);
-    if (d == nullptr)
-        return std::nullopt;
-    Scalar s;
-    s.real = *d;
-    return ct_const(s);
+    const auto s = scalar_of_value(eval_rpn(rpn, *loop->calc, loop->unit));
+    return s ? std::optional(ct_const(*s)) : std::nullopt;
 }
 
 // A term to a constant whole power: by repeated multiplication up to kMaxDegree, which convolves a
@@ -592,15 +602,14 @@ exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
             return std::nullopt;
         return ct_geo(scalar_rational(*coeff), scalar_rational(*ratio));
     }
-    Scalar ratio;
-    Scalar coeff;
-    const double value = scalar_eval(base);
-    ratio.real = std::pow(value, scalar_eval(a));
-    coeff.real = std::pow(value, scalar_eval(b));
-    // An overflowed ratio makes the closed form inf/inf; brute still answers.
-    if (!std::isfinite(ratio.real) || !std::isfinite(coeff.real))
+    if (scalar_is_zero(base))
+        return std::nullopt; // 0^{-3} is an error alone, and no term need reach it
+    const Value value = scalar_eval(base);
+    const auto ratio = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(a)));
+    const auto coeff = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(b)));
+    if (!ratio || !coeff)
         return std::nullopt;
-    return ct_geo(coeff, ratio);
+    return ct_geo(*coeff, *ratio);
 }
 
 // base ^ exp. Two terms in the variable have no closed form (n^n), nor does a constant to a degree
@@ -752,8 +761,7 @@ Value with_symbols(
     const Value &exact, const Scalar &c, const Calculator &calc, Calculator::AngleUnit unit) {
     if (scalar_is_rational(c))
         return exact;
-    const double factor = scalar_eval(scalar_symbols_of(c));
-    return apply(calc, OpId::Mul, {exact, Value{factor}}, unit);
+    return apply(calc, OpId::Mul, {exact, scalar_eval(scalar_symbols_of(c))}, unit);
 }
 
 // sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
@@ -1033,7 +1041,7 @@ Value trig_at(
     Calculator::AngleUnit unit) {
     if (scalar_is_rational(phi))
         return exact_angle_trig(is_sin, q + phi.coeff, calc, unit);
-    const Value p{scalar_eval(phi)};
+    const Value p = scalar_eval(phi);
     return angle_sum(
         is_sin,
         exact_angle_trig(true, q, calc, unit),
@@ -1101,25 +1109,35 @@ std::optional<Value> trig_sum(
     if (scalar_is_rational(arg.back()))
         return exact_slope_trig_sum(t, arg.back().coeff, arg.front(), a, b, calc, unit);
     // A double slope rounds k*n as the limits grow; past int64 that is the multiprecision mode's.
-    const auto lo = tcalc::int64_of(a);
-    const auto hi = tcalc::int64_of(b);
-    if (!lo || !hi)
+    if (!tcalc::int64_of(a) || !tcalc::int64_of(b))
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-    const double c = scalar_eval(t.c);
-    const double k = scalar_eval(arg.back());
-    const double phi = scalar_eval(arg.front());
-    // double subtraction, so b - a + 1 cannot overflow int64 at extreme bounds
-    const double count = to_double(*hi) - to_double(*lo) + 1.0;
-    const double half = calc.sin(k / 2.0, unit); // sin(k/2)
-    if (std::abs(half) < kTrigDegenerateEps) {
-        // k is (near) 0 / a full turn: the body is the constant trig(phi).
-        const double body = t.is_sin ? calc.sin(phi, unit) : calc.cos(phi, unit);
-        return Value{count * c * body};
+    const auto op = [&](OpId id, const Value &x, const Value &y) {
+        return apply(calc, id, {x, y}, unit);
+    };
+    const auto sine = [&](const Value &x) { return apply(calc, OpId::Sin, {x}, unit); };
+    const Value two{Rational(2)};
+    const Value c = scalar_eval(t.c);
+    const Value k = scalar_eval(arg.back());
+    const Scalar &phi = arg.front();
+    const Value count = tcalc::to_value(BigInt(b - a + 1));
+    const Value half = sine(op(OpId::Div, k, two)); // sin(k/2)
+    // Measured against k while k is small: its sine is small there without a full turn.
+    if (real_size(half) < kTrigDegenerateEps * std::min(1.0, real_size(k))) {
+        // k is (near) a full turn: the body is the constant trig(phi).
+        return op(
+            OpId::Mul, op(OpId::Mul, count, c), trig_at(t.is_sin, CppRat(0), phi, calc, unit));
     }
-    const double factor = calc.sin(k * count / 2.0, unit) / half;
-    const double mid = k * (to_double(*lo) + to_double(*hi)) / 2.0 + phi;
-    const double outer = t.is_sin ? calc.sin(mid, unit) : calc.cos(mid, unit);
-    return Value{c * factor * outer};
+    const Value factor = op(OpId::Div, sine(op(OpId::Div, op(OpId::Mul, k, count), two)), half);
+    const Value mid = op(OpId::Div, op(OpId::Mul, k, tcalc::to_value(BigInt(a + b))), two);
+    const Value outer = angle_sum(
+        t.is_sin,
+        sine(mid),
+        apply(calc, OpId::Cos, {mid}, unit),
+        trig_at(true, CppRat(0), phi, calc, unit),
+        trig_at(false, CppRat(0), phi, calc, unit),
+        calc,
+        unit);
+    return op(OpId::Mul, op(OpId::Mul, c, factor), outer);
 }
 
 } // namespace
@@ -1142,7 +1160,7 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
             return s.coeff == 0 ? std::optional<CppRat>(CppRat(0)) : std::nullopt;
         // Otherwise pi to the first power and nothing else: then the coefficient counts half
         // turns.
-        if (s.n_syms != 1 || s.real != 1.0 || s.syms[0].exp != 1 ||
+        if (s.n_syms != 1 || s.real || s.syms[0].exp != 1 ||
             s.syms[0].id != const_sym(consts::ConstId::Pi))
             return std::nullopt;
         return s.coeff;
@@ -1172,8 +1190,8 @@ std::optional<Value> try_closed_form(
         if (term->kind == ClosedTerm::Kind::Geo) {
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
             if (!scalar_is_rational(term->r)) {
-                const double ratio = scalar_eval(term->r);
-                if (ratio == 1.0)
+                const Value ratio = scalar_eval(term->r);
+                if (ratio == Value{1.0} || ratio == Value{BigReal(1)})
                     return std::nullopt;
                 return geometric_sum(scalar_eval(term->c), ratio, first, last, calc, unit);
             }
