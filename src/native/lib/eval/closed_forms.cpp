@@ -267,6 +267,7 @@ struct ClosedTerm {
     Scalar c;            // the constant (Const), or the multiplier (Geo, Trig)
     Scalar r;            // the base (Geo)
     bool is_sin = false; // Trig: sin vs cos
+    bool reads = false;  // whether its tokens read the loop's variable
 };
 
 ClosedTerm ct_const(const Scalar &c) {
@@ -508,24 +509,6 @@ bool is_loop_var(const Token &tok, const Loop *loop) {
     return loop != nullptr && std::get<parser::CharToken>(tok.data).value == loop->var;
 }
 
-// Whether a row reads the loop's variable, at any depth.
-bool reads_var(std::span<const Token> row, const Loop &loop) {
-    const auto element = [&](const parser::ParenElement &e) {
-        return reads_var(parser::element_tokens(e), loop);
-    };
-    return std::ranges::any_of(row, [&](const Token &tok) {
-        if (tok.kind == TokenKind::Char)
-            return is_loop_var(tok, &loop);
-        if (const auto *paren = std::get_if<parser::ParenToken>(&tok.data))
-            return std::ranges::any_of(paren->elements, element);
-        if (const auto *call = std::get_if<parser::CallToken>(&tok.data))
-            return std::ranges::any_of(call->args, element);
-        if (const auto *latex = std::get_if<parser::LatexToken>(&tok.data))
-            return reads_var(latex->left, loop) || reads_var(latex->right, loop);
-        return false;
-    });
-}
-
 // The magnitude of a Scalar's real.
 double real_size(const Value &v) {
     const auto *b = std::get_if<BigReal>(&v);
@@ -546,7 +529,7 @@ std::optional<Scalar> scalar_of_value(const Value &v) {
 // A part with no rule in the walk (a root, a remainder) is a constant when it does not read the
 // variable, and the evaluator gives its value.
 std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *loop) {
-    if (loop == nullptr || reads_var(rpn, *loop))
+    if (loop == nullptr)
         return std::nullopt;
     const auto s = scalar_of_value(eval_rpn(rpn, *loop->calc, loop->unit));
     return s ? std::optional(ct_const(*s)) : std::nullopt;
@@ -632,13 +615,25 @@ std::optional<ClosedTerm> ct_pow(const ClosedTerm &base, const ClosedTerm &exp, 
 // Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); mod(n,5) -> nullopt.
 // `loop->kind` is only carried for the one error this walk can raise (affine_pow's ratio-size
 // cap): the same walk serves \sum and \prod, so the message has to name the caller's operator.
-std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *loop) {
+// `reads` is set when the row reads the loop's variable. A row under an op with no rule is walked
+// for that alone (`look`), so nothing in it is evaluated twice.
+std::optional<ClosedTerm>
+classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool look) {
     std::vector<ClosedTerm> stack;
     std::vector<std::size_t> begins; // where each operand's tokens start in the row
     for (std::size_t i = 0; i < rpn.size(); ++i) {
         const Token &tok = rpn.subspan(i).front();
         std::size_t begin = i;
         std::optional<ClosedTerm> t; // left empty by a part with no rule below
+        bool part_reads = false;
+        const auto walk = [&](std::span<const Token> row, bool only_look) {
+            return only_look ? classify_walk(row, loop, part_reads, true)
+                             : classify_walk(shunting_yard(row), loop, part_reads, false);
+        };
+        const auto look_into = [&](const std::vector<parser::ParenElement> &elements) {
+            for (const auto &element : elements)
+                walk(parser::element_tokens(element), true);
+        };
         switch (tok.kind) {
         // A numeric literal, named constant, or non-loop letter is a var-free constant: an exact
         // Rational when it is one, otherwise a symbol (pi, a double-bound variable).
@@ -648,30 +643,36 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
             break;
         // The bound variable is the polynomial n = [0,1]; any other letter is a loop constant.
         case TokenKind::Char:
-            t = is_loop_var(tok, loop) ? ct_from_poly({scalar_zero(), scalar_one()})
-                                       : token_term(tok);
+            part_reads = is_loop_var(tok, loop);
+            if (!look)
+                t = part_reads ? ct_from_poly({scalar_zero(), scalar_one()}) : token_term(tok);
             break;
         // A group: recurse into its single element and push the sub-body's term.
         case TokenKind::Paren:
             if (const auto inner = paren_element(std::get<parser::ParenToken>(tok.data)))
-                t = classify_walk(shunting_yard(*inner), loop);
+                t = walk(*inner, look);
+            else
+                look_into(std::get<parser::ParenToken>(tok.data).elements);
             break;
         case TokenKind::Latex: {
             const auto &lx = std::get<parser::LatexToken>(tok.data);
-            if (lx.kind == LatexKind::Pow || lx.kind == LatexKind::Frac)
-                if (const auto left = classify_walk(shunting_yard(lx.left), loop))
-                    if (const auto right = classify_walk(shunting_yard(lx.right), loop))
-                        t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop)
-                                                      : ct_div(*left, *right);
+            const bool has_rule = lx.kind == LatexKind::Pow || lx.kind == LatexKind::Frac;
+            const auto left = walk(lx.left, look || !has_rule);
+            const auto right = walk(lx.right, !left);
+            if (left && right)
+                t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop) : ct_div(*left, *right);
             break;
         }
         // Operators pop their operand terms and combine them.
         case TokenKind::Op: {
+            if (look)
+                break;
             const OpId id = std::get<parser::OpToken>(tok.data).op_id;
             const bool binary = ops::op_spec(id)->arity == ops::Arity::Binary;
             if (stack.size() < (binary ? ops::kBinaryOperands : 1U))
                 return std::nullopt;
             ClosedTerm b = std::move(stack.back());
+            part_reads = b.reads;
             stack.pop_back();
             begin = begins.back();
             begins.pop_back();
@@ -684,6 +685,7 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
                     t = ct_const(scalar_rational(CppRat(*f)));
             } else if (binary) {
                 const ClosedTerm a = std::move(stack.back());
+                part_reads = part_reads || a.reads;
                 stack.pop_back();
                 begin = begins.back();
                 begins.pop_back();
@@ -701,12 +703,12 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
         case TokenKind::Call: {
             const auto &call = std::get<parser::CallToken>(tok.data);
             const bool is_sin = call.op_id == OpId::Sin;
+            look_into(call.args);
             // A constant sine is a number, not a wave: sin(2) n is a polynomial.
-            t = constant_part(rpn.subspan(i, 1), loop);
-            if (t || (!is_sin && call.op_id != OpId::Cos) || call.args.size() != 1)
+            if (look || !part_reads || (!is_sin && call.op_id != OpId::Cos) ||
+                call.args.size() != 1)
                 break;
-            const auto arg =
-                classify_walk(shunting_yard(parser::element_tokens(call.args.front())), loop);
+            const auto arg = walk(parser::element_tokens(call.args.front()), false);
             if (auto poly = arg ? ct_poly_view(*arg) : std::nullopt)
                 t = ct_trig(is_sin, std::move(*poly));
             break;
@@ -714,14 +716,27 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
         default:
             return std::nullopt;
         }
+        if (look) {
+            reads = reads || part_reads;
+            if (reads)
+                return std::nullopt;
+            continue;
+        }
         // A sum or a logarithm with a base reads the operand after it.
         const std::size_t end = i + (ends_operand(tok) || tok.kind == TokenKind::Op ? 1 : 2);
         if (!t && end <= rpn.size()) {
-            t = constant_part(rpn.subspan(begin, end - begin), loop);
+            walk(rpn.subspan(i + 1, end - i - 1), true);
+            if (!part_reads)
+                t = constant_part(rpn.subspan(begin, end - begin), loop);
             i = end - 1;
         }
-        if (!t)
+        reads = reads || part_reads;
+        if (!t) {
+            if (!reads)
+                classify_walk(rpn.subspan(i + 1), loop, reads, true);
             return std::nullopt;
+        }
+        t->reads = part_reads;
         stack.push_back(std::move(*t));
         begins.push_back(begin);
     }
@@ -1145,7 +1160,8 @@ std::optional<Value> trig_sum(
 std::optional<Scalar> scalar_of_tokens(std::span<const Token> rpn) {
     // Without a loop nothing becomes a Poly, so the exponent branch that reads loop->kind is
     // unreachable.
-    const auto term = classify_walk(rpn, nullptr);
+    bool reads = false;
+    const auto term = classify_walk(rpn, nullptr, reads, false);
     if (!term || term->kind != ClosedTerm::Kind::Const)
         return std::nullopt;
     return term->c;
@@ -1181,7 +1197,8 @@ std::optional<Value> try_closed_form(
     const Calculator &calc,
     Calculator::AngleUnit unit) {
     const Loop loop{kind, var, &calc, unit};
-    const auto term = classify_walk(rpn, &loop);
+    bool reads = false;
+    const auto term = classify_walk(rpn, &loop, reads, false);
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric
         // formula for c*r^n. Anything else declines, and the caller brute-forces.

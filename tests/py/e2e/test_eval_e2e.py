@@ -1888,6 +1888,24 @@ def _eval(expr: str) -> object:
         param(
             "\\sum_{n=1}^{10^{13}} ln(1)*n/sqrt(3)", "float", 0.0, id="closed-sum-zero-double-over"
         ),
+        param(
+            "\\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)",
+            "float",
+            0.0,
+            id="closed-trig-limits-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{4} (√(-2)+n)^{2}",
+            "complex",
+            (22.0, 28.2842712474619),
+            id="brute-sum-variable-after-complex-constant",
+        ),
+        param(
+            "\\sum_{n=1}^{3} tan(\\sum_{m=1}^{3} sin(m*n))",
+            "float",
+            -2.8533258166755537,
+            id="brute-sum-sine-of-inner-variable-under-tan",
+        ),
         param("\\sum_{n=1}^{4} (-π)^{n/3}", "float", 2.13999597043020, id="geo-real-root-ratio"),
         param(
             "\\sum_{n=1}^{4} (-π)^{2*n+1/3}",
