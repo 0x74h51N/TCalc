@@ -4185,6 +4185,32 @@ void unit_eval(TestContext &ctx) {
             session_vars().clear();
         });
 
+    // Past either end of double's range the sum is still a number: it lands in BigReal, as term by
+    // term does. The ratio itself is a double, so the two agree to its rounding once per term:
+    // 3.4e-13 is 3000 terms of 2^-53.
+    const std::vector<std::string> real_ratio_past_double_cases = {
+        "\\sum_{n=1}^{1000} π^{n}",
+        "\\sum_{n=1000}^{1005} π^{-n}",
+    };
+    for (const std::string &input : real_ratio_past_double_cases) {
+        test_detail::with_case(ctx, "closed form :: a real ratio past double :: " + input, [&] {
+            tcalc::eval::set_closed_forms_enabled(false);
+            const Value brute = eval_text(c, input.c_str());
+            tcalc::eval::set_closed_forms_enabled(true);
+            tcalc::eval::reset_closed_form_taken();
+            const Value closed = eval_text(c, input.c_str());
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
+            const auto *want = std::get_if<BigReal>(&brute);
+            const auto *got = std::get_if<BigReal>(&closed);
+            EXPECT_EQ(ctx, want != nullptr && got != nullptr, true);
+            if (want != nullptr && got != nullptr)
+                EXPECT_EQ(
+                    ctx,
+                    boost::multiprecision::abs(*got - *want) <= *want * BigReal("3.4e-13"),
+                    true);
+        });
+    }
+
     // Arm-ladder agreement, the point of the geometric-product approach: closed and brute must
     // land in the very same arm (Rational/double/BigReal) at every range, not merely the same
     // numeric value. Compared live against brute (not a hardcoded literal) so a future rewrite

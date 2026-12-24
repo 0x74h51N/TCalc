@@ -18,6 +18,7 @@
 #include "calc/pub/error_messages.hpp"
 #include "calc/pub/errors.hpp"
 #include "eval/internal/deadline.hpp"
+#include "eval/internal/helpers.hpp"
 #include "eval/internal/scalar.hpp"
 #include "eval/pub/eval.hpp"
 #include "eval/pub/literal.hpp"
@@ -903,15 +904,16 @@ std::optional<Value> geometric_sum_real(
     const auto cv = scalar_eval(c);
     if (!rv || !cv || *rv == 1.0)
         return std::nullopt;
-    // The end powers through Pow, which reads the exponent as an integer: a double one past 2^53
-    // makes (-1)^{10^{19}+1} even. A power past double's range is inf, as std::pow gave it.
-    const Value ratio{*rv};
-    const auto power = [&](const BigInt &e) {
-        return unwrap(
-            real_value(apply(calc, OpId::Pow, {ratio, tcalc::to_value(e)}, unit)),
-            "geometric_sum_real: a whole power with no real value");
+    // Through apply: Pow reads the exponent as an integer (a double one past 2^53 makes
+    // (-1)^{10^{19}+1} even), and every op leaves double for BigReal past either end of its range.
+    const auto op = [&](OpId id, const Value &x, const Value &y) {
+        return apply(calc, id, args_of(x, y), unit);
     };
-    return Value{geometric_closed(*cv, *rv, power(a), power(b))};
+    const Value ratio{*rv};
+    const Value first = op(OpId::Pow, ratio, tcalc::to_value(a));
+    const Value last = op(OpId::Pow, ratio, tcalc::to_value(b));
+    const Value span = op(OpId::Sub, op(OpId::Mul, ratio, last), first);
+    return op(OpId::Div, op(OpId::Mul, Value{*cv}, span), Value{*rv - 1.0});
 }
 
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The

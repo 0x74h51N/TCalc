@@ -1084,8 +1084,8 @@ def _eval(expr: str) -> object:
         ),
         param(
             "\\sum_{n=1}^{10^{19}+1} ((1-π)+(π-2))^{n}",
-            "float",
-            -1.0,
+            "BigReal",
+            "-1",
             id="closed-geometric-real-odd-count-past-2-53",
         ),
         param("var(1e308,1e308)", "BigReal", "0", id="reduction-overflow-var-zero"),
@@ -2140,6 +2140,20 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
     out = _eval(expr)
     assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
     assert Decimal(str(out)) == Decimal(expected)
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        param("\\sum_{n=1}^{1000} π^{n}", "2.07150362884166434508e497", id="past-the-top"),
+        param("\\sum_{n=1000}^{1005} π^{-n}", "1.03773947814146504001e-497", id="past-the-bottom"),
+    ],
+)
+def test_geometric_sum_past_double(expr: str, expected: str) -> None:
+    """The ratio is a double, so its rounding, once per term, is all the sum may lose."""
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
+    assert abs(Decimal(str(out)) / Decimal(expected) - 1) <= Decimal("1.2e-13")
 
 
 # An exact BigReal quotient is exact in every digit BigReal holds, not only the 50 it shows:
