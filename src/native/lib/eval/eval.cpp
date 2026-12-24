@@ -939,11 +939,6 @@ void close_body(std::vector<Token> &out, std::vector<std::size_t> &body_starts) 
     out.push_back(Token{.kind = TokenKind::Paren, .data = parser::TokenData{std::move(group)}});
 }
 
-/// Display name for an iterated op's error messages.
-std::string_view iterated_op_name(LatexKind kind) {
-    return kind == LatexKind::Sum ? "Sum" : "Product";
-}
-
 /// Split an iterated lower limit `[Char(var), Op(Assign), <start tokens>]`.
 std::pair<std::string, std::span<const Token>>
 peel_lower(const std::vector<Token> &left, std::string_view op_name) {

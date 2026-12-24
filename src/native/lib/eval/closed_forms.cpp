@@ -494,7 +494,7 @@ constexpr std::uint64_t kMaxRatioBits = 8'000'000;
 // only when the root itself does not exist (an irrational magnitude, or an even root of a
 // negative c, both handled by calc_detail::exact_rational_root); an e whose result would blow
 // past kMaxRatioBits throws instead, per the cap above, naming the operator it was called for.
-std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, std::string_view op) {
+std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, LatexKind kind) {
     const BigInt den = boost::multiprecision::denominator(e); // > 0: exact_rational_root's q
     if (den > BigInt(std::numeric_limits<std::int64_t>::max()))
         return std::nullopt; // an absurd root degree; no realistic input reaches this
@@ -508,9 +508,11 @@ std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, std::string_v
     const BigInt mag = boost::multiprecision::abs(e_num);
     const int base_bits = rat_bitlen(*root); // <= 1 iff root is 0, 1, or -1: e^this never grows
     if (base_bits > 1 && BigInt(base_bits) * mag > BigInt(kMaxRatioBits))
-        throw CalculatorError(errmsg::iterated_range_too_large(op), ErrorKind::Invalid);
+        throw CalculatorError(
+            errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
     if (mag > BigInt(std::numeric_limits<std::int64_t>::max()))
-        throw CalculatorError(errmsg::iterated_range_too_large(op), ErrorKind::Invalid);
+        throw CalculatorError(
+            errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
     const auto e_i64 = mag.convert_to<std::int64_t>();
     return rat_pow(*root, e_num < 0 ? -e_i64 : e_i64);
 }
@@ -525,8 +527,8 @@ std::optional<BigInt> whole_const(const ClosedTerm &t) {
 
 // The sum or product whose body is walked.
 struct Loop {
+    LatexKind kind;
     char var;
-    std::string_view op;
     const Calculator &calc;
     Calculator::AngleUnit unit;
 };
@@ -572,7 +574,7 @@ std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *
 // Walk the body RPN, classifying it as a single Const / Poly / Geo term, or nullopt when it is
 // none of those (a call of n, a variable divisor, a polynomial times a geometric term, etc.).
 // Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); mod(n,5) -> nullopt.
-// `loop->op` is only carried for the one error this walk can raise (affine_pow's ratio-size cap):
+// `loop->kind` is only carried for the one error this walk can raise (affine_pow's ratio-size cap):
 // the same walk serves \sum and \prod, so the message has to name the caller's operator.
 std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *loop) {
     std::vector<ClosedTerm> stack;
@@ -670,8 +672,8 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
                     Scalar coeff;
                     if (scalar_is_rational(base.c) && scalar_is_rational(exp->poly[0]) &&
                         scalar_is_rational(exp->poly[1])) {
-                        const auto r = affine_pow(base.c.coeff, exp->poly[1].coeff, loop->op);
-                        const auto c0 = affine_pow(base.c.coeff, exp->poly[0].coeff, loop->op);
+                        const auto r = affine_pow(base.c.coeff, exp->poly[1].coeff, loop->kind);
+                        const auto c0 = affine_pow(base.c.coeff, exp->poly[0].coeff, loop->kind);
                         if (!r || !c0)
                             break;
                         ratio = scalar_rational(*r);
@@ -1236,7 +1238,7 @@ std::optional<Value> trig_sum(
 } // namespace
 
 std::optional<Scalar> scalar_of_tokens(std::span<const Token> rpn) {
-    // Without a loop nothing becomes a Poly, so the exponent branch that reads loop->op is
+    // Without a loop nothing becomes a Poly, so the exponent branch that reads loop->kind is
     // unreachable.
     const auto term = classify_walk(rpn, nullptr);
     if (!term || term->kind != ClosedTerm::Kind::Const)
@@ -1273,8 +1275,7 @@ std::optional<Value> try_closed_form(
     const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const std::string_view op = kind == LatexKind::Prod ? "Product" : "Sum";
-    const Loop loop{var, op, calc, unit};
+    const Loop loop{kind, var, calc, unit};
     const auto term = classify_walk(rpn, &loop);
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric

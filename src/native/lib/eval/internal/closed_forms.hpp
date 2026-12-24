@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <vector>
 #include <boost/multiprecision/cpp_int.hpp>
 #include "calc/pub/calculator.hpp"
