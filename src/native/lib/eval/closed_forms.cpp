@@ -191,7 +191,8 @@ Poly poly_add(const Poly &a, const Poly &b, int sign) {
     for (std::size_t idx = 0; idx < a.size(); ++idx)     // copy a in
         r[idx] = a[idx];
     for (std::size_t idx = 0; idx < b.size(); ++idx) { // add (sign +1) or subtract (sign -1) b
-        r[idx] = scalar_add(r[idx], b[idx], sign);
+        Scalar &sum = r.at(idx);
+        sum = scalar_add(sum, b.at(idx), sign);
     }
     trim(r);
     return r;
@@ -208,7 +209,8 @@ std::optional<Poly> poly_mul(const Poly &a, const Poly &b) {
             const auto m = scalar_mul(a[ia], b[ib]);
             if (!m)
                 return std::nullopt;
-            r[ia + ib] = scalar_add(r[ia + ib], *m, 1); // accumulate at degree ia+ib
+            Scalar &sum = r.at(ia + ib); // accumulate at degree ia+ib
+            sum = scalar_add(sum, *m, 1);
         }
     trim(r);
     return r;
@@ -235,7 +237,8 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
             const auto m = scalar_mul(*coeff, b[j]);
             if (!m)
                 return std::nullopt;
-            a[k + j] = scalar_add(a[k + j], *m, -1);
+            Scalar &rest = a.at(k + j);
+            rest = scalar_add(rest, *m, -1);
         }
     }
     trim(a); // what remains below degree db is the remainder
@@ -497,7 +500,7 @@ std::optional<BigInt> whole_const(const ClosedTerm &t) {
 struct Loop {
     LatexKind kind;
     char var;
-    const Calculator &calc;
+    const Calculator *calc;
     Calculator::AngleUnit unit;
 };
 
@@ -528,7 +531,7 @@ bool reads_var(std::span<const Token> row, const Loop &loop) {
 std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *loop) {
     if (loop == nullptr || reads_var(rpn, *loop))
         return std::nullopt;
-    const Value v = eval_rpn(rpn, loop->calc, loop->unit);
+    const Value v = eval_rpn(rpn, *loop->calc, loop->unit);
     if (const auto exact = const_coeff(v))
         return ct_const(scalar_rational(*exact));
     const auto *d = std::get_if<double>(&v);
@@ -624,7 +627,7 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
     std::vector<ClosedTerm> stack;
     std::vector<std::size_t> begins; // where each operand's tokens start in the row
     for (std::size_t i = 0; i < rpn.size(); ++i) {
-        const Token &tok = rpn[i];
+        const Token &tok = rpn.subspan(i).front();
         std::size_t begin = i;
         std::optional<ClosedTerm> t; // left empty by a part with no rule below
         switch (tok.kind) {
@@ -694,7 +697,7 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
             if (t || (!is_sin && call.op_id != OpId::Cos) || call.args.size() != 1)
                 break;
             const auto arg =
-                classify_walk(shunting_yard(parser::element_tokens(call.args[0])), loop);
+                classify_walk(shunting_yard(parser::element_tokens(call.args.front())), loop);
             if (auto poly = arg ? ct_poly_view(*arg) : std::nullopt)
                 t = ct_trig(is_sin, std::move(*poly));
             break;
@@ -1159,7 +1162,7 @@ std::optional<Value> try_closed_form(
     const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const Loop loop{kind, var, calc, unit};
+    const Loop loop{kind, var, &calc, unit};
     const auto term = classify_walk(rpn, &loop);
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric
