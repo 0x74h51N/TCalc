@@ -1397,9 +1397,14 @@ std::optional<Value> try_closed_form(
         const auto e = tcalc::int64_of(exp_num);
         if (!e)
             throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-        // Built from the calculator's own ops -- the same ones the brute loop itself uses -- so
-        // the result lands in whatever arm (Rational/double/BigReal) brute would have, by
-        // construction, not by a second hand-matched exactness threshold.
+        // Within the integers' bound the product is computed as one fraction, since it can cancel
+        // into a whole number ((1/2) 2^n) that the two powers below would round.
+        if (BigInt(*count) * rat_bitlen(term->c.coeff) +
+                boost::multiprecision::abs(exp_num) * rat_bitlen(term->r.coeff) <=
+            kMaxIntBits)
+            return value_from_big_rational(
+                rat_pow(term->c.coeff, *count) * rat_pow(term->r.coeff, *e));
+        // Past it, the calculator's own ops, the ones the brute loop uses, pick the arm.
         const Value pow_c =
             apply(calc, OpId::Pow, {value_from_big_rational(term->c.coeff), Value{*count}}, unit);
         const Value pow_r =

@@ -4226,6 +4226,9 @@ void unit_eval(TestContext &ctx) {
                 "\\prod_{n=1}^{10} 2^{n}",
                 "\\prod_{n=1}^{20} 2^{n}",
                 "\\prod_{n=1}^{60} 2^{n}",
+                // The fraction cancels, so the product is whole.
+                "\\prod_{n=1}^{30} 1/2*2^{n}",
+                "\\prod_{n=1}^{40} 3/2*(2/3)^{n}",
             };
             for (const char *body : bodies) {
                 tcalc::eval::set_closed_forms_enabled(false);

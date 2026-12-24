@@ -1518,6 +1518,12 @@ def _eval(expr: str) -> object:
             "64" + "0" * 60,
             id="closed-form-past-int64-geometric-coefficient",
         ),
+        param(
+            "\\prod_{n=1}^{30} 1/2*2^{n}",
+            "BigInt",
+            str(2**435),
+            id="closed-prod-fraction-cancels-to-an-integer",
+        ),
         # A whole root, factorial or log of an integer is an integer, not a BigReal (#352).
         param("(8*10^300)⌄3-2*10^100", "int", "0", id="root-cube-8e300-diff"),
         param("(-8*10^300)⌄3+2*10^100", "int", "0", id="root-cube-minus-8e300-diff"),
