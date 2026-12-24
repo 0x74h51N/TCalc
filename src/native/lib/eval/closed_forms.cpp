@@ -257,7 +257,7 @@ ClosedTerm ct_const(const Scalar &c) {
 }
 
 // A Number, named constant, or non-loop Char as a var-free Const term: exactly rational when it
-// can be, otherwise a symbol carrying the constant's or variable's identity. Shared by both walks.
+// can be, otherwise a symbol carrying the constant's or variable's identity.
 std::optional<ClosedTerm> token_term(const Token &tok) {
     if (tok.kind == TokenKind::Const) {
         const auto id = std::get<parser::ConstToken>(tok.data).id;
@@ -621,9 +621,8 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
                     base.kind == ClosedTerm::Kind::Const && exp->kind == ClosedTerm::Kind::Poly &&
                     exp->poly.size() == 2) {
                     // constant ^ (a n + b): c^(a n + b) = c^b * (c^a)^n, still geometric, with
-                    // ratio c^a and coefficient c^b (G1). The bare variable of Task 2 is the
-                    // a=1, b=0 case; degree >= 2 falls to the final else below and keeps
-                    // declining (2^{n^2} has no closed form).
+                    // ratio c^a and coefficient c^b (G1). The bare variable is the a=1,
+                    // b=0 case; degree >= 2 declines (2^{n^2} has no closed form).
                     // affine_pow needs an exact base and exponent; a symbol on either side takes
                     // the numeric path instead, which resolves it to a double.
                     Scalar ratio;
@@ -769,8 +768,8 @@ BigReal big_pow(BigReal base, const BigInt &e) {
 // it the exact numerator is as big as brute's, so it switches to BigReal instead.
 constexpr std::uint64_t kExactPowerBits = 62;
 
-// sum_{n=a}^{b} c*r^n given the end powers r_a = r^a, r_b = r^b. Used by the real geometric sum
-// (CppRat/BigReal). r*r_b is r^(b+1) from the power already built.
+// sum_{n=a}^{b} c*r^n given the end powers r_a = r^a, r_b = r^b, in
+// CppRat or BigReal. r*r_b is r^(b+1) from the power already built.
 template <class T> T geometric_closed(const T &c, const T &r, const T &r_a, const T &r_b) {
     if constexpr (std::is_same_v<T, BigReal>) {
         return tcalc::checked_div(c * (r * r_b - r_a), r - BigReal(1));
@@ -797,9 +796,6 @@ Value geometric_sum_exact(const CppRat &c, const CppRat &r, const BigInt &a, con
     return Value{geometric_closed(cpp_rat_to_big(c), br, big_pow(br, a), big_pow(br, b))};
 }
 
-// sum_{n=a}^{b} c*r^n with an irrational ratio: the closed form divides by r-1, which is a sum
-// and has no symbolic form, so the ratio is resolved to a double first. One pow per end point,
-// against brute's one multiply per term.
 // The exact core computed the coefficient's rational part; its symbols factor out of the sum, so
 // they resolve once here. Through apply, not a bare multiply: `exact` may be Rational, double or
 // BigReal, and only apply lands the product in the arm brute would have reached.
@@ -811,6 +807,9 @@ Value with_symbols(
     return apply(calc, OpId::Mul, {exact, Value{factor}}, unit);
 }
 
+// sum_{n=a}^{b} c*r^n with an irrational ratio: the closed form divides by r-1, which is a sum
+// and has no symbolic form, so the ratio is resolved to a double first. One pow per end point,
+// against brute's one multiply per term.
 std::optional<Value> geometric_sum_real(
     const Scalar &c,
     const Scalar &r,
@@ -877,9 +876,9 @@ periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit u
     if (const auto p = scalar_half_turns(coeffs[0], calc, unit)) {
         out.phase_turns = *p;
     } else {
-        // The sampled value is in `unit`, but sum_periodic_terms combines it with an already-radian
-        // angle and calls sin/cos as RAD, so it has to become radians here rather than staying
-        // in whatever unit it was sampled in.
+        // The resolved value is in `unit`, but sum_periodic_terms combines it with an
+        // already-radian angle and calls sin/cos as RAD, so it has to become radians here rather
+        // than staying in whatever unit it was written in.
         const double phase = scalar_eval(coeffs[0]);
         out.phase_real = calc.angle_to_radians(phase, unit);
     }
@@ -962,7 +961,7 @@ std::optional<Value> sum_periodic_terms(
         if (!arg.phase_turns) {
             // An inexact phase has no table entry and no exact opposite to pair with, so there is
             // nothing to cancel and the term folds here. pi*t is already radians, and phase_real
-            // was converted to radians when it was sampled (periodic_arg), so both terms are in
+            // was converted to radians when it was resolved (periodic_arg), so both terms are in
             // the same unit before the hardcoded RAD.
             const double angle =
                 boost::math::constants::pi<double>() * t->to_double() + arg.phase_real;
@@ -1289,7 +1288,7 @@ std::optional<Value> try_closed_form(
         const auto count = tcalc::int64_of(BigInt(last - first + 1));
         if (!count)
             throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-        // E is exactly what P1's polynomial closed form already computes. It is quadratic in the
+        // E is what the polynomial sum already computes. It is quadratic in the
         // range, so it overflows int64 long before first/last do; faulhaber_sum computes it in
         // exact CppRat, so nothing overflows on the way there -- the check belongs at conversion.
         const CppRat exp_sum = faulhaber_sum({CppRat(0), CppRat(1)}, first, last);
