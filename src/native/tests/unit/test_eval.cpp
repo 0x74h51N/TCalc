@@ -3194,7 +3194,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Arm::Big},
         // a = 1000000 makes the ratio c^a itself a ~1,000,000-bit number, still inside
         // kMaxRatioBits (8M): constructing it via rat_pow is fast (O(log a) squarings), and it
-        // is far past kExactPowerBits, so the geometric sum lands in the BigReal branch, not a
+        // is far past kMaxIntBits, so the geometric sum lands in BigReal, not a
         // Rational. Also the fence on the cap's lower end: this body closes today and must
         // keep closing, so the cap can never be tightened below it.
         {.id = "a large slope still returns a BigReal value",

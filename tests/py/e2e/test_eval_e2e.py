@@ -1088,6 +1088,12 @@ def _eval(expr: str) -> object:
             "-1",
             id="closed-geometric-real-odd-count-past-2-53",
         ),
+        param(
+            "\\sum_{n=1}^{300} 2^{n}",
+            "BigInt",
+            "4074071952668972172536891376818756322102936787331872501272280898708762599526673412366794750",
+            id="closed-geometric-keeps-every-digit",
+        ),
         param("var(1e308,1e308)", "BigReal", "0", id="reduction-overflow-var-zero"),
         param("std(1e308,1e308)", "BigReal", "0", id="reduction-overflow-std-zero"),
         param(

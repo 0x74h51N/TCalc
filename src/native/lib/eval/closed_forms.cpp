@@ -292,12 +292,8 @@ ClosedTerm ct_from_poly(Poly p) {
 }
 
 // c*r^n, normalized: r == 1 is the constant c, r == 0 is degenerate, c == 0 is identically 0.
-// The r == 0 decline stays ahead of the c == 0 fold, and it is load-bearing for a narrower
-// reason than "the formula would be wrong": geometric_closed at r = 0 reduces to c * 0^a, which
-// IS the true sum (0^0 == 1 here, so a range starting at n = 0 gives c, one starting later gives
-// 0). What it cannot survive is a negative lower bound: sum_{n=-2}^{2} 0^{n} would compute
-// rat_pow(0, -2) = 1/0 and escape as a raw Boost overflow_error instead of the calc's own math
-// error, which is what brute raises there. Declining keeps that case on the brute path.
+// The r == 0 decline stays ahead of the c == 0 fold: a product adds its exponents up, so
+// prod_{n=-2}^{2} 0^{n} would be 0^0 = 1, where the loop raises the math error of 0^{-2}.
 std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
     if (scalar_is_zero(r))
         return std::nullopt;
@@ -732,53 +728,6 @@ CppRat rat_pow(CppRat base, std::int64_t e) {
     return acc;
 }
 
-// base^e in BigReal by binary exponentiation: O(log e) fixed-precision multiplies, matching the
-// representation brute lands in once r^n overflows int64. A double would give inf for r > 1.
-BigReal big_pow(BigReal base, const BigInt &e) {
-    BigInt q = boost::multiprecision::abs(e);
-    BigReal acc = 1;
-    while (q > 0) {
-        check_deadline(); // a large exponent makes each squaring a real fixed-precision multiply
-        if (boost::multiprecision::bit_test(q, 0))
-            acc *= base;
-        base *= base;
-        q >>= 1;
-    }
-    return e < 0 ? tcalc::checked_div(BigReal(1), acc) : acc;
-}
-
-// Below this many bits the result plausibly fits int64, so the sum is computed exactly; past
-// it the exact numerator is as big as brute's, so it switches to BigReal instead.
-constexpr std::uint64_t kExactPowerBits = 62;
-
-// sum_{n=a}^{b} c*r^n given the end powers r_a = r^a, r_b = r^b, in
-// CppRat or BigReal. r*r_b is r^(b+1) from the power already built.
-template <class T> T geometric_closed(const T &c, const T &r, const T &r_a, const T &r_b) {
-    if constexpr (std::is_same_v<T, BigReal>) {
-        return tcalc::checked_div(c * (r * r_b - r_a), r - BigReal(1));
-    }
-    return c * (r * r_b - r_a) / (r - T(1));
-}
-
-// Sum_{n=a}^{b} c * r^n for a matched geometric term (r != 0, 1; a <= b guaranteed by the caller).
-Value geometric_sum_exact(const CppRat &c, const CppRat &r, const BigInt &a, const BigInt &b) {
-    // Sum_{n=a}^{b} c r^n = c (r*r^b - r^a) / (r - 1). Compute exact only while the largest power
-    // stays a small bignum that plausibly fits int64; past that, a giant exact numerator would be
-    // as slow as brute, so fall to BigReal (never double: r^b would be inf for r > 1) and match
-    // brute's 50-digit overflow representation.
-    const BigInt max_exp =
-        std::max(BigInt(boost::multiprecision::abs(a)), BigInt(boost::multiprecision::abs(b)));
-    const bool exact = max_exp * rat_bitlen(r) <= kExactPowerBits;
-    if (exact) {
-        // Both ends are within kExactPowerBits, so both are int64.
-        const auto ea = a.convert_to<std::int64_t>();
-        const auto eb = b.convert_to<std::int64_t>();
-        return value_from_big_rational(geometric_closed(c, r, rat_pow(r, ea), rat_pow(r, eb)));
-    }
-    const BigReal br = cpp_rat_to_big(r);
-    return Value{geometric_closed(cpp_rat_to_big(c), br, big_pow(br, a), big_pow(br, b))};
-}
-
 // The exact core computed the coefficient's rational part; its symbols factor out of the sum, so
 // they resolve once here. Through apply, not a bare multiply: `exact` may be Rational, double or
 // BigReal, and only apply lands the product in the arm brute would have reached.
@@ -790,29 +739,23 @@ Value with_symbols(
     return apply(calc, OpId::Mul, {exact, Value{factor}}, unit);
 }
 
-// sum_{n=a}^{b} c*r^n with an irrational ratio: the closed form divides by r-1, which is a sum
-// and has no symbolic form, so the ratio is resolved to a double first. One pow per end point,
-// against brute's one multiply per term.
-std::optional<Value> geometric_sum_real(
-    const Scalar &c,
-    const Scalar &r,
+// sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
+// whole exponent and each step lands in the arm term by term would: an integer stays one within its
+// bound, and past either end of double's range it is a BigReal.
+Value geometric_sum(
+    const Value &c,
+    const Value &r,
     const BigInt &a,
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const double rv = scalar_eval(r);
-    if (rv == 1.0)
-        return std::nullopt;
-    // Through apply: Pow reads the exponent as an integer (a double one past 2^53 makes
-    // (-1)^{10^{19}+1} even), and every op leaves double for BigReal past either end of its range.
     const auto op = [&](OpId id, const Value &x, const Value &y) {
         return apply(calc, id, args_of(x, y), unit);
     };
-    const Value ratio{rv};
-    const Value first = op(OpId::Pow, ratio, tcalc::to_value(a));
-    const Value last = op(OpId::Pow, ratio, tcalc::to_value(b));
-    const Value span = op(OpId::Sub, op(OpId::Mul, ratio, last), first);
-    return op(OpId::Div, op(OpId::Mul, Value{scalar_eval(c)}, span), Value{rv - 1.0});
+    const Value first = op(OpId::Pow, r, tcalc::to_value(a));
+    const Value last = op(OpId::Pow, r, tcalc::to_value(b));
+    const Value span = op(OpId::Sub, op(OpId::Mul, r, last), first);
+    return op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
 }
 
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The
@@ -1016,7 +959,7 @@ std::optional<Value> periodic_trig_sum(
     }
     // with_symbols only factors in the symbolic part; per its own contract (see above), the
     // caller must already have multiplied in the coefficient's rational part, same as the
-    // geometric branch does by passing term->c.coeff into geometric_sum_exact.
+    // geometric branch does by passing term->c.coeff into geometric_sum.
     total = apply(calc, OpId::Mul, {total, value_from_big_rational(t.c.coeff)}, unit);
     return with_symbols(total, t.c, calc, unit);
 }
@@ -1217,11 +1160,21 @@ std::optional<Value> try_closed_form(
             return std::nullopt;
         if (term->kind == ClosedTerm::Kind::Geo) {
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
-            if (!scalar_is_rational(term->r))
-                return geometric_sum_real(term->c, term->r, first, last, calc, unit);
+            if (!scalar_is_rational(term->r)) {
+                const double ratio = scalar_eval(term->r);
+                if (ratio == 1.0)
+                    return std::nullopt;
+                return geometric_sum(scalar_eval(term->c), ratio, first, last, calc, unit);
+            }
             // The ratio drives the exact formula; the coefficient's symbols factor out of the
             // sum, so they are resolved once and applied to the finished value.
-            const Value exact = geometric_sum_exact(term->c.coeff, term->r.coeff, first, last);
+            const Value exact = geometric_sum(
+                value_from_big_rational(term->c.coeff),
+                value_from_big_rational(term->r.coeff),
+                first,
+                last,
+                calc,
+                unit);
             return with_symbols(exact, term->c, calc, unit);
         }
         if (term->kind == ClosedTerm::Kind::Trig) {
