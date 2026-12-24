@@ -529,11 +529,87 @@ std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *
     return ct_const(s);
 }
 
+// A term to a constant whole power: by repeated multiplication up to kMaxDegree, which convolves a
+// polynomial with itself and folds a geometric base too, (c r^n)^k = c^k (r^k)^n (G2).
+std::optional<ClosedTerm> whole_power(const ClosedTerm &base, const CppRat &exponent) {
+    if (boost::multiprecision::denominator(exponent) != 1)
+        return std::nullopt;
+    const BigInt num = boost::multiprecision::numerator(exponent);
+    const bool neg = num < 0;
+    // A negative exponent closes for a Const base (reciprocal) or a Geo base (G2: 1/(c r^n) =
+    // (1/c)(1/r)^n, still geometric); a Poly base to a negative power (n^{-2}) is not a polynomial.
+    if (neg && base.kind != ClosedTerm::Kind::Const && base.kind != ClosedTerm::Kind::Geo)
+        return std::nullopt;
+    const BigInt mag = neg ? -num : num;
+    ClosedTerm acc = ct_const(scalar_one());
+    if (mag > static_cast<std::int64_t>(kMaxDegree)) {
+        // A whole constant has no degree, only the integers' own bound (2^{64}), which reads no
+        // base under 2.
+        const auto whole = whole_const(base);
+        if (!whole || boost::multiprecision::abs(*whole) < 2)
+            return std::nullopt;
+        const auto power = calc_detail::power_within_int_bound(*whole, mag);
+        if (!power)
+            return std::nullopt;
+        acc = ct_const(scalar_rational(CppRat(*power)));
+    } else {
+        const auto ex = static_cast<std::int64_t>(mag);
+        for (std::int64_t p = 0; p < ex; ++p) {
+            auto m = ct_mul(acc, base);
+            if (!m)
+                return std::nullopt;
+            acc = std::move(*m);
+        }
+    }
+    return neg ? ct_div(ct_const(scalar_one()), acc) : acc;
+}
+
+// constant ^ (a n + b) = c^b * (c^a)^n: geometric, with ratio c^a and coefficient c^b (G1). The
+// bare variable is the a=1, b=0 case.
+std::optional<ClosedTerm>
+exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
+    const Scalar &b = exponent.front();
+    const Scalar &a = exponent.back();
+    // affine_pow needs an exact base and exponent; a symbol on either side takes the numeric path
+    // instead, which resolves it to a double.
+    if (scalar_is_rational(base) && scalar_is_rational(b) && scalar_is_rational(a)) {
+        const auto ratio = affine_pow(base.coeff, a.coeff, kind);
+        const auto coeff = affine_pow(base.coeff, b.coeff, kind);
+        if (!ratio || !coeff)
+            return std::nullopt;
+        return ct_geo(scalar_rational(*coeff), scalar_rational(*ratio));
+    }
+    Scalar ratio;
+    Scalar coeff;
+    const double value = scalar_eval(base);
+    ratio.real = std::pow(value, scalar_eval(a));
+    coeff.real = std::pow(value, scalar_eval(b));
+    // An overflowed ratio makes the closed form inf/inf; brute still answers.
+    if (!std::isfinite(ratio.real) || !std::isfinite(coeff.real))
+        return std::nullopt;
+    return ct_geo(coeff, ratio);
+}
+
+// base ^ exp. Two terms in the variable have no closed form (n^n), nor does a constant to a degree
+// past the first (2^{n^2}).
+std::optional<ClosedTerm> ct_pow(const ClosedTerm &base, const ClosedTerm &exp, const Loop *loop) {
+    if (exp.kind == ClosedTerm::Kind::Const) {
+        // whole_power reads a rational only, so a symbol would be dropped: n^{pi} read as n^1.
+        if (!scalar_is_rational(exp.c))
+            return std::nullopt;
+        return whole_power(base, exp.c.coeff);
+    }
+    if (base.kind == ClosedTerm::Kind::Const && exp.kind == ClosedTerm::Kind::Poly &&
+        exp.poly.size() == 2)
+        return exponential_term(base.c, exp.poly, loop->kind);
+    return std::nullopt;
+}
+
 // Walk the body RPN, classifying it as a single Const / Poly / Geo term, or nullopt when it is
 // none of those (a call of n, a variable divisor, a polynomial times a geometric term, etc.).
 // Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); mod(n,5) -> nullopt.
-// `loop->kind` is only carried for the one error this walk can raise (affine_pow's ratio-size cap):
-// the same walk serves \sum and \prod, so the message has to name the caller's operator.
+// `loop->kind` is only carried for the one error this walk can raise (affine_pow's ratio-size
+// cap): the same walk serves \sum and \prod, so the message has to name the caller's operator.
 std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *loop) {
     std::vector<ClosedTerm> stack;
     std::vector<std::size_t> begins; // where each operand's tokens start in the row
@@ -560,104 +636,11 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
             break;
         case TokenKind::Latex: {
             const auto &lx = std::get<parser::LatexToken>(tok.data);
-            if (lx.kind == LatexKind::Pow) {
-                auto base_opt = classify_walk(shunting_yard(lx.left), loop);
-                if (!base_opt)
-                    break;
-                const ClosedTerm base = std::move(*base_opt); // bind once, past the null check
-                const auto exp = classify_walk(shunting_yard(lx.right), loop);
-                if (!exp)
-                    break;
-                // A constant exponent is read as a rational only, so a symbol there would be
-                // dropped: n^{pi} read as n^1. The affine branch below resolves its symbols
-                // instead of dropping them, so it needs no such guard.
-                if (exp->kind == ClosedTerm::Kind::Const && !scalar_is_rational(exp->c))
-                    break;
-                if (exp->kind == ClosedTerm::Kind::Const) {
-                    // base ^ (integer constant): a polynomial power by repeated convolution
-                    // (n^2 = [0,1] convolved with itself), up to kMaxDegree. A Geo base
-                    // folds the same way (G2): ct_mul already combines two Geo terms into one
-                    // ((c_a r_a^n)(c_b r_b^n) = (c_a c_b)(r_a r_b)^n), so the loop below lands on
-                    // (c r^n)^k = c^k (r^k)^n without any extra case.
-                    if (boost::multiprecision::denominator(exp->c.coeff) != 1)
-                        break;
-                    const BigInt num = boost::multiprecision::numerator(exp->c.coeff);
-                    const bool neg = num < 0;
-                    // A negative exponent closes for a Const base (reciprocal) or a Geo base
-                    // (G2: 1/(c r^n) = (1/c)(1/r)^n, still geometric); a Poly base to a negative
-                    // power (n^{-2}) is not a polynomial.
-                    if (neg && base.kind != ClosedTerm::Kind::Const &&
-                        base.kind != ClosedTerm::Kind::Geo)
-                        break;
-                    const BigInt mag = neg ? -num : num;
-                    ClosedTerm acc = ct_const(scalar_one());
-                    if (mag > static_cast<std::int64_t>(kMaxDegree)) {
-                        // A whole constant has no degree, only the integers' own bound (2^{64}),
-                        // which reads no base under 2.
-                        const auto whole = whole_const(base);
-                        if (!whole || boost::multiprecision::abs(*whole) < 2)
-                            break;
-                        const auto power = calc_detail::power_within_int_bound(*whole, mag);
-                        if (!power)
-                            break;
-                        acc = ct_const(scalar_rational(CppRat(*power)));
-                    } else {
-                        const auto ex = static_cast<std::int64_t>(mag);
-                        for (std::int64_t p = 0; p < ex; ++p) {
-                            auto m = ct_mul(acc, base);
-                            if (!m)
-                                return std::nullopt;
-                            acc = std::move(*m);
-                        }
-                    }
-                    if (neg) {
-                        auto inv = ct_div(ct_const(scalar_one()), acc);
-                        if (!inv)
-                            break;
-                        acc = std::move(*inv);
-                    }
-                    t = std::move(acc);
-                } else if (
-                    base.kind == ClosedTerm::Kind::Const && exp->kind == ClosedTerm::Kind::Poly &&
-                    exp->poly.size() == 2) {
-                    // constant ^ (a n + b): c^(a n + b) = c^b * (c^a)^n, still geometric, with
-                    // ratio c^a and coefficient c^b (G1). The bare variable is the a=1,
-                    // b=0 case; degree >= 2 declines (2^{n^2} has no closed form).
-                    // affine_pow needs an exact base and exponent; a symbol on either side takes
-                    // the numeric path instead, which resolves it to a double.
-                    Scalar ratio;
-                    Scalar coeff;
-                    if (scalar_is_rational(base.c) && scalar_is_rational(exp->poly[0]) &&
-                        scalar_is_rational(exp->poly[1])) {
-                        const auto r = affine_pow(base.c.coeff, exp->poly[1].coeff, loop->kind);
-                        const auto c0 = affine_pow(base.c.coeff, exp->poly[0].coeff, loop->kind);
-                        if (!r || !c0)
-                            break;
-                        ratio = scalar_rational(*r);
-                        coeff = scalar_rational(*c0);
-                    } else {
-                        const double bv = scalar_eval(base.c);
-                        ratio.real = std::pow(bv, scalar_eval(exp->poly[1]));
-                        coeff.real = std::pow(bv, scalar_eval(exp->poly[0]));
-                        // An overflowed ratio makes the closed form inf/inf; brute still answers.
-                        if (!std::isfinite(ratio.real) || !std::isfinite(coeff.real))
-                            break;
-                    }
-                    auto g = ct_geo(coeff, ratio);
-                    if (!g)
-                        break;
-                    t = std::move(*g);
-                }
-            } else if (lx.kind == LatexKind::Frac) {
-                auto n = classify_walk(shunting_yard(lx.left), loop);
-                auto d = classify_walk(shunting_yard(lx.right), loop);
-                if (!n || !d)
-                    break;
-                auto q = ct_div(*n, *d);
-                if (!q)
-                    break;
-                t = std::move(*q);
-            }
+            if (lx.kind == LatexKind::Pow || lx.kind == LatexKind::Frac)
+                if (const auto left = classify_walk(shunting_yard(lx.left), loop))
+                    if (const auto right = classify_walk(shunting_yard(lx.right), loop))
+                        t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop)
+                                                      : ct_div(*left, *right);
             break;
         }
         // Operators pop their operand terms and combine them.
