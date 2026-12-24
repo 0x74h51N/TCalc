@@ -234,9 +234,7 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
 std::optional<std::span<const Token>> paren_element(const parser::ParenToken &p) {
     if (!p.has_open || p.elements.size() != 1)
         return std::nullopt;
-    const auto *elem = std::get_if<std::vector<Token>>(&p.elements[0]);
-    return elem ? std::span<const Token>(*elem)
-                : std::span<const Token>(&std::get<Token>(p.elements[0]), 1);
+    return parser::element_tokens(p.elements.front());
 }
 
 // One folded value while walking the body: a var-free constant, a polynomial in the loop
@@ -358,19 +356,13 @@ std::optional<ClosedTerm> ct_add(const ClosedTerm &a, const ClosedTerm &b, int s
 // a * b. A polynomial times a geometric term (n^2 * 2^n) has no single closed form.
 std::optional<ClosedTerm> ct_mul(const ClosedTerm &a, const ClosedTerm &b) {
     if (a.kind == ClosedTerm::Kind::Trig || b.kind == ClosedTerm::Kind::Trig) {
-        if (a.kind == ClosedTerm::Kind::Trig && b.kind == ClosedTerm::Kind::Const) {
-            const auto c = scalar_mul(a.c, b.c);
+        const bool a_is_trig = a.kind == ClosedTerm::Kind::Trig;
+        const ClosedTerm &other = a_is_trig ? b : a;
+        if (other.kind == ClosedTerm::Kind::Const) {
+            ClosedTerm t = a_is_trig ? a : b;
+            const auto c = scalar_mul(t.c, other.c);
             if (!c)
                 return std::nullopt;
-            ClosedTerm t = a;
-            t.c = *c;
-            return t;
-        }
-        if (b.kind == ClosedTerm::Kind::Trig && a.kind == ClosedTerm::Kind::Const) {
-            const auto c = scalar_mul(b.c, a.c);
-            if (!c)
-                return std::nullopt;
-            ClosedTerm t = b;
             t.c = *c;
             return t;
         }
