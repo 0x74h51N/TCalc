@@ -46,4 +46,4 @@ One period of a trig sum was folded in double, left about 1e-16 where the terms 
 
 Time, Release `native_probe eval --time 100`, one run, before and after: `\sum_{n=1}^{1000000} sin(π/50*n+1)` 49 and 4 us, `sin(π/50*n^{2}+1)` 64 and 114 us, `sin(π/2039*n^{2}+1)` (near the period cap) 3.3 and 6.2 ms.
 
-Still open: a higher degree whose period runs through every residue sums to 0 without opposite terms, and keeps the residue. `\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5})` is `-0.0006661338147750939` and `\sum_{n=1}^{22000000000000} cos(2*π/11*n^{3})` is `0.0008881784197001252`, both `0`.
+Still open (#366): a higher degree whose period runs through every residue sums to 0 without opposite terms, and keeps the residue. `\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5})` is `-0.0006661338147750939` and `\sum_{n=1}^{22000000000000} cos(2*π/11*n^{3})` is `0.0008881784197001252`, both `0`.
