@@ -22,7 +22,6 @@
 #include "eval/internal/scalar.hpp"
 #include "eval/pub/eval.hpp"
 #include "eval/pub/literal.hpp"
-#include "eval/pub/varstore.hpp"
 #include "parser/pub/consts.hpp"
 #include "types.hpp"
 
@@ -242,23 +241,6 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
     return q;
 }
 
-// A Number, named constant, or non-loop Char as a Value, or nullopt for any other token.
-std::optional<Value> token_value(const Token &tok) {
-    switch (tok.kind) {
-    case TokenKind::Number:
-        return literal_value(std::get<parser::NumberToken>(tok.data).value);
-    case TokenKind::Const:
-        return const_value(std::get<parser::ConstToken>(tok.data).id);
-    case TokenKind::Char: {
-        const char ch = std::get<parser::CharToken>(tok.data).value;
-        const Value *v = session_vars().get(std::string(1, ch));
-        return v ? std::optional<Value>(*v) : std::nullopt;
-    }
-    default:
-        return std::nullopt;
-    }
-}
-
 // The single inner token span of a group, or nullopt if it is not a one-element open paren.
 std::optional<std::span<const Token>> paren_element(const parser::ParenToken &p) {
     if (!p.has_open || p.elements.size() != 1)
@@ -299,15 +281,15 @@ std::optional<ClosedTerm> token_term(const Token &tok) {
             return std::nullopt; // the imaginary unit is a Complex, not a symbol
         return ct_const(scalar_symbol(id));
     }
-    const std::optional<Value> v = token_value(tok);
-    if (!v)
-        return std::nullopt;
-    if (const auto exact = const_coeff(*v))
+    const Value v = tok.kind == TokenKind::Number
+                        ? literal_value(std::get<parser::NumberToken>(tok.data).value)
+                        : resolve_name(std::string(1, std::get<parser::CharToken>(tok.data).value));
+    if (const auto exact = const_coeff(v))
         return ct_const(scalar_rational(*exact));
-    if (tok.kind == TokenKind::Char && std::holds_alternative<double>(*v)) {
+    if (tok.kind == TokenKind::Char && std::holds_alternative<double>(v)) {
         // Zero is exactly rational, and it has to stay so: every zero test downstream (a divisor,
         // a cancelled coefficient) answers without resolving a symbol.
-        if (std::get<double>(*v) == 0.0)
+        if (std::get<double>(v) == 0.0)
             return ct_const(scalar_rational(CppRat(0)));
         return ct_const(scalar_variable(std::get<parser::CharToken>(tok.data).value));
     }

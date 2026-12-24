@@ -12,8 +12,8 @@
 #include <optional>
 #include <string>
 #include <boost/multiprecision/cpp_int.hpp>
+#include "eval/internal/helpers.hpp"
 #include "eval/pub/eval.hpp"
-#include "eval/pub/varstore.hpp"
 #include "parser/pub/consts.hpp"
 #include "value.hpp"
 
@@ -124,10 +124,8 @@ inline std::optional<double> sym_value(const Sym &s) {
         const auto *d = std::get_if<double>(&v);
         return d ? std::optional<double>(*d) : std::nullopt;
     }
-    const Value *v = session_vars().get(std::string(1, sym_var_name(s.id)));
-    if (v == nullptr)
-        return std::nullopt;
-    const auto *d = std::get_if<double>(v);
+    const Value v = resolve_name(std::string(1, sym_var_name(s.id)));
+    const auto *d = std::get_if<double>(&v);
     return d ? std::optional<double>(*d) : std::nullopt;
 }
 

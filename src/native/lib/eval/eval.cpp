@@ -656,6 +656,8 @@ const consts::ConstSpec *subscript_const(std::string_view name) {
     return nullptr;
 }
 
+} // namespace
+
 /// A name resolves against the store; an unset one is an error, never a zero.
 Value resolve_name(const std::string &name) {
     const Value *v = session_vars().get(name);
@@ -663,6 +665,8 @@ Value resolve_name(const std::string &name) {
         throw_invalid(errmsg::undefined_variable(name));
     return *v;
 }
+
+namespace {
 
 /// A subscripted name is a constant first, a variable second.
 Value eval_subscript(const Token &tok) {

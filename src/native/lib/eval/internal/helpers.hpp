@@ -6,6 +6,7 @@
 
 #pragma once
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -30,6 +31,9 @@ template <class... Vs> std::vector<Value> args_of(Vs &&...vs) {
 /// a token run is a row.
 Value eval_element(
     std::span<const parser::Token> element, const Calculator &c, Calculator::AngleUnit unit);
+
+/// A name resolves against the store; an unset one is an error, never a zero.
+Value resolve_name(const std::string &name);
 
 /// Display name for an iterated op's error messages.
 constexpr std::string_view iterated_op_name(parser::LatexKind kind) {
