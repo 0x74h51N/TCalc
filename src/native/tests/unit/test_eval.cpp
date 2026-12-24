@@ -3652,6 +3652,17 @@ void unit_eval(TestContext &ctx) {
         {.id = "a slope of whole turns past int64",
          .input = {"\\sum_{n=1}^{36000000} sin(360*2^{64}*n+30)", kDeg},
          .expected = Value{Rational(18000000)}},
+        // The slope alone would sum to 0 over a period; beside a square it does not.
+        {.id = "a square beside a slope",
+         .input = {"\\sum_{n=1}^{8} cos(π n^{2}/2+π n)", kRad},
+         .expected = Value{Rational(4)}},
+        // Sevenths of a turn have no opposites to pair up, yet a whole period sums to 0 (#362).
+        {.id = "a period without opposite terms",
+         .input = {"\\sum_{n=1}^{14000000000000} cos(2π n/7)", kRad},
+         .expected = Value{Rational(0)}},
+        {.id = "a period without opposite terms, a phase",
+         .input = {"\\sum_{n=1}^{22000000000000} sin(2π n/11+π/7)", kRad},
+         .expected = Value{Rational(0)}},
     };
     for (const auto &tc : periodic_trig_cases) {
         test_detail::with_case(ctx, std::string("periodic trig :: ") + tc.id, [&] {

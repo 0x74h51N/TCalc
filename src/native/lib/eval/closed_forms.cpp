@@ -772,6 +772,10 @@ Value geometric_sum(
     return op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
 }
 
+bool whole_turns(const CppRat &half_turns) {
+    return boost::multiprecision::denominator(CppRat(half_turns / 2)) == 1;
+}
+
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The
 // constant term is separate because it does not have to be exact for the summand to repeat: it
 // only shifts the phase. When it is exact too the whole sum can be; when it is not it stays 0 here
@@ -924,12 +928,16 @@ std::optional<Value> periodic_trig_sum(
     const auto [whole, rem] = calc_detail::trunc_div(BigInt(b - a + 1), BigInt(period));
     // Below the period, which kMaxPeriod keeps small.
     const auto tail = rem.convert_to<std::uint64_t>();
+    // A linear argument's terms are evenly spaced around the circle, so a period of them sums to
+    // 0 unless each step is whole turns; summed in double, sevenths left 1e-16 per period.
+    // See: https://en.wikipedia.org/wiki/Root_of_unity#Summation
+    const bool cancels = arg->turns.size() == 1 && !whole_turns(arg->turns.front());
     const auto sum = [&](bool is_sin) {
         Value total{Rational(0)};
         // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
         // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
         // Skipped when whole == 0: the multiply would discard it anyway.
-        if (whole != 0)
+        if (whole != 0 && !cancels)
             total = apply(
                 calc,
                 OpId::Mul,
@@ -1047,7 +1055,7 @@ Value exact_slope_trig_sum(
     // half turns says so (sin(180) in degrees reads as 1.2e-16).
     const auto turns = scalar_half_turns(scalar_rational(k), calc, unit);
     Value total;
-    if (turns && boost::multiprecision::denominator(CppRat(*turns / 2)) == 1) {
+    if (turns && whole_turns(*turns)) {
         total = apply(
             calc,
             OpId::Mul,
