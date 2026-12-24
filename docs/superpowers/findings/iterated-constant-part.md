@@ -57,3 +57,10 @@ Once `constant_part` read constants such as `√(2)`, bodies that the loop used 
 - `kTrigDegenerateEps` took a small slope for a full turn: `\sum_{n=1}^{3} 2*sin(sqrt(2)*1e-10*n)` was `0.0`, on `7a91c2d` too. It is measured against the slope while the slope is small.
 
 Time, Release `native_probe eval --time`, one run, before and after: `\sum_{n=1}^{100} (n^{2}+n+41)^{12}` 311 and 316 us (354 with the plain `Value`), `(√(2)*n+π)^{12}` 100 and 122 us, `sin(sqrt(2)*n+1)` 5.4 and 8.1 us. The last is the phase joined by the angle sum, which is what makes `\sum_{n=1}^{3} sin(sqrt(2)*n+10^{17}+1)` `1.20788956041928` where `9c28d33` gave `-0.609` and the loop gives `-1.394`.
+
+## Asking the evaluator whether a part reads the variable (2026-12-24, on `7a71c81`, not kept)
+
+A part is a constant when it does not read the loop's variable. `reads_var` looked through the part's tokens again for that; `classify_walk` now carries the answer itself, and only looks (`look`) into a row under an op with no rule. Tried first: evaluate the part once with the variable bound to the first limit, and have the variable store say whether it was read. All tests and two sweeps stayed green, and it is not usable:
+
+- A part that does read the variable is evaluated for nothing, once at each level that has no rule, and nested sums multiply it. Release `native_probe eval --time`: `\sum_{a=1}^{2} sin(sin(sin(\sum_{b=1}^{2} sin(sin(sin(\sum_{m=1}^{2000} tan(a*b*m)))))))` went from 20 to 179 ms, and `\sum_{a=1}^{10} \sum_{b=1}^{10} \sum_{m=1}^{10} tan(a*b*m)` from 2.5 to 4.0 ms.
+- `sin` and `cos` have to be classified before they are evaluated: `\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)` raised the multiprecision error for `0`. No test had that row.
