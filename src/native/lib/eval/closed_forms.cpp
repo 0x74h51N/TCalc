@@ -145,10 +145,8 @@ Value value_from_big_rational(const CppRat &r) {
 
 namespace {
 
-/// Read an optional that a classify_walk invariant guarantees is engaged: the walk only ever
-/// builds a symbol it has already confirmed resolvable, and nothing rebinds a session variable
-/// inside one synchronous evaluation. Raises rather than reading an empty one, so a broken
-/// invariant surfaces instead of quietly becoming a wrong number.
+/// Read an optional the caller knows is engaged. Raises rather than reading an empty one, so a
+/// broken invariant surfaces instead of quietly becoming a wrong number.
 template <class T> T unwrap(const std::optional<T> &v, const char *what) {
     if (!v)
         throw std::logic_error(what);
@@ -174,15 +172,12 @@ void trim(Poly &p) {
         p.pop_back();
 }
 // r = a + sign*b, coefficient by coefficient (same index = same degree).
-std::optional<Poly> poly_add(const Poly &a, const Poly &b, int sign) {
+Poly poly_add(const Poly &a, const Poly &b, int sign) {
     Poly r(std::max(a.size(), b.size()), scalar_zero()); // room for the higher degree
     for (std::size_t idx = 0; idx < a.size(); ++idx)     // copy a in
         r[idx] = a[idx];
     for (std::size_t idx = 0; idx < b.size(); ++idx) { // add (sign +1) or subtract (sign -1) b
-        const auto s = scalar_add(r[idx], b[idx], sign);
-        if (!s)
-            return std::nullopt;
-        r[idx] = *s;
+        r[idx] = scalar_add(r[idx], b[idx], sign);
     }
     trim(r);
     return r;
@@ -199,10 +194,7 @@ std::optional<Poly> poly_mul(const Poly &a, const Poly &b) {
             const auto m = scalar_mul(a[ia], b[ib]);
             if (!m)
                 return std::nullopt;
-            const auto s = scalar_add(r[ia + ib], *m, 1); // accumulate at degree ia+ib
-            if (!s)
-                return std::nullopt;
-            r[ia + ib] = *s;
+            r[ia + ib] = scalar_add(r[ia + ib], *m, 1); // accumulate at degree ia+ib
         }
     trim(r);
     return r;
@@ -229,10 +221,7 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
             const auto m = scalar_mul(*coeff, b[j]);
             if (!m)
                 return std::nullopt;
-            const auto s = scalar_add(a[k + j], *m, -1);
-            if (!s)
-                return std::nullopt;
-            a[k + j] = *s;
+            a[k + j] = scalar_add(a[k + j], *m, -1);
         }
     }
     trim(a); // what remains below degree db is the remainder
@@ -357,18 +346,13 @@ Scalar ct_base(const ClosedTerm &t) {
 std::optional<ClosedTerm> ct_add(const ClosedTerm &a, const ClosedTerm &b, int sign) {
     if (a.kind == ClosedTerm::Kind::Geo && b.kind == ClosedTerm::Kind::Geo &&
         scalar_equal(a.r, b.r)) {
-        // scalar_add only declines when unlike symbol sets fail to resolve to a double, which
-        // the walk's own terms never do (see unwrap).
-        return ct_geo(unwrap(scalar_add(a.c, b.c, sign), "ct_add: unlike geometric scalars"), a.r);
+        return ct_geo(scalar_add(a.c, b.c, sign), a.r);
     }
     const auto pa = ct_poly_view(a);
     const auto pb = ct_poly_view(b);
     if (!pa || !pb)
         return std::nullopt;
-    auto s = poly_add(*pa, *pb, sign);
-    if (!s)
-        return std::nullopt;
-    return ct_from_poly(std::move(*s));
+    return ct_from_poly(poly_add(*pa, *pb, sign));
 }
 
 // a * b. A polynomial times a geometric term (n^2 * 2^n) has no single closed form.
@@ -661,13 +645,9 @@ std::optional<ClosedTerm> classify_walk(std::span<const Token> rpn, const Loop *
                         ratio = scalar_rational(*r);
                         coeff = scalar_rational(*c0);
                     } else {
-                        const auto bv = scalar_eval(base.c);
-                        const auto e1 = scalar_eval(exp->poly[1]);
-                        const auto e0 = scalar_eval(exp->poly[0]);
-                        if (!bv || !e1 || !e0)
-                            break;
-                        ratio.real = std::pow(*bv, *e1);
-                        coeff.real = std::pow(*bv, *e0);
+                        const double bv = scalar_eval(base.c);
+                        ratio.real = std::pow(bv, scalar_eval(exp->poly[1]));
+                        coeff.real = std::pow(bv, scalar_eval(exp->poly[0]));
                         // An overflowed ratio makes the closed form inf/inf; brute still answers.
                         if (!std::isfinite(ratio.real) || !std::isfinite(coeff.real))
                             break;
@@ -817,8 +797,8 @@ Value geometric_sum_exact(const CppRat &c, const CppRat &r, const BigInt &a, con
     const bool exact = max_exp * rat_bitlen(r) <= kExactPowerBits;
     if (exact) {
         // Both ends are within kExactPowerBits, so both are int64.
-        const auto ea = unwrap(tcalc::int64_of(a), "geometric_sum_exact: an end past int64");
-        const auto eb = unwrap(tcalc::int64_of(b), "geometric_sum_exact: an end past int64");
+        const auto ea = a.convert_to<std::int64_t>();
+        const auto eb = b.convert_to<std::int64_t>();
         return value_from_big_rational(geometric_closed(c, r, rat_pow(r, ea), rat_pow(r, eb)));
     }
     const BigReal br = cpp_rat_to_big(r);
@@ -835,8 +815,7 @@ Value with_symbols(
     const Value &exact, const Scalar &c, const Calculator &calc, Calculator::AngleUnit unit) {
     if (scalar_is_rational(c))
         return exact;
-    const double factor =
-        unwrap(scalar_eval(scalar_symbols_of(c)), "with_symbols: unresolvable symbol");
+    const double factor = scalar_eval(scalar_symbols_of(c));
     return apply(calc, OpId::Mul, {exact, Value{factor}}, unit);
 }
 
@@ -847,20 +826,19 @@ std::optional<Value> geometric_sum_real(
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto rv = scalar_eval(r);
-    const auto cv = scalar_eval(c);
-    if (!rv || !cv || *rv == 1.0)
+    const double rv = scalar_eval(r);
+    if (rv == 1.0)
         return std::nullopt;
     // Through apply: Pow reads the exponent as an integer (a double one past 2^53 makes
     // (-1)^{10^{19}+1} even), and every op leaves double for BigReal past either end of its range.
     const auto op = [&](OpId id, const Value &x, const Value &y) {
         return apply(calc, id, args_of(x, y), unit);
     };
-    const Value ratio{*rv};
+    const Value ratio{rv};
     const Value first = op(OpId::Pow, ratio, tcalc::to_value(a));
     const Value last = op(OpId::Pow, ratio, tcalc::to_value(b));
     const Value span = op(OpId::Sub, op(OpId::Mul, ratio, last), first);
-    return op(OpId::Div, op(OpId::Mul, Value{*cv}, span), Value{*rv - 1.0});
+    return op(OpId::Div, op(OpId::Mul, Value{scalar_eval(c)}, span), Value{rv - 1.0});
 }
 
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The
@@ -910,7 +888,7 @@ periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit u
         // The sampled value is in `unit`, but sum_periodic_terms combines it with an already-radian
         // angle and calls sin/cos as RAD, so it has to become radians here rather than staying
         // in whatever unit it was sampled in.
-        const double phase = unwrap(scalar_eval(coeffs[0]), "periodic_arg: unresolvable phase");
+        const double phase = scalar_eval(coeffs[0]);
         out.phase_real = calc.angle_to_radians(phase, unit);
     }
     if (q > kMaxPeriod / 2)
@@ -1039,8 +1017,7 @@ std::optional<Value> periodic_trig_sum(
     const auto period = static_cast<std::uint64_t>(arg->period);
     const auto [whole, rem] = calc_detail::trunc_div(BigInt(b - a + 1), BigInt(period));
     // Below the period, which kMaxPeriod keeps small.
-    const auto tail = static_cast<std::uint64_t>(
-        unwrap(tcalc::int64_of(rem), "periodic_trig_sum: a tail past int64"));
+    const auto tail = rem.convert_to<std::uint64_t>();
     // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so the summand
     // repeats every `period` terms and any `period` consecutive terms sum to the same value:
     // start at 0, not a, so the period's indices stay small. Skipped when whole == 0: the
@@ -1128,7 +1105,7 @@ Value trig_at(
     Calculator::AngleUnit unit) {
     if (scalar_is_rational(phi))
         return exact_angle_trig(is_sin, q + phi.coeff, calc, unit);
-    const Value p{unwrap(scalar_eval(phi), "trig_at: unresolvable phase")};
+    const Value p{scalar_eval(phi)};
     return angle_sum(
         is_sin,
         exact_angle_trig(true, q, calc, unit),
@@ -1200,9 +1177,9 @@ std::optional<Value> trig_sum(
     const auto hi = tcalc::int64_of(b);
     if (!lo || !hi)
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-    const double c = unwrap(scalar_eval(t.c), "trig_sum: unresolvable coefficient");
-    const double k = unwrap(scalar_eval(arg.back()), "trig_sum: unresolvable slope");
-    const double phi = unwrap(scalar_eval(arg.front()), "trig_sum: unresolvable phase");
+    const double c = scalar_eval(t.c);
+    const double k = scalar_eval(arg.back());
+    const double phi = scalar_eval(arg.front());
     // double subtraction, so b - a + 1 cannot overflow int64 at extreme bounds
     const double count = to_double(*hi) - to_double(*lo) + 1.0;
     const double half = calc.sin(k / 2.0, unit); // sin(k/2)

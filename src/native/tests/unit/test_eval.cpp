@@ -3051,16 +3051,13 @@ void unit_eval(TestContext &ctx) {
                 ctx,
                 tcalc::eval::scalar_is_rational(tcalc::eval::scalar_div(pi, pi).value()),
                 true);
-            EXPECT_EQ(
-                ctx,
-                tcalc::eval::scalar_is_zero(tcalc::eval::scalar_add(pi, pi, -1).value()),
-                true);
+            EXPECT_EQ(ctx, tcalc::eval::scalar_is_zero(tcalc::eval::scalar_add(pi, pi, -1)), true);
             // Unlike terms leave the symbolic world; the value survives, the identity does not.
-            const Scalar sum = tcalc::eval::scalar_add(two, pi, 1).value();
+            const Scalar sum = tcalc::eval::scalar_add(two, pi, 1);
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(sum), false);
             EXPECT_EQ(ctx, tcalc::eval::scalar_equal(sum, pi), false);
-            const double want = 2.0 + tcalc::eval::scalar_eval(pi).value();
-            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum).value() == want, true);
+            const double want = 2.0 + tcalc::eval::scalar_eval(pi);
+            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum) == want, true);
         });
     }
 

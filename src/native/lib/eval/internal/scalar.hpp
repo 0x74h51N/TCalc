@@ -117,31 +117,25 @@ inline bool scalar_equal(const Scalar &a, const Scalar &b) {
 }
 
 /// Resolve a symbol to its numeric value. A constant comes from the table; a variable from the
-/// session store, which must still hold it (the walk only creates one for a bound value).
-inline std::optional<double> sym_value(const Sym &s) {
-    if (is_const_sym(s.id)) {
-        const Value v = const_value(static_cast<consts::ConstId>(s.id));
-        const auto *d = std::get_if<double>(&v);
-        return d ? std::optional<double>(*d) : std::nullopt;
-    }
-    const Value v = resolve_name(std::string(1, sym_var_name(s.id)));
-    const auto *d = std::get_if<double>(&v);
-    return d ? std::optional<double>(*d) : std::nullopt;
+/// session store. Only a double-valued one is ever made a symbol, and nothing rebinds a variable
+/// inside one evaluation, so any other value is a broken walk and std::get raises on it.
+inline double sym_value(const Sym &s) {
+    if (is_const_sym(s.id))
+        return std::get<double>(const_value(static_cast<consts::ConstId>(s.id)));
+    return std::get<double>(resolve_name(std::string(1, sym_var_name(s.id))));
 }
 
-/// The whole term as a double. nullopt when a symbol cannot be resolved.
-inline std::optional<double> scalar_eval(const Scalar &s) {
+/// The whole term as a double.
+inline double scalar_eval(const Scalar &s) {
     double acc = s.coeff.convert_to<double>() * s.real;
     for (std::size_t i = 0; i < s.n_syms; ++i) {
-        const auto v = sym_value(s.syms[i]);
-        if (!v)
-            return std::nullopt;
+        const double v = sym_value(s.syms[i]);
         // Repeated multiply or divide, not std::pow: exponents here are small integers, and a
         // reciprocal built by division lands on the same double the expression it came from does.
         for (int k = 0; k < s.syms[i].exp; ++k)
-            acc *= *v;
+            acc *= v;
         for (int k = 0; k > s.syms[i].exp; --k)
-            acc /= *v;
+            acc /= v;
     }
     return acc;
 }
@@ -212,9 +206,8 @@ inline Scalar scalar_negate_copy(const Scalar &s) {
 }
 
 /// a + sign*b. Like products add exactly; unlike ones leave the symbolic world and keep only
-/// their value, which is what makes `5 + pi` a term at all. nullopt only when a value is
-/// unresolvable.
-inline std::optional<Scalar> scalar_add(const Scalar &a, const Scalar &b, int sign) {
+/// their value, which is what makes `5 + pi` a term at all.
+inline Scalar scalar_add(const Scalar &a, const Scalar &b, int sign) {
     if (scalar_is_zero(a))
         return sign < 0 ? scalar_negate_copy(b) : b;
     if (scalar_is_zero(b))
@@ -224,12 +217,8 @@ inline std::optional<Scalar> scalar_add(const Scalar &a, const Scalar &b, int si
         r.coeff = a.coeff + sign * b.coeff;
         return r;
     }
-    const auto va = scalar_eval(a);
-    const auto vb = scalar_eval(b);
-    if (!va || !vb)
-        return std::nullopt;
     Scalar r;
-    r.real = *va + sign * *vb;
+    r.real = scalar_eval(a) + sign * scalar_eval(b);
     return r;
 }
 
