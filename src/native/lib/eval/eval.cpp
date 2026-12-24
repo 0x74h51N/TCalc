@@ -874,6 +874,8 @@ Value eval_op(OpId id, std::vector<Value> &stack, const Calculator &c, Calculato
     return apply(c, id, std::move(args), unit);
 }
 
+} // namespace
+
 /// A token that completes an operand: a following +/- is binary, and an implicit
 /// multiplication may be inserted after it. Shared by the implicit-mult rule and the
 /// iterated-body terminator.
@@ -896,6 +898,8 @@ bool ends_operand(const Token &t) {
         return ops::op_spec(std::get<parser::OpToken>(t.data).op_id)->arity == ops::Arity::Postfix;
     return false;
 }
+
+namespace {
 
 /// Add's precedence: an iterated body keeps everything that binds tighter than this.
 inline constexpr ops::Precedence kIteratedBodyPrecedence = ops::op_spec(OpId::Add)->precedence;
@@ -1039,10 +1043,10 @@ Value iterate(
     // The closed-form matcher is checked once here, before the loop (not per iteration).
     // A benchmark can force the brute path by turning it off; production leaves it on.
     {
-        // trig_arg_phi walks rows it frees, whose addresses a later row can take.
+        // try_closed_form evaluates rows it frees, whose addresses a later row can take.
         const TablesScope off(nullptr);
         if (closed_forms_enabled())
-            if (auto closed = try_closed_form(tok.kind, rpn, var, first, last, c, unit)) {
+            if (auto closed = try_closed_form(tok.kind, rpn, var.front(), first, last, c, unit)) {
                 closed_form_taken_flag() = true;
                 return *closed; // O(1) for a polynomial sum, exempt from any range limit
             }

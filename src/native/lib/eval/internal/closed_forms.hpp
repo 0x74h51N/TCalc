@@ -64,7 +64,7 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
 std::optional<Value> try_closed_form(
     parser::LatexKind kind,
     std::span<const parser::Token> rpn,
-    std::string_view var,
+    char var,
     const BigInt &first,
     const BigInt &last,
     const Calculator &calc,

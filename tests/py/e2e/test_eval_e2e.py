@@ -3513,6 +3513,39 @@ def test_iterated_stays_rational(expr: str, num: int, den: int) -> None:
             id="sum-scaled-trig",
         ),
         param("\\prod_{n=1}^{4} π", math.pi**4, id="prod-constant-brute"),
+        param(
+            "\\sum_{n=1}^{10} sin(mod(n,5))", 2.2701718487710343, id="sum-trig-of-a-remainder-364"
+        ),
+        param(
+            "\\sum_{n=1}^{10} cos(mod(n,5))",
+            -1.03896129628612,
+            id="sum-trig-of-a-cos-remainder-364",
+        ),
+        param(
+            "\\sum_{n=1}^{10} sin(intdiv(n,3))",
+            5.534545251020469,
+            id="sum-trig-of-a-whole-quotient-364",
+        ),
+        param("\\sum_{n=1}^{10} sin(min(n,5))", -4.618459723593314, id="sum-trig-of-a-min-364"),
+        param("\\sum_{n=1}^{10} sin(max(n,5))", -3.5595946518200607, id="sum-trig-of-a-max-364"),
+        param(
+            "\\sum_{n=1}^{10} sin(n^{3}-3*n^{2})", 2.09097633055083, id="sum-trig-of-a-cubic-364"
+        ),
+        param(
+            "\\sum_{n=1}^{1000} sin(n^{2}/10^{10})",
+            0.03338334997610706,
+            id="sum-trig-of-a-small-square-364",
+        ),
+        param(
+            "\\sum_{n=1}^{100} sin(√(n)/10^{10})",
+            6.714629471031478e-08,
+            id="sum-trig-of-a-small-root-364",
+        ),
+        param(
+            "\\sum_{n=1}^{100} sin(1/(n+10^{4}))",
+            0.009949835803665583,
+            id="sum-trig-of-a-small-reciprocal-364",
+        ),
     ],
 )
 def test_iterated_real_values(expr: str, expected: float) -> None:
@@ -3574,6 +3607,13 @@ def _eval_unit(expr: str, unit: calc_native.AngleUnit) -> object:
         param("sin(30.0)", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-double-literal"),
         param("sin(15+15)", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-compound-arg"),
         param("sin 30", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-infix"),
+        param(
+            "\\sum_{n=1}^{10} sin(90*mod(n,3))",
+            calc_native.AngleUnit.DEG,
+            4,
+            1,
+            id="sum-trig-of-a-remainder-deg-364",
+        ),
     ],
 )
 def test_trig_exact_at_rational_turns(
@@ -3593,6 +3633,7 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
+        param("sin(√(2)*π)", calc_native.AngleUnit.RAD, -0.9639025328498773, id="sin-root-of-2-pi"),
         param(
             "\\sum_{n=1}^{3} sin(n+10^{19})",
             calc_native.AngleUnit.DEG,
@@ -3603,7 +3644,7 @@ def test_trig_exact_at_rational_turns(
             "\\sum_{n=1}^{3} cos(180*√(2)*√(2)*n)",
             calc_native.AngleUnit.DEG,
             3.0,
-            id="closed-trig-sampled-slope-at-a-full-turn",
+            id="closed-trig-double-slope-at-a-full-turn",
         ),
     ],
 )
@@ -3723,6 +3764,15 @@ TRIG_BIG_CASES = [
         _RAD,
         "-1.717570378255430481781233",
         "closed-sum-factorial-phase",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{5} sin(2^{200})", _RAD, "-2.3944889985346761", "closed-sum-constant-2-200"
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{100000000} sin(n+nCr(100,50))",
+        _RAD,
+        "1.1329224066028709241",
+        "closed-sum-call-phase",
     ),
     TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
     TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),
