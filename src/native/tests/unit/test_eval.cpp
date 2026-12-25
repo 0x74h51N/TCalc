@@ -2756,6 +2756,12 @@ void unit_eval(TestContext &ctx) {
     // hardcoded to "Sum": pinning both ops on every path catches that regression class.
     const std::vector<MsgCase> iterated_msg_cases = {
         {.id = "sum missing body", .input = "\\sum_{n=1}^{5}", .expected = "Sum has no body."},
+        {.id = "log missing its value, in a sum body",
+         .input = "\\sum_{n=1}^{3} log_{2}",
+         .expected = "log has no value."},
+        {.id = "sine of two arguments, in a sum body",
+         .input = "\\sum_{n=1}^{3} sin(n,2)",
+         .expected = "sin takes 1 argument"},
         {.id = "product missing body",
          .input = "\\prod_{m=1}^{5}",
          .expected = "Product has no body."},
@@ -2918,10 +2924,14 @@ void unit_eval(TestContext &ctx) {
             "\\sum_{n=1}^{3} (n +)", "Pop operand, not operand in stack.", ErrorKind::Malformed);
     });
     tcalc::eval::set_closed_forms_enabled(true);
+    test_detail::with_case(ctx, "iterated body :: a malformed body, closed forms on", [&] {
+        expect_message(
+            "\\sum_{n=1}^{3} (n +)", "Pop operand, not operand in stack.", ErrorKind::Malformed);
+    });
 
-    // Each inner sum has a closed form whose trig_arg_phi walks a row it frees on every outer
-    // step; with the row tables on there, the paren-argument row gave 9.430513157357542
-    // (findings).
+    // Each inner sum has a closed form that evaluates its constant part from a row it frees; with
+    // the row tables on there, sqrt(3+4) read the row of sqrt(2+1) and the last case gave
+    // 5.982365894647673.
     const std::vector<UnitEvalCase> iterated_closed_inner_cases = {
         {.id = "closed-form inner sums in a brute outer body",
          .input =
@@ -2932,6 +2942,12 @@ void unit_eval(TestContext &ctx) {
          .input =
              {"\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))", kRad},
          .expected = Value{10.831215110853602}},
+        {.id = "closed-form inner sums with a constant part each",
+         .input =
+             {"\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(√(2+1)*m)+"
+              "\\sum_{m=1}^{4} sin(√(3+4)*m))",
+              kRad},
+         .expected = Value{7.3159190802141225}},
     };
     for (const auto &tc : iterated_closed_inner_cases)
         test_detail::with_case(ctx, std::string("iterated body :: ") + tc.id, [&] {
@@ -3035,16 +3051,13 @@ void unit_eval(TestContext &ctx) {
                 ctx,
                 tcalc::eval::scalar_is_rational(tcalc::eval::scalar_div(pi, pi).value()),
                 true);
-            EXPECT_EQ(
-                ctx,
-                tcalc::eval::scalar_is_zero(tcalc::eval::scalar_add(pi, pi, -1).value()),
-                true);
+            EXPECT_EQ(ctx, tcalc::eval::scalar_is_zero(tcalc::eval::scalar_add(pi, pi, -1)), true);
             // Unlike terms leave the symbolic world; the value survives, the identity does not.
-            const Scalar sum = tcalc::eval::scalar_add(two, pi, 1).value();
+            const Scalar sum = tcalc::eval::scalar_add(two, pi, 1);
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(sum), false);
             EXPECT_EQ(ctx, tcalc::eval::scalar_equal(sum, pi), false);
-            const double want = 2.0 + tcalc::eval::scalar_eval(pi).value();
-            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum).value() == want, true);
+            const double want = 2.0 + std::get<double>(tcalc::eval::scalar_eval(pi));
+            EXPECT_EQ(ctx, tcalc::eval::scalar_eval(sum) == tcalc::Value{want}, true);
         });
     }
 
@@ -3059,7 +3072,7 @@ void unit_eval(TestContext &ctx) {
         };
         const auto pi_coeff = [&](const char *src) -> std::optional<CppRat> {
             const auto s = of(src);
-            if (!s || s->n_syms != 1 || s->real != 1.0 || s->syms[0].exp != 1)
+            if (!s || s->n_syms != 1 || s->real || s->syms[0].exp != 1)
                 return std::nullopt;
             if (s->syms[0].id != tcalc::eval::const_sym(tcalc::consts::ConstId::Pi))
                 return std::nullopt;
@@ -3181,7 +3194,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Arm::Big},
         // a = 1000000 makes the ratio c^a itself a ~1,000,000-bit number, still inside
         // kMaxRatioBits (8M): constructing it via rat_pow is fast (O(log a) squarings), and it
-        // is far past kExactPowerBits, so the geometric sum lands in the BigReal branch, not a
+        // is far past kMaxIntBits, so the geometric sum lands in BigReal, not a
         // Rational. Also the fence on the cap's lower end: this body closes today and must
         // keep closing, so the cap can never be tightened below it.
         {.id = "a large slope still returns a BigReal value",
@@ -3427,8 +3440,8 @@ void unit_eval(TestContext &ctx) {
         });
 
     // G3 declines a trig like term: sin(n)+sin(n) would need a structural equality on the
-    // argument token vectors and the sampled k/phi, which classify_walk cannot do (no Calculator/
-    // AngleUnit). It still brute-forces to the correct value.
+    // two argument polynomials, which ct_add does not do. It still brute-forces to the correct
+    // value.
     test_detail::with_case(
         ctx, "closed form :: G3 declines a trig like term, brute-forces correctly", [&] {
             const char *body = "\\sum_{n=1}^{5} (sin(n)+sin(n))";
@@ -3552,8 +3565,9 @@ void unit_eval(TestContext &ctx) {
     });
 
     // A trig argument whose degree >= 1 coefficients are rational multiples of a half turn makes
-    // the summand periodic, so one period is summed exactly instead of through the sampled
-    // Dirichlet form. Ranges are chosen to cover both a whole number of periods and a tail.
+    // the summand periodic, so one period is summed exactly instead of through the
+    // Dirichlet form in double. Ranges are chosen to cover both a whole number of periods and a
+    // tail.
     const std::vector<UnitEvalCase> periodic_trig_cases = {
         {.id = "sin pi n",
          .input = {"\\sum_{n=1}^{10} sin(π n)", kRad},
@@ -3638,6 +3652,17 @@ void unit_eval(TestContext &ctx) {
         {.id = "a slope of whole turns past int64",
          .input = {"\\sum_{n=1}^{36000000} sin(360*2^{64}*n+30)", kDeg},
          .expected = Value{Rational(18000000)}},
+        // The slope alone would sum to 0 over a period; beside a square it does not.
+        {.id = "a square beside a slope",
+         .input = {"\\sum_{n=1}^{8} cos(π n^{2}/2+π n)", kRad},
+         .expected = Value{Rational(4)}},
+        // Sevenths of a turn have no opposites to pair up, yet a whole period sums to 0 (#362).
+        {.id = "a period without opposite terms",
+         .input = {"\\sum_{n=1}^{14000000000000} cos(2π n/7)", kRad},
+         .expected = Value{Rational(0)}},
+        {.id = "a period without opposite terms, a phase",
+         .input = {"\\sum_{n=1}^{22000000000000} sin(2π n/11+π/7)", kRad},
+         .expected = Value{Rational(0)}},
     };
     for (const auto &tc : periodic_trig_cases) {
         test_detail::with_case(ctx, std::string("periodic trig :: ") + tc.id, [&] {
@@ -3742,7 +3767,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Arm::Double},
         // The phase's denominator (2^63-1, an int64-valid fraction on its own) is not bounded by
         // the period cap, which only sees the turns; combined with the n term it overflows int64
-        // at n=1, so periodic_term declines and the sum falls to the sampled route instead.
+        // at n=1, so periodic_term declines and the sum falls to trig_sum instead.
         {.id = "phase denominator overflows int64 once combined",
          .input = {"\\sum_{n=1}^{2} sin(π n + π/9223372036854775807)", kRad},
          .expected = Arm::Double},
@@ -3760,11 +3785,9 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
-    // periodic_arg's own classify_walk over the trig argument tokens is the first structural look
-    // at them (ct_trig captures them raw, unvalidated). A non-polynomial argument (Root) or one
-    // that classifies as Geo/Trig itself declines periodic_arg outright; here the frequency is
-    // also non-linear, so trig_arg_phi's sampling declines too and the whole sum falls fully to
-    // brute (no closed form at all, not even the Dirichlet route).
+    // An argument that is not a polynomial (a Root) or that classifies as Geo/Trig itself declines
+    // the whole body, so the sum falls fully to brute, and so does a polynomial past first degree
+    // that is not periodic.
     const std::vector<UnitEvalCase> periodic_arg_unclassifiable_cases = {
         {.id = "argument is not a polynomial (Root)",
          .input = {"\\sum_{n=1}^{5} sin(sqrt(n))", kRad},
@@ -3772,11 +3795,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "argument classifies as Geo, not Poly",
          .input = {"\\sum_{n=1}^{5} sin(2^{n})", kRad},
          .expected = Value{1.4053765427177605}},
-        // trig_arg_phi samples at var = 0 regardless of the sum's real range; 1/n throws there
-        // even though the actual range (n=1..5) never divides by zero.
-        {.id = "sampling at var=0 throws (1/n)",
+        {.id = "argument has a variable divisor (1/n)",
          .input = {"\\sum_{n=1}^{5} sin(1/n)", kRad},
          .expected = Value{2.0941645102578357}},
+        {.id = "argument is of second degree",
+         .input = {"\\sum_{n=1}^{5} sin(n^{2})", kRad},
+         .expected = Value{0.076531907978886501}},
     };
     for (const auto &tc : periodic_arg_unclassifiable_cases) {
         test_detail::with_case(ctx, std::string("periodic arg declines :: ") + tc.id, [&] {
@@ -3787,9 +3811,56 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
-    // A sample lands on a Complex (sqrt(-n) at n=1): trig_arg_phi's real_value check declines,
-    // same full-decline contract as above, but the result itself is Complex.
-    test_detail::with_case(ctx, "periodic arg declines :: a sample is Complex (Root of -n)", [&] {
+    // A part without the variable is a constant whatever op it takes, so the body still closes; a
+    // part that reads the variable is not one, however straight it looks at n = 0, 1, 2 (#364).
+    struct ConstantPartCase {
+        std::string id;
+        std::string input; // the body of a sum over 1..40
+        bool expected;     // whether it has a closed form
+        Calculator::AngleUnit unit = kRad;
+    };
+    const std::vector<ConstantPartCase> constant_part_cases = {
+        {.id = "prefix op", .input = "sin(√(2)*n)", .expected = true},
+        {.id = "postfix op", .input = "sin(3²*n)", .expected = true},
+        {.id = "infix op", .input = "sin((2)⌄(3)*n)", .expected = true},
+        {.id = "call", .input = "sin(nCr(5,2)*n)", .expected = true},
+        {.id = "call beside a phase", .input = "cos(ln(5)*n+1)", .expected = true},
+        {.id = "fractional power", .input = "sin(2^{1/2}*n)", .expected = true},
+        {.id = "log with a base", .input = "sin(log_{2}5*n)", .expected = true},
+        {.id = "inner sum", .input = "sin(n*\\sum_{m=1}^{3} m)", .expected = true},
+        {.id = "constant remainder", .input = "sin(mod(5,3)*n)", .expected = true},
+        {.id = "polynomial body", .input = "√(2)*n", .expected = true},
+        {.id = "constant sine", .input = "sin(2)*n", .expected = true},
+        {.id = "argument that n cancels in", .input = "sin(n-n+3)", .expected = true},
+        {.id = "remainder of n", .input = "sin(mod(n,5))", .expected = false},
+        {.id = "a call other than sine and cosine", .input = "tan(n)", .expected = false},
+        {.id = "degrees", .input = "sin(90*mod(n,3))", .expected = false, .unit = kDeg},
+        {.id = "polynomial that n cancels in", .input = "sin(mod(n-n+7,5)*n)", .expected = false},
+        {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = true},
+        {.id = "complex constant", .input = "sin(√(-2)*n)", .expected = false},
+    };
+    for (const auto &tc : constant_part_cases) {
+        test_detail::with_case(ctx, std::string("constant part :: ") + tc.id, [&] {
+            const std::string row = "\\sum_{n=1}^{40} " + tc.input;
+            tcalc::eval::set_closed_forms_enabled(false);
+            const Value brute = eval_text(c, row.c_str(), tc.unit);
+            tcalc::eval::set_closed_forms_enabled(true);
+            tcalc::eval::reset_closed_form_taken();
+            const Value closed = eval_text(c, row.c_str(), tc.unit);
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), tc.expected);
+            const auto real = [](const Value &v) {
+                const auto *b = std::get_if<BigReal>(&v);
+                return b != nullptr ? tcalc::to_double(*b) : std::get<double>(v);
+            };
+            if (tc.expected)
+                EXPECT_EQ(ctx, near_rel(real(closed), real(brute)), true);
+            else
+                EXPECT_EQ(ctx, closed == brute, true);
+        });
+    }
+
+    // Same full-decline contract as above, but the result itself is Complex.
+    test_detail::with_case(ctx, "periodic arg declines :: argument is Complex (Root of -n)", [&] {
         tcalc::eval::reset_closed_form_taken();
         const Value v = eval_text(c, "\\sum_{n=1}^{5} sin(sqrt(-n))");
         const Complex got = std::get<Complex>(v);
@@ -3831,6 +3902,12 @@ void unit_eval(TestContext &ctx) {
     // Bodies that STAY in closed form (sums go through Faulhaber, var-free products through
     // c^count). The value is exact and equals brute force for these int64-range results.
     const std::vector<EvalCase> iterated_closed_cases = {
+        {.id = "sum: a zero base past kMaxDegree",
+         .input = "\\sum_{n=4}^{6} 0^{25}",
+         .expected = Value{Rational(0)}},
+        {.id = "sum: a fraction base past kMaxDegree",
+         .input = "\\sum_{n=4}^{6} (3/2)^{25}",
+         .expected = Value{Rational(2541865828329, 33554432)}},
         {.id = "sum of squares, term rule",
          .input = "\\sum_{n=1}^{4} n^{2}",
          .expected = Value{Rational(30)}},
@@ -4078,6 +4155,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "a bare constant body", .input = "\\sum_{n=1}^{4} π", .expected = 4 * pi},
         {.id = "scaled polynomial", .input = "\\sum_{n=1}^{4} π n", .expected = 10 * pi},
         {.id = "scaled square", .input = "\\sum_{n=1}^{4} π n^{2}", .expected = 30 * pi},
+        {.id = "a const exponent that is not an integer",
+         .input = "\\sum_{n=4}^{6} 2^{1/2}",
+         .expected = 4.242640687119286}, // 3*sqrt(2)
         {.id = "scaled geometric", .input = "\\sum_{n=1}^{5} π 2^{n}", .expected = 62 * pi},
         {.id = "polynomial over a constant", .input = "\\sum_{n=1}^{4} n/π", .expected = 10 / pi},
         {.id = "a constant other than pi", .input = "\\sum_{n=1}^{4} e n", .expected = 10 * euler},
@@ -4185,6 +4265,32 @@ void unit_eval(TestContext &ctx) {
             session_vars().clear();
         });
 
+    // Past either end of double's range the sum is still a number: it lands in BigReal, as term by
+    // term does. The ratio itself is a double, so the two agree to its rounding once per term:
+    // 3.4e-13 is 3000 terms of 2^-53.
+    const std::vector<std::string> real_ratio_past_double_cases = {
+        "\\sum_{n=1}^{1000} π^{n}",
+        "\\sum_{n=1000}^{1005} π^{-n}",
+    };
+    for (const std::string &input : real_ratio_past_double_cases) {
+        test_detail::with_case(ctx, "closed form :: a real ratio past double :: " + input, [&] {
+            tcalc::eval::set_closed_forms_enabled(false);
+            const Value brute = eval_text(c, input.c_str());
+            tcalc::eval::set_closed_forms_enabled(true);
+            tcalc::eval::reset_closed_form_taken();
+            const Value closed = eval_text(c, input.c_str());
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
+            const auto *want = std::get_if<BigReal>(&brute);
+            const auto *got = std::get_if<BigReal>(&closed);
+            EXPECT_EQ(ctx, want != nullptr && got != nullptr, true);
+            if (want != nullptr && got != nullptr)
+                EXPECT_EQ(
+                    ctx,
+                    boost::multiprecision::abs(*got - *want) <= *want * BigReal("3.4e-13"),
+                    true);
+        });
+    }
+
     // Arm-ladder agreement, the point of the geometric-product approach: closed and brute must
     // land in the very same arm (Rational/double/BigReal) at every range, not merely the same
     // numeric value. Compared live against brute (not a hardcoded literal) so a future rewrite
@@ -4200,6 +4306,9 @@ void unit_eval(TestContext &ctx) {
                 "\\prod_{n=1}^{10} 2^{n}",
                 "\\prod_{n=1}^{20} 2^{n}",
                 "\\prod_{n=1}^{60} 2^{n}",
+                // The fraction cancels, so the product is whole.
+                "\\prod_{n=1}^{30} 1/2*2^{n}",
+                "\\prod_{n=1}^{40} 3/2*(2/3)^{n}",
             };
             for (const char *body : bodies) {
                 tcalc::eval::set_closed_forms_enabled(false);
@@ -4365,12 +4474,6 @@ void unit_eval(TestContext &ctx) {
         {.id = "sum: a divisor depending on the variable",
          .input = "\\sum_{n=4}^{6} 1/(n-3)",
          .expected = Value{Rational(11, 6)}},
-        {.id = "sum: a zero base past kMaxDegree",
-         .input = "\\sum_{n=4}^{6} 0^{25}",
-         .expected = Value{Rational(0)}},
-        {.id = "sum: a fraction base past kMaxDegree",
-         .input = "\\sum_{n=4}^{6} (3/2)^{25}",
-         .expected = Value{Rational(2541865828329, 33554432)}},
         {.id = "sum: a geometric base past kMaxDegree",
          .input = "\\sum_{n=0}^{1} (2*2^{n})^{25}",
          .expected = Value{Rational(1125899940397056)}},
@@ -4426,13 +4529,6 @@ void unit_eval(TestContext &ctx) {
         tcalc::eval::reset_closed_form_taken();
         const Value v = eval_text(c, "\\sum_{n=4}^{6} n^{25}");
         EXPECT_EQ(ctx, v, Value{BigInt("28729437153713497125")});
-        EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
-    });
-
-    test_detail::with_case(ctx, "iterated brute :: a const exponent that is not an integer", [&] {
-        tcalc::eval::reset_closed_form_taken();
-        const Value v = eval_text(c, "\\sum_{n=4}^{6} 2^{1/2}"); // 3*sqrt(2)
-        EXPECT_EQ(ctx, near_rel(std::get<double>(v), 4.242640687119286), true);
         EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
     });
 

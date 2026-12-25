@@ -1084,9 +1084,15 @@ def _eval(expr: str) -> object:
         ),
         param(
             "\\sum_{n=1}^{10^{19}+1} ((1-π)+(π-2))^{n}",
-            "float",
-            -1.0,
+            "BigReal",
+            "-1",
             id="closed-geometric-real-odd-count-past-2-53",
+        ),
+        param(
+            "\\sum_{n=1}^{300} 2^{n}",
+            "BigInt",
+            "4074071952668972172536891376818756322102936787331872501272280898708762599526673412366794750",
+            id="closed-geometric-keeps-every-digit",
         ),
         param("var(1e308,1e308)", "BigReal", "0", id="reduction-overflow-var-zero"),
         param("std(1e308,1e308)", "BigReal", "0", id="reduction-overflow-std-zero"),
@@ -1518,6 +1524,12 @@ def _eval(expr: str) -> object:
             "64" + "0" * 60,
             id="closed-form-past-int64-geometric-coefficient",
         ),
+        param(
+            "\\prod_{n=1}^{30} 1/2*2^{n}",
+            "BigInt",
+            str(2**435),
+            id="closed-prod-fraction-cancels-to-an-integer",
+        ),
         # A whole root, factorial or log of an integer is an integer, not a BigReal (#352).
         param("(8*10^300)⌄3-2*10^100", "int", "0", id="root-cube-8e300-diff"),
         param("(-8*10^300)⌄3+2*10^100", "int", "0", id="root-cube-minus-8e300-diff"),
@@ -1871,6 +1883,36 @@ def _eval(expr: str) -> object:
         ),
         param("1.5e3", "Rational", "1500", id="literal-dotted-within-int64-stays-rational"),
         param("1e-1", "float", 0.1, id="literal-negative-exponent-is-a-double"),
+        param("\\sum_{n=1}^{10^{13}} ln(1)*n", "float", 0.0, id="closed-sum-zero-double-first"),
+        param("\\sum_{n=1}^{10^{13}} n*ln(1)", "float", 0.0, id="closed-sum-zero-double-last"),
+        param(
+            "\\sum_{n=1}^{10^{13}} ln(1)*n/sqrt(3)", "float", 0.0, id="closed-sum-zero-double-over"
+        ),
+        param(
+            "\\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)",
+            "float",
+            0.0,
+            id="closed-trig-limits-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{4} (√(-2)+n)^{2}",
+            "complex",
+            (22.0, 28.2842712474619),
+            id="brute-sum-variable-after-complex-constant",
+        ),
+        param(
+            "\\sum_{n=1}^{3} tan(\\sum_{m=1}^{3} sin(m*n))",
+            "float",
+            -2.8533258166755537,
+            id="brute-sum-sine-of-inner-variable-under-tan",
+        ),
+        param("\\sum_{n=1}^{4} (-π)^{n/3}", "float", 2.13999597043020, id="geo-real-root-ratio"),
+        param(
+            "\\sum_{n=1}^{4} (-π)^{2*n+1/3}",
+            "float",
+            -15461.9878717550,
+            id="geo-real-root-coefficient",
+        ),
     ],
 )
 def test_native_eval_golden(expr: str, expected_type: str, expected_value: object) -> None:
@@ -2134,12 +2176,118 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
             id="mod-power-by-power-diff",
         ),
         param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
+        param("\\sum_{n=5}^{9} ln(1)^{n-3}*2^{n}", "0", id="closed-geo-zero-double-base"),
+        param("\\sum_{n=1}^{3} (1e200*1e-200)^{n}", "3", id="closed-geo-bigreal-ratio-of-one"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
     out = _eval(expr)
     assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
     assert Decimal(str(out)) == Decimal(expected)
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        param("\\sum_{n=1}^{1000} π^{n}", "2.07150362884166434508e497", id="past-the-top"),
+        param("\\sum_{n=1000}^{1005} π^{-n}", "1.03773947814146504001e-497", id="past-the-bottom"),
+        param(
+            "\\sum_{n=1}^{3} sqrt(2)*cos(n+sqrt(2)+10^{20})",
+            "-2.67611243638596052628",
+            id="trig-phase-sum-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=1}^{3} sqrt(2)*cos((sqrt(2)+10^{20})*n)",
+            "0.513770266015144882158",
+            id="trig-slope-sum-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*1e-200^{-2}",
+            "6.0e+400",
+            id="divisor-under-the-bottom",
+        ),
+        param(
+            "\\sum_{n=1}^{3} π^{n}/3.141592653589793^{n}",
+            "3.000000000000000182158523114881",
+            id="closed-geo-double-ratio-of-one",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (sqrt(2)*1e308*sqrt(3)^{n}+sqrt(3)*1e308*sqrt(3)^{n})",
+            "3.12367520809586294198e+309",
+            id="geometric-terms-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{4} sqrt(2)*sin(e*n+10^{20})",
+            "0.203384852855502163348",
+            id="trig-sin-phase-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*(1e-200*1e-200)",
+            "6.0e-400",
+            id="product-under-the-bottom",
+        ),
+        param(
+            "\\sum_{n=1}^{3} n/(sqrt(2)*1e-200)/1e-200",
+            "4.24264068711928514641e+400",
+            id="quotient-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{3} e^{700}*n*π^{10}",
+            "5.698851096815336126e+309",
+            id="symbols-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (sqrt(2)*1e308*n+sqrt(3)*1e308*n)",
+            "1.8877586219651834054e+309",
+            id="terms-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{3} π^{n-700}",
+            "4.3522539475811090393e-347",
+            id="exponent-constant-under-the-bottom",
+        ),
+        param(
+            "\\sum_{n=1}^{3} π^{-650*n}",
+            "7.1216848093692703519e-324",
+            id="ratio-under-the-bottom",
+        ),
+        param(
+            "\\sum_{n=1}^{4} (1e200)^{n-3}*(sqrt(2)*1e200)^{n}",
+            "4.0e+1000",
+            id="ratio-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{3} sqrt(2)*1.2e308*π*sqrt(3)^{n}",
+            "5.29318136860318044409e+309",
+            id="coefficient-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{3} 1e200/10^{-200}*sin(sqrt(2)*n)",
+            "4.04155433876844590127e+399",
+            id="trig-coefficient-past-the-top",
+        ),
+        param(
+            "\\sum_{n=1}^{4} sqrt(2)*cos(e*n+10^{20})",
+            "-1.06423017524771861501",
+            id="trig-phase-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=1}^{4} cos(sqrt(2)*sqrt(2)*π*n+10^{20}+1)",
+            "3.82294082238415463074",
+            id="trig-whole-turn-phase-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=1}^{3} sqrt(2)*sin(sqrt(2)*1e20*n)",
+            "0.291089960380826680544",
+            id="trig-slope-past-double-digits",
+        ),
+    ],
+)
+def test_geometric_sum_past_double(expr: str, expected: str) -> None:
+    """The ratio is a double, so its rounding, once per term, is all the sum may lose."""
+    out = _eval(expr)
+    assert isinstance(out, calc_native.BigReal), f"expected BigReal, got {type(out).__name__}"
+    assert abs(Decimal(str(out)) / Decimal(expected) - 1) <= Decimal("1.2e-13")
 
 
 # An exact BigReal quotient is exact in every digit BigReal holds, not only the 50 it shows:
@@ -3493,6 +3641,39 @@ def test_iterated_stays_rational(expr: str, num: int, den: int) -> None:
             id="sum-scaled-trig",
         ),
         param("\\prod_{n=1}^{4} π", math.pi**4, id="prod-constant-brute"),
+        param(
+            "\\sum_{n=1}^{10} sin(mod(n,5))", 2.2701718487710343, id="sum-trig-of-a-remainder-364"
+        ),
+        param(
+            "\\sum_{n=1}^{10} cos(mod(n,5))",
+            -1.03896129628612,
+            id="sum-trig-of-a-cos-remainder-364",
+        ),
+        param(
+            "\\sum_{n=1}^{10} sin(intdiv(n,3))",
+            5.534545251020469,
+            id="sum-trig-of-a-whole-quotient-364",
+        ),
+        param("\\sum_{n=1}^{10} sin(min(n,5))", -4.618459723593314, id="sum-trig-of-a-min-364"),
+        param("\\sum_{n=1}^{10} sin(max(n,5))", -3.5595946518200607, id="sum-trig-of-a-max-364"),
+        param(
+            "\\sum_{n=1}^{10} sin(n^{3}-3*n^{2})", 2.09097633055083, id="sum-trig-of-a-cubic-364"
+        ),
+        param(
+            "\\sum_{n=1}^{1000} sin(n^{2}/10^{10})",
+            0.03338334997610706,
+            id="sum-trig-of-a-small-square-364",
+        ),
+        param(
+            "\\sum_{n=1}^{100} sin(√(n)/10^{10})",
+            6.714629471031478e-08,
+            id="sum-trig-of-a-small-root-364",
+        ),
+        param(
+            "\\sum_{n=1}^{100} sin(1/(n+10^{4}))",
+            0.009949835803665583,
+            id="sum-trig-of-a-small-reciprocal-364",
+        ),
     ],
 )
 def test_iterated_real_values(expr: str, expected: float) -> None:
@@ -3535,6 +3716,34 @@ def _eval_unit(expr: str, unit: calc_native.AngleUnit) -> object:
         param(r"sin(\frac{3π}{2})", calc_native.AngleUnit.RAD, -1, 1, id="sin-3pi-over-2-latex"),
         param("sin(π)", calc_native.AngleUnit.RAD, 0, 1, id="sin-pi"),
         param("cos(π)", calc_native.AngleUnit.RAD, -1, 1, id="cos-pi"),
+        param(
+            "\\sum_{n=1}^{9223372036854775807} sin(π)",
+            calc_native.AngleUnit.RAD,
+            0,
+            1,
+            id="sum-of-sin-pi-361",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775807} cos(π/2)",
+            calc_native.AngleUnit.RAD,
+            0,
+            1,
+            id="sum-of-cos-half-pi-361",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775807} sin(180)",
+            calc_native.AngleUnit.DEG,
+            0,
+            1,
+            id="sum-of-sin-180-deg-361",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775807} sin(200)",
+            calc_native.AngleUnit.GRAD,
+            0,
+            1,
+            id="sum-of-sin-200-grad-361",
+        ),
         param("sin(30)", calc_native.AngleUnit.DEG, 1, 2, id="sin-30-deg"),
         param("cos(60)", calc_native.AngleUnit.DEG, 1, 2, id="cos-60-deg"),
         param("cos(120)", calc_native.AngleUnit.DEG, -1, 2, id="cos-120-deg"),
@@ -3554,6 +3763,13 @@ def _eval_unit(expr: str, unit: calc_native.AngleUnit) -> object:
         param("sin(30.0)", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-double-literal"),
         param("sin(15+15)", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-compound-arg"),
         param("sin 30", calc_native.AngleUnit.DEG, 1, 2, id="sin-deg-infix"),
+        param(
+            "\\sum_{n=1}^{10} sin(90*mod(n,3))",
+            calc_native.AngleUnit.DEG,
+            4,
+            1,
+            id="sum-trig-of-a-remainder-deg-364",
+        ),
     ],
 )
 def test_trig_exact_at_rational_turns(
@@ -3573,6 +3789,19 @@ def test_trig_exact_at_rational_turns(
         param("sin(0)", calc_native.AngleUnit.RAD, 0.0, id="sin-lone-zero-declines"),
         param("sin((2))", calc_native.AngleUnit.RAD, 0.9092974268256817, id="sin-paren-declines"),
         param("sin(2+3)", calc_native.AngleUnit.RAD, -0.9589242746631385, id="sin-sum-declines"),
+        param("sin(√(2)*π)", calc_native.AngleUnit.RAD, -0.9639025328498773, id="sin-root-of-2-pi"),
+        param(
+            "\\sum_{n=1}^{3} 2*sin(sqrt(2)*1e-10*n)",
+            calc_native.AngleUnit.RAD,
+            1.6970562748477144e-09,
+            id="closed-sum-small-double-slope",
+        ),
+        param(
+            "\\sum_{n=1}^{3} sin(ln(1)*√(10^{60}+1)*n+1)",
+            calc_native.AngleUnit.RAD,
+            2.5244129544236893,
+            id="closed-sum-zero-bigreal-slope",
+        ),
         param(
             "\\sum_{n=1}^{3} sin(n+10^{19})",
             calc_native.AngleUnit.DEG,
@@ -3583,7 +3812,43 @@ def test_trig_exact_at_rational_turns(
             "\\sum_{n=1}^{3} cos(180*√(2)*√(2)*n)",
             calc_native.AngleUnit.DEG,
             3.0,
-            id="closed-trig-sampled-slope-at-a-full-turn",
+            id="closed-trig-double-slope-at-a-full-turn",
+        ),
+        param(
+            "\\sum_{n=1}^{1000000} sin(π*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-1-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(π*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-1-int64-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(π*n+e)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-half-turns-phase-e-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775804} cos(π/2*n+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-cos-quarter-turns-phase-1-362",
+        ),
+        param(
+            "\\sum_{n=1}^{9223372036854775806} sin(180*n+e)",
+            calc_native.AngleUnit.DEG,
+            0.0,
+            id="sum-of-sin-half-turns-deg-phase-e-362",
+        ),
+        param(
+            "\\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)",
+            calc_native.AngleUnit.RAD,
+            0.0,
+            id="sum-of-sin-square-phase-1-362",
         ),
     ],
 )
@@ -3703,6 +3968,24 @@ TRIG_BIG_CASES = [
         _RAD,
         "-1.717570378255430481781233",
         "closed-sum-factorial-phase",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{5} sin(2^{200})", _RAD, "-2.3944889985346761", "closed-sum-constant-2-200"
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{100000000} sin(n+nCr(100,50))",
+        _RAD,
+        "1.1329224066028709241",
+        "closed-sum-call-phase",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{3} sqrt(2)*sin(n+sqrt(2)*1e200)", _RAD, None, "closed-sum-phase-past-bigreal"
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{3} sqrt(3)*sin((10^{20}+π*10^{20})*n)",
+        _GRAD,
+        "0",
+        "closed-sum-bigreal-whole-turn-slope",
     ),
     TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
     TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),

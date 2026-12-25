@@ -656,6 +656,8 @@ const consts::ConstSpec *subscript_const(std::string_view name) {
     return nullptr;
 }
 
+} // namespace
+
 /// A name resolves against the store; an unset one is an error, never a zero.
 Value resolve_name(const std::string &name) {
     const Value *v = session_vars().get(name);
@@ -663,6 +665,8 @@ Value resolve_name(const std::string &name) {
         throw_invalid(errmsg::undefined_variable(name));
     return *v;
 }
+
+namespace {
 
 /// A subscripted name is a constant first, a variable second.
 Value eval_subscript(const Token &tok) {
@@ -874,6 +878,8 @@ Value eval_op(OpId id, std::vector<Value> &stack, const Calculator &c, Calculato
     return apply(c, id, std::move(args), unit);
 }
 
+} // namespace
+
 /// A token that completes an operand: a following +/- is binary, and an implicit
 /// multiplication may be inserted after it. Shared by the implicit-mult rule and the
 /// iterated-body terminator.
@@ -896,6 +902,8 @@ bool ends_operand(const Token &t) {
         return ops::op_spec(std::get<parser::OpToken>(t.data).op_id)->arity == ops::Arity::Postfix;
     return false;
 }
+
+namespace {
 
 /// Add's precedence: an iterated body keeps everything that binds tighter than this.
 inline constexpr ops::Precedence kIteratedBodyPrecedence = ops::op_spec(OpId::Add)->precedence;
@@ -933,11 +941,6 @@ void close_body(std::vector<Token> &out, std::vector<std::size_t> &body_starts) 
             std::vector<Token>(std::make_move_iterator(first), std::make_move_iterator(out.end())));
     out.erase(first, out.end());
     out.push_back(Token{.kind = TokenKind::Paren, .data = parser::TokenData{std::move(group)}});
-}
-
-/// Display name for an iterated op's error messages.
-std::string_view iterated_op_name(LatexKind kind) {
-    return kind == LatexKind::Sum ? "Sum" : "Product";
 }
 
 /// Split an iterated lower limit `[Char(var), Op(Assign), <start tokens>]`.
@@ -1039,10 +1042,10 @@ Value iterate(
     // The closed-form matcher is checked once here, before the loop (not per iteration).
     // A benchmark can force the brute path by turning it off; production leaves it on.
     {
-        // trig_arg_phi walks rows it frees, whose addresses a later row can take.
+        // try_closed_form evaluates rows it frees, whose addresses a later row can take.
         const TablesScope off(nullptr);
         if (closed_forms_enabled())
-            if (auto closed = try_closed_form(tok.kind, rpn, var, first, last, c, unit)) {
+            if (auto closed = try_closed_form(tok.kind, rpn, var.front(), first, last, c, unit)) {
                 closed_form_taken_flag() = true;
                 return *closed; // O(1) for a polynomial sum, exempt from any range limit
             }

@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <vector>
 #include <boost/multiprecision/cpp_int.hpp>
 #include "calc/pub/calculator.hpp"
@@ -47,8 +46,8 @@ BigReal cpp_rat_to_big(const CppRat &r);
 CppRat faulhaber_sum(const std::vector<CppRat> &coeffs, const BigInt &a, const BigInt &b);
 
 /// The span's value as a Scalar (coefficient, symbols, residual) when it is variable-free, or
-/// nullopt when it does not classify. Runs the closed forms' own walk with an empty bound
-/// variable, so no Char is the loop variable and every token folds into the var-free arm. The
+/// nullopt when it does not classify. Runs the closed forms' own walk without a loop, so
+/// no Char is the loop variable and every token folds into the var-free arm. The
 /// trig path uses it to recover a pi-carrying coefficient the evaluated Value has lost.
 std::optional<Scalar> scalar_of_tokens(std::span<const parser::Token> rpn);
 
@@ -64,7 +63,7 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
 std::optional<Value> try_closed_form(
     parser::LatexKind kind,
     std::span<const parser::Token> rpn,
-    std::string_view var,
+    char var,
     const BigInt &first,
     const BigInt &last,
     const Calculator &calc,

@@ -100,7 +100,7 @@ With no check and the tables off while `try_closed_form` runs (`TablesScope(null
 - `make native-test` 13448 passed, `test_eval_e2e.py` 1284 passed; the two rows above, `\sum_{n=1}^{3} (\sum_{m=1}^{4} sin(0.5(m+1))+\sum_{m=1}^{4} cos(1.5(m+2)))` and `\sum_{n=1}^{3} (\sum_{m=1}^{4} sin(0.5(m+1)π)+\sum_{m=1}^{4} cos(1.5(m+2)π))` equal `b4a2017` in `RAD` and `DEG`.
 - With the tables left on there: `19.900492509162724` for `16.173424387386035`, `9.430513157357542` for `10.831215110853602`, `4.08771986415634` for `10.594845256534573` (all `RAD`), and `13.052348905206903` for `12.289353777002688` (the `π` row, `DEG`).
 
-`trig_arg_phi` (`closed_forms.cpp:329-344`) is the only code in `src/native/lib/eval/` that walks a row it frees: the other `shunting_yard` results in `closed_forms.cpp` go to `classify_walk`, which evaluates nothing, and `exact.cpp` builds no token vector.
+`trig_arg_phi` (`closed_forms.cpp:329-344`) is the only code in `src/native/lib/eval/` that walks a row it frees: the other `shunting_yard` results in `closed_forms.cpp` go to `classify_walk`, which evaluates nothing, and `exact.cpp` builds no token vector. Since #364 `trig_arg_phi` is gone and `classify_walk` itself evaluates a body's constant part from such a row, so the tables stay off there for the same reason ([iterated-constant-part.md](iterated-constant-part.md)).
 
 ```bash
 grep -n "shunting_yard(\|eval_rpn(\|eval_row(\|eval_element(" src/native/lib/eval/*.cpp

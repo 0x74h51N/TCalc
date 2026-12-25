@@ -12,16 +12,15 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
-#include <boost/math/constants/constants.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
 #include "calc/pub/errors.hpp"
 #include "eval/internal/deadline.hpp"
+#include "eval/internal/helpers.hpp"
 #include "eval/internal/scalar.hpp"
 #include "eval/pub/eval.hpp"
 #include "eval/pub/literal.hpp"
-#include "eval/pub/varstore.hpp"
 #include "parser/pub/consts.hpp"
 #include "types.hpp"
 
@@ -145,10 +144,8 @@ Value value_from_big_rational(const CppRat &r) {
 
 namespace {
 
-/// Read an optional that a classify_walk invariant guarantees is engaged: the walk only ever
-/// builds a symbol it has already confirmed resolvable, and nothing rebinds a session variable
-/// inside one synchronous evaluation. Raises rather than reading an empty one, so a broken
-/// invariant surfaces instead of quietly becoming a wrong number.
+/// Read an optional the caller knows is engaged. Raises rather than reading an empty one, so a
+/// broken invariant surfaces instead of quietly becoming a wrong number.
 template <class T> T unwrap(const std::optional<T> &v, const char *what) {
     if (!v)
         throw std::logic_error(what);
@@ -167,6 +164,21 @@ constexpr std::size_t kMaxDegree = 24;
 // definitions further down the file, next to the geometric sum that also uses them.
 int rat_bitlen(const CppRat &r);
 CppRat rat_pow(CppRat base, std::int64_t e);
+// periodic_trig_sum joins a phase with these, defined next to trig_sum.
+Value angle_sum(
+    bool is_sin,
+    const Value &sin_a,
+    const Value &cos_a,
+    const Value &sin_b,
+    const Value &cos_b,
+    const Calculator &calc,
+    Calculator::AngleUnit unit);
+Value trig_at(
+    bool is_sin,
+    const CppRat &q,
+    const Scalar &phi,
+    const Calculator &calc,
+    Calculator::AngleUnit unit);
 
 // Drop trailing (highest-degree) zero coefficients so the degree stays exact.
 void trim(Poly &p) {
@@ -174,15 +186,13 @@ void trim(Poly &p) {
         p.pop_back();
 }
 // r = a + sign*b, coefficient by coefficient (same index = same degree).
-std::optional<Poly> poly_add(const Poly &a, const Poly &b, int sign) {
+Poly poly_add(const Poly &a, const Poly &b, int sign) {
     Poly r(std::max(a.size(), b.size()), scalar_zero()); // room for the higher degree
     for (std::size_t idx = 0; idx < a.size(); ++idx)     // copy a in
         r[idx] = a[idx];
     for (std::size_t idx = 0; idx < b.size(); ++idx) { // add (sign +1) or subtract (sign -1) b
-        const auto s = scalar_add(r[idx], b[idx], sign);
-        if (!s)
-            return std::nullopt;
-        r[idx] = *s;
+        Scalar &sum = r.at(idx);
+        sum = scalar_add(sum, b.at(idx), sign);
     }
     trim(r);
     return r;
@@ -199,10 +209,8 @@ std::optional<Poly> poly_mul(const Poly &a, const Poly &b) {
             const auto m = scalar_mul(a[ia], b[ib]);
             if (!m)
                 return std::nullopt;
-            const auto s = scalar_add(r[ia + ib], *m, 1); // accumulate at degree ia+ib
-            if (!s)
-                return std::nullopt;
-            r[ia + ib] = *s;
+            Scalar &sum = r.at(ia + ib); // accumulate at degree ia+ib
+            sum = scalar_add(sum, *m, 1);
         }
     trim(r);
     return r;
@@ -229,10 +237,8 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
             const auto m = scalar_mul(*coeff, b[j]);
             if (!m)
                 return std::nullopt;
-            const auto s = scalar_add(a[k + j], *m, -1);
-            if (!s)
-                return std::nullopt;
-            a[k + j] = *s;
+            Scalar &rest = a.at(k + j);
+            rest = scalar_add(rest, *m, -1);
         }
     }
     trim(a); // what remains below degree db is the remainder
@@ -241,91 +247,11 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
     return q;
 }
 
-// A Number, named constant, or non-loop Char as a Value, or nullopt (the loop variable or any
-// other token).
-std::optional<Value> token_value(const Token &tok, std::string_view var) {
-    switch (tok.kind) {
-    case TokenKind::Number:
-        return literal_value(std::get<parser::NumberToken>(tok.data).value);
-    case TokenKind::Const:
-        return const_value(std::get<parser::ConstToken>(tok.data).id);
-    case TokenKind::Char: {
-        const char ch = std::get<parser::CharToken>(tok.data).value;
-        if (std::string_view(&ch, 1) == var)
-            return std::nullopt; // the loop variable is not a constant
-        const Value *v = session_vars().get(std::string(1, ch));
-        return v ? std::optional<Value>(*v) : std::nullopt;
-    }
-    default:
-        return std::nullopt;
-    }
-}
-
 // The single inner token span of a group, or nullopt if it is not a one-element open paren.
 std::optional<std::span<const Token>> paren_element(const parser::ParenToken &p) {
     if (!p.has_open || p.elements.size() != 1)
         return std::nullopt;
-    const auto *elem = std::get_if<std::vector<Token>>(&p.elements[0]);
-    return elem ? std::span<const Token>(*elem)
-                : std::span<const Token>(&std::get<Token>(p.elements[0]), 1);
-}
-
-// A real-arm Value as a double, reusing value.hpp's to_double overloads; nullopt for the
-// complex or collection arms.
-std::optional<double> real_value(const Value &v) {
-    return std::visit(
-        [](const auto &x) -> std::optional<double> {
-            if constexpr (requires { to_double(x); })
-                return to_double(x);
-            else
-                return std::nullopt;
-        },
-        v);
-}
-
-// Reject a nonlinear argument by comparing successive samples: loose for float noise, tight
-// enough to catch a quadratic term.
-constexpr double kLinearArgTol = 1e-9;
-
-// The trig argument's frequency k and phase phi as reals, by sampling k*var + phi at var = 0,1,2
-// with the calc's own evaluator (which resolves pi and every constant). nullopt if the argument
-// is not linear in var or not real, so the trig term then declines to brute. Reuses eval, no
-// second token walk.
-std::optional<std::pair<double, double>> trig_arg_phi(
-    const std::vector<Token> &arg,
-    std::string_view var,
-    const Calculator &calc,
-    Calculator::AngleUnit unit) {
-    const std::vector<Token> rpn = shunting_yard(std::span<const Token>(arg));
-    const std::string key(var);
-    const Value *prior = session_vars().get(key);
-    const std::optional<Value> saved =
-        prior != nullptr ? std::optional<Value>(*prior) : std::nullopt;
-    std::array<double, 3> s{};
-    bool ok = true;
-    try {
-        for (int m = 0; m < 3; ++m) {
-            session_vars().set(key, Value{Rational(m)});
-            const auto d = real_value(eval_rpn(rpn, calc, unit));
-            if (!d) {
-                ok = false;
-                break;
-            }
-            s[static_cast<std::size_t>(m)] = *d;
-        }
-    } catch (...) {
-        ok = false;
-    }
-    if (saved)
-        session_vars().set(key, *saved);
-    else
-        session_vars().unset(key);
-    if (!ok)
-        return std::nullopt;
-    const double k = s[1] - s[0];
-    if (std::abs((s[2] - s[1]) - k) > kLinearArgTol)
-        return std::nullopt; // not linear in var
-    return std::make_pair(k, s[0]);
+    return parser::element_tokens(p.elements.front());
 }
 
 // One folded value while walking the body: a var-free constant, a polynomial in the loop
@@ -337,11 +263,11 @@ std::optional<std::pair<double, double>> trig_arg_phi(
 struct ClosedTerm {
     enum class Kind : std::uint8_t { Const, Poly, Geo, Trig };
     Kind kind;
-    Poly poly;                     // Kind::Poly, low degree first
-    Scalar c;                      // the constant (Const), or the multiplier (Geo, Trig)
-    Scalar r;                      // the base (Geo)
-    bool is_sin = false;           // Trig: sin vs cos
-    std::vector<Token> trig_arg{}; // Trig: the argument tokens (k*var + phi), sampled at finalize
+    Poly poly;           // low degree first (Poly), or the argument (Trig)
+    Scalar c;            // the constant (Const), or the multiplier (Geo, Trig)
+    Scalar r;            // the base (Geo)
+    bool is_sin = false; // Trig: sin vs cos
+    bool reads = false;  // whether its tokens read the loop's variable
 };
 
 ClosedTerm ct_const(const Scalar &c) {
@@ -349,8 +275,8 @@ ClosedTerm ct_const(const Scalar &c) {
 }
 
 // A Number, named constant, or non-loop Char as a var-free Const term: exactly rational when it
-// can be, otherwise a symbol carrying the constant's or variable's identity. Shared by both walks.
-std::optional<ClosedTerm> token_term(const Token &tok, std::string_view var) {
+// can be, otherwise a symbol carrying the constant's or variable's identity.
+std::optional<ClosedTerm> token_term(const Token &tok) {
     if (tok.kind == TokenKind::Const) {
         const auto id = std::get<parser::ConstToken>(tok.data).id;
         const Value v = const_value(id);
@@ -360,19 +286,19 @@ std::optional<ClosedTerm> token_term(const Token &tok, std::string_view var) {
             return std::nullopt; // the imaginary unit is a Complex, not a symbol
         return ct_const(scalar_symbol(id));
     }
-    const std::optional<Value> v = token_value(tok, var);
-    if (!v)
-        return std::nullopt;
-    if (const auto exact = const_coeff(*v))
+    const Value v = tok.kind == TokenKind::Number
+                        ? literal_value(std::get<parser::NumberToken>(tok.data).value)
+                        : resolve_name(std::string(1, std::get<parser::CharToken>(tok.data).value));
+    if (const auto exact = const_coeff(v))
         return ct_const(scalar_rational(*exact));
-    if (tok.kind == TokenKind::Char && std::holds_alternative<double>(*v)) {
+    if (tok.kind == TokenKind::Char && std::holds_alternative<double>(v)) {
         // Zero is exactly rational, and it has to stay so: every zero test downstream (a divisor,
         // a cancelled coefficient) answers without resolving a symbol.
-        if (std::get<double>(*v) == 0.0)
+        if (std::get<double>(v) == 0.0)
             return ct_const(scalar_rational(CppRat(0)));
         return ct_const(scalar_variable(std::get<parser::CharToken>(tok.data).value));
     }
-    return std::nullopt; // BigReal and anything else: decline, brute keeps the precision
+    return std::nullopt; // no exact value and no name: constant_part takes it
 }
 
 // A polynomial value, normalized: a degree-0 polynomial folds back to a Const.
@@ -384,12 +310,8 @@ ClosedTerm ct_from_poly(Poly p) {
 }
 
 // c*r^n, normalized: r == 1 is the constant c, r == 0 is degenerate, c == 0 is identically 0.
-// The r == 0 decline stays ahead of the c == 0 fold, and it is load-bearing for a narrower
-// reason than "the formula would be wrong": geometric_closed at r = 0 reduces to c * 0^a, which
-// IS the true sum (0^0 == 1 here, so a range starting at n = 0 gives c, one starting later gives
-// 0). What it cannot survive is a negative lower bound: sum_{n=-2}^{2} 0^{n} would compute
-// rat_pow(0, -2) = 1/0 and escape as a raw Boost overflow_error instead of the calc's own math
-// error, which is what brute raises there. Declining keeps that case on the brute path.
+// The r == 0 decline stays ahead of the c == 0 fold: a product adds its exponents up, so
+// prod_{n=-2}^{2} 0^{n} would be 0^0 = 1, where the loop raises the math error of 0^{-2}.
 std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
     if (scalar_is_zero(r))
         return std::nullopt;
@@ -401,14 +323,8 @@ std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
 }
 
 // c*trig(<arg>), coefficient starts at 1 and is folded in by ct_mul/ct_negate.
-ClosedTerm ct_trig(bool is_sin, std::span<const Token> arg) {
-    return {
-        ClosedTerm::Kind::Trig,
-        {},
-        scalar_one(),
-        scalar_zero(),
-        is_sin,
-        std::vector<Token>(arg.begin(), arg.end())};
+ClosedTerm ct_trig(bool is_sin, Poly arg) {
+    return {ClosedTerm::Kind::Trig, std::move(arg), scalar_one(), scalar_zero(), is_sin};
 }
 
 // A Const or Poly as a coefficient vector; nullopt for Geo/Trig, which have no polynomial form.
@@ -442,36 +358,25 @@ Scalar ct_base(const ClosedTerm &t) {
 std::optional<ClosedTerm> ct_add(const ClosedTerm &a, const ClosedTerm &b, int sign) {
     if (a.kind == ClosedTerm::Kind::Geo && b.kind == ClosedTerm::Kind::Geo &&
         scalar_equal(a.r, b.r)) {
-        // scalar_add only declines when unlike symbol sets fail to resolve to a double, which
-        // the walk's own terms never do (see unwrap).
-        return ct_geo(unwrap(scalar_add(a.c, b.c, sign), "ct_add: unlike geometric scalars"), a.r);
+        return ct_geo(scalar_add(a.c, b.c, sign), a.r);
     }
     const auto pa = ct_poly_view(a);
     const auto pb = ct_poly_view(b);
     if (!pa || !pb)
         return std::nullopt;
-    auto s = poly_add(*pa, *pb, sign);
-    if (!s)
-        return std::nullopt;
-    return ct_from_poly(std::move(*s));
+    return ct_from_poly(poly_add(*pa, *pb, sign));
 }
 
 // a * b. A polynomial times a geometric term (n^2 * 2^n) has no single closed form.
 std::optional<ClosedTerm> ct_mul(const ClosedTerm &a, const ClosedTerm &b) {
     if (a.kind == ClosedTerm::Kind::Trig || b.kind == ClosedTerm::Kind::Trig) {
-        if (a.kind == ClosedTerm::Kind::Trig && b.kind == ClosedTerm::Kind::Const) {
-            const auto c = scalar_mul(a.c, b.c);
+        const bool a_is_trig = a.kind == ClosedTerm::Kind::Trig;
+        const ClosedTerm &other = a_is_trig ? b : a;
+        if (other.kind == ClosedTerm::Kind::Const) {
+            ClosedTerm t = a_is_trig ? a : b;
+            const auto c = scalar_mul(t.c, other.c);
             if (!c)
                 return std::nullopt;
-            ClosedTerm t = a;
-            t.c = *c;
-            return t;
-        }
-        if (b.kind == ClosedTerm::Kind::Trig && a.kind == ClosedTerm::Kind::Const) {
-            const auto c = scalar_mul(b.c, a.c);
-            if (!c)
-                return std::nullopt;
-            ClosedTerm t = b;
             t.c = *c;
             return t;
         }
@@ -561,7 +466,7 @@ constexpr std::uint64_t kMaxRatioBits = 8'000'000;
 // only when the root itself does not exist (an irrational magnitude, or an even root of a
 // negative c, both handled by calc_detail::exact_rational_root); an e whose result would blow
 // past kMaxRatioBits throws instead, per the cap above, naming the operator it was called for.
-std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, std::string_view op) {
+std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, LatexKind kind) {
     const BigInt den = boost::multiprecision::denominator(e); // > 0: exact_rational_root's q
     if (den > BigInt(std::numeric_limits<std::int64_t>::max()))
         return std::nullopt; // an absurd root degree; no realistic input reaches this
@@ -575,9 +480,11 @@ std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, std::string_v
     const BigInt mag = boost::multiprecision::abs(e_num);
     const int base_bits = rat_bitlen(*root); // <= 1 iff root is 0, 1, or -1: e^this never grows
     if (base_bits > 1 && BigInt(base_bits) * mag > BigInt(kMaxRatioBits))
-        throw CalculatorError(errmsg::iterated_range_too_large(op), ErrorKind::Invalid);
+        throw CalculatorError(
+            errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
     if (mag > BigInt(std::numeric_limits<std::int64_t>::max()))
-        throw CalculatorError(errmsg::iterated_range_too_large(op), ErrorKind::Invalid);
+        throw CalculatorError(
+            errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
     const auto e_i64 = mag.convert_to<std::int64_t>();
     return rat_pow(*root, e_num < 0 ? -e_i64 : e_i64);
 }
@@ -590,216 +497,248 @@ std::optional<BigInt> whole_const(const ClosedTerm &t) {
     return boost::multiprecision::numerator(t.c.coeff);
 }
 
-// Walk the body RPN, classifying it as a single Const / Poly / Geo term, or nullopt when it is
-// none of those (a Call, a variable divisor, a polynomial times a geometric term, etc.).
-// Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); sin(n) -> nullopt.
-// `op` is only carried for the one error this walk can raise (affine_pow's ratio-size cap):
-// the same walk serves \sum and \prod, so the message has to name the caller's operator.
+// The sum or product whose body is walked.
+struct Loop {
+    LatexKind kind;
+    char var;
+    const Calculator *calc;
+    Calculator::AngleUnit unit;
+};
+
+bool is_loop_var(const Token &tok, const Loop *loop) {
+    return loop != nullptr && std::get<parser::CharToken>(tok.data).value == loop->var;
+}
+
+// The magnitude of a Scalar's real.
+double real_size(const Value &v) {
+    const auto *b = std::get_if<BigReal>(&v);
+    return std::abs(b != nullptr ? to_double(*b) : std::get<double>(v));
+}
+
+// A value the evaluator gave, exact where it is exact; a complex number or a collection has none.
+std::optional<Scalar> scalar_of_value(const Value &v) {
+    if (const auto exact = const_coeff(v))
+        return scalar_rational(*exact);
+    if (!std::holds_alternative<double>(v) && !std::holds_alternative<BigReal>(v))
+        return std::nullopt;
+    Scalar s;
+    s.real = v;
+    return s;
+}
+
+// A part with no rule in the walk (a root, a remainder) is a constant when it does not read the
+// variable, and the evaluator gives its value.
+std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *loop) {
+    if (loop == nullptr)
+        return std::nullopt;
+    const auto s = scalar_of_value(eval_rpn(rpn, *loop->calc, loop->unit));
+    return s ? std::optional(ct_const(*s)) : std::nullopt;
+}
+
+// A term to a constant whole power: by repeated multiplication up to kMaxDegree, which convolves a
+// polynomial with itself and folds a geometric base too, (c r^n)^k = c^k (r^k)^n (G2).
+std::optional<ClosedTerm> whole_power(const ClosedTerm &base, const CppRat &exponent) {
+    if (boost::multiprecision::denominator(exponent) != 1)
+        return std::nullopt;
+    const BigInt num = boost::multiprecision::numerator(exponent);
+    const bool neg = num < 0;
+    // A negative exponent closes for a Const base (reciprocal) or a Geo base (G2: 1/(c r^n) =
+    // (1/c)(1/r)^n, still geometric); a Poly base to a negative power (n^{-2}) is not a polynomial.
+    if (neg && base.kind != ClosedTerm::Kind::Const && base.kind != ClosedTerm::Kind::Geo)
+        return std::nullopt;
+    const BigInt mag = neg ? -num : num;
+    ClosedTerm acc = ct_const(scalar_one());
+    if (mag > static_cast<std::int64_t>(kMaxDegree)) {
+        // A whole constant has no degree, only the integers' own bound (2^{64}), which reads no
+        // base under 2.
+        const auto whole = whole_const(base);
+        if (!whole || boost::multiprecision::abs(*whole) < 2)
+            return std::nullopt;
+        const auto power = calc_detail::power_within_int_bound(*whole, mag);
+        if (!power)
+            return std::nullopt;
+        acc = ct_const(scalar_rational(CppRat(*power)));
+    } else {
+        const auto ex = static_cast<std::int64_t>(mag);
+        for (std::int64_t p = 0; p < ex; ++p) {
+            auto m = ct_mul(acc, base);
+            if (!m)
+                return std::nullopt;
+            acc = std::move(*m);
+        }
+    }
+    return neg ? ct_div(ct_const(scalar_one()), acc) : acc;
+}
+
+// constant ^ (a n + b) = c^b * (c^a)^n: geometric, with ratio c^a and coefficient c^b (G1). The
+// bare variable is the a=1, b=0 case.
 std::optional<ClosedTerm>
-classify_walk(std::span<const Token> rpn, std::string_view var, std::string_view op) {
+exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
+    const Scalar &b = exponent.front();
+    const Scalar &a = exponent.back();
+    // affine_pow needs an exact base and exponent; a symbol on either side takes the numeric path
+    // instead, which resolves it to a double.
+    if (scalar_is_rational(base) && scalar_is_rational(b) && scalar_is_rational(a)) {
+        const auto ratio = affine_pow(base.coeff, a.coeff, kind);
+        const auto coeff = affine_pow(base.coeff, b.coeff, kind);
+        if (!ratio || !coeff)
+            return std::nullopt;
+        return ct_geo(scalar_rational(*coeff), scalar_rational(*ratio));
+    }
+    if (scalar_is_zero(base))
+        return std::nullopt; // 0^{-3} is an error alone, and no term need reach it
+    const Value value = scalar_eval(base);
+    const auto ratio = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(a)));
+    const auto coeff = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(b)));
+    if (!ratio || !coeff)
+        return std::nullopt;
+    return ct_geo(*coeff, *ratio);
+}
+
+// base ^ exp. Two terms in the variable have no closed form (n^n), nor does a constant to a degree
+// past the first (2^{n^2}).
+std::optional<ClosedTerm> ct_pow(const ClosedTerm &base, const ClosedTerm &exp, const Loop *loop) {
+    if (exp.kind == ClosedTerm::Kind::Const) {
+        // whole_power reads a rational only, so a symbol would be dropped: n^{pi} read as n^1.
+        if (!scalar_is_rational(exp.c))
+            return std::nullopt;
+        return whole_power(base, exp.c.coeff);
+    }
+    if (base.kind == ClosedTerm::Kind::Const && exp.kind == ClosedTerm::Kind::Poly &&
+        exp.poly.size() == 2)
+        return exponential_term(base.c, exp.poly, loop->kind);
+    return std::nullopt;
+}
+
+// Walk the body RPN, classifying it as a single Const / Poly / Geo term, or nullopt when it is
+// none of those (a call of n, a variable divisor, a polynomial times a geometric term, etc.).
+// Examples: n^2 - 3n -> Poly[0,-3,1]; 2^n -> Geo(1,2); 5 -> Const(5); mod(n,5) -> nullopt.
+// `loop->kind` is only carried for the one error this walk can raise (affine_pow's ratio-size
+// cap): the same walk serves \sum and \prod, so the message has to name the caller's operator.
+// `reads` is set when the row reads the loop's variable. A row under an op with no rule is walked
+// for that alone (`look`), so nothing in it is evaluated twice.
+std::optional<ClosedTerm>
+classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool look) {
     std::vector<ClosedTerm> stack;
-    for (const Token &tok : rpn) {
+    std::vector<std::size_t> begins; // where each operand's tokens start in the row
+    for (std::size_t i = 0; i < rpn.size(); ++i) {
+        const Token &tok = rpn.subspan(i).front();
+        std::size_t begin = i;
+        std::optional<ClosedTerm> t; // left empty by a part with no rule below
+        bool part_reads = false;
+        const auto walk = [&](std::span<const Token> row, bool only_look) {
+            return only_look ? classify_walk(row, loop, part_reads, true)
+                             : classify_walk(shunting_yard(row), loop, part_reads, false);
+        };
+        const auto look_into = [&](const std::vector<parser::ParenElement> &elements) {
+            for (const auto &element : elements)
+                walk(parser::element_tokens(element), true);
+        };
         switch (tok.kind) {
         // A numeric literal, named constant, or non-loop letter is a var-free constant: an exact
         // Rational when it is one, otherwise a symbol (pi, a double-bound variable).
         case TokenKind::Number:
-        case TokenKind::Const: {
-            auto t = token_term(tok, var);
-            if (!t)
-                return std::nullopt;
-            stack.push_back(std::move(*t));
+        case TokenKind::Const:
+            t = token_term(tok);
             break;
-        }
         // The bound variable is the polynomial n = [0,1]; any other letter is a loop constant.
-        case TokenKind::Char: {
-            const char ch = std::get<parser::CharToken>(tok.data).value;
-            if (std::string_view(&ch, 1) == var) {
-                stack.push_back(ct_from_poly({scalar_zero(), scalar_one()}));
-                break;
-            }
-            auto t = token_term(tok, var);
-            if (!t)
-                return std::nullopt;
-            stack.push_back(std::move(*t));
+        case TokenKind::Char:
+            part_reads = is_loop_var(tok, loop);
+            if (!look)
+                t = part_reads ? ct_from_poly({scalar_zero(), scalar_one()}) : token_term(tok);
             break;
-        }
         // A group: recurse into its single element and push the sub-body's term.
-        case TokenKind::Paren: {
-            const auto inner = paren_element(std::get<parser::ParenToken>(tok.data));
-            if (!inner)
-                return std::nullopt;
-            auto sub = classify_walk(shunting_yard(*inner), var, op);
-            if (!sub)
-                return std::nullopt;
-            stack.push_back(std::move(*sub));
+        case TokenKind::Paren:
+            if (const auto inner = paren_element(std::get<parser::ParenToken>(tok.data)))
+                t = walk(*inner, look);
+            else
+                look_into(std::get<parser::ParenToken>(tok.data).elements);
             break;
-        }
         case TokenKind::Latex: {
             const auto &lx = std::get<parser::LatexToken>(tok.data);
-            if (lx.kind == LatexKind::Pow) {
-                auto base_opt = classify_walk(shunting_yard(lx.left), var, op);
-                if (!base_opt)
-                    return std::nullopt;
-                const ClosedTerm base = std::move(*base_opt); // bind once, past the null check
-                const auto exp = classify_walk(shunting_yard(lx.right), var, op);
-                if (!exp)
-                    return std::nullopt;
-                // A constant exponent is read as a rational only, so a symbol there would be
-                // dropped: n^{pi} read as n^1. The affine branch below resolves its symbols
-                // instead of dropping them, so it needs no such guard.
-                if (exp->kind == ClosedTerm::Kind::Const && !scalar_is_rational(exp->c))
-                    return std::nullopt;
-                if (exp->kind == ClosedTerm::Kind::Const) {
-                    // base ^ (integer constant): a polynomial power by repeated convolution
-                    // (n^2 = [0,1] convolved with itself), up to kMaxDegree. A Geo base
-                    // folds the same way (G2): ct_mul already combines two Geo terms into one
-                    // ((c_a r_a^n)(c_b r_b^n) = (c_a c_b)(r_a r_b)^n), so the loop below lands on
-                    // (c r^n)^k = c^k (r^k)^n without any extra case.
-                    if (boost::multiprecision::denominator(exp->c.coeff) != 1)
-                        return std::nullopt;
-                    const BigInt num = boost::multiprecision::numerator(exp->c.coeff);
-                    const bool neg = num < 0;
-                    // A negative exponent closes for a Const base (reciprocal) or a Geo base
-                    // (G2: 1/(c r^n) = (1/c)(1/r)^n, still geometric); a Poly base to a negative
-                    // power (n^{-2}) is not a polynomial.
-                    if (neg && base.kind != ClosedTerm::Kind::Const &&
-                        base.kind != ClosedTerm::Kind::Geo)
-                        return std::nullopt;
-                    const BigInt mag = neg ? -num : num;
-                    ClosedTerm acc = ct_const(scalar_one());
-                    if (mag > static_cast<std::int64_t>(kMaxDegree)) {
-                        // A whole constant has no degree, only the integers' own bound (2^{64}),
-                        // which reads no base under 2.
-                        const auto whole = whole_const(base);
-                        if (!whole || boost::multiprecision::abs(*whole) < 2)
-                            return std::nullopt;
-                        const auto power = calc_detail::power_within_int_bound(*whole, mag);
-                        if (!power)
-                            return std::nullopt;
-                        acc = ct_const(scalar_rational(CppRat(*power)));
-                    } else {
-                        const auto ex = static_cast<std::int64_t>(mag);
-                        for (std::int64_t p = 0; p < ex; ++p) {
-                            auto m = ct_mul(acc, base);
-                            if (!m)
-                                return std::nullopt;
-                            acc = std::move(*m);
-                        }
-                    }
-                    if (neg) {
-                        auto inv = ct_div(ct_const(scalar_one()), acc);
-                        if (!inv)
-                            return std::nullopt;
-                        acc = std::move(*inv);
-                    }
-                    stack.push_back(std::move(acc));
-                } else if (
-                    base.kind == ClosedTerm::Kind::Const && exp->kind == ClosedTerm::Kind::Poly &&
-                    exp->poly.size() == 2) {
-                    // constant ^ (a n + b): c^(a n + b) = c^b * (c^a)^n, still geometric, with
-                    // ratio c^a and coefficient c^b (G1). The bare variable of Task 2 is the
-                    // a=1, b=0 case; degree >= 2 falls to the final else below and keeps
-                    // declining (2^{n^2} has no closed form).
-                    // affine_pow needs an exact base and exponent; a symbol on either side takes
-                    // the numeric path instead, which resolves it to a double.
-                    Scalar ratio;
-                    Scalar coeff;
-                    if (scalar_is_rational(base.c) && scalar_is_rational(exp->poly[0]) &&
-                        scalar_is_rational(exp->poly[1])) {
-                        const auto r = affine_pow(base.c.coeff, exp->poly[1].coeff, op);
-                        const auto c0 = affine_pow(base.c.coeff, exp->poly[0].coeff, op);
-                        if (!r || !c0)
-                            return std::nullopt;
-                        ratio = scalar_rational(*r);
-                        coeff = scalar_rational(*c0);
-                    } else {
-                        const auto bv = scalar_eval(base.c);
-                        const auto e1 = scalar_eval(exp->poly[1]);
-                        const auto e0 = scalar_eval(exp->poly[0]);
-                        if (!bv || !e1 || !e0)
-                            return std::nullopt;
-                        ratio.real = std::pow(*bv, *e1);
-                        coeff.real = std::pow(*bv, *e0);
-                        // An overflowed ratio makes the closed form inf/inf; brute still answers.
-                        if (!std::isfinite(ratio.real) || !std::isfinite(coeff.real))
-                            return std::nullopt;
-                    }
-                    auto g = ct_geo(coeff, ratio);
-                    if (!g)
-                        return std::nullopt;
-                    stack.push_back(std::move(*g));
-                } else {
-                    return std::nullopt;
-                }
-            } else if (lx.kind == LatexKind::Frac) {
-                auto n = classify_walk(shunting_yard(lx.left), var, op);
-                auto d = classify_walk(shunting_yard(lx.right), var, op);
-                if (!n || !d)
-                    return std::nullopt;
-                auto q = ct_div(*n, *d);
-                if (!q)
-                    return std::nullopt;
-                stack.push_back(std::move(*q));
-            } else {
-                return std::nullopt; // Root / Log / Subscript / Sum / Prod
-            }
+            const bool has_rule = lx.kind == LatexKind::Pow || lx.kind == LatexKind::Frac;
+            const auto left = walk(lx.left, look || !has_rule);
+            const auto right = walk(lx.right, !left);
+            if (left && right)
+                t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop) : ct_div(*left, *right);
             break;
         }
         // Operators pop their operand terms and combine them.
         case TokenKind::Op: {
+            if (look)
+                break;
             const OpId id = std::get<parser::OpToken>(tok.data).op_id;
-            if (id == OpId::Negate) {
-                if (stack.empty())
-                    return std::nullopt;
-                stack.back() = ct_negate(std::move(stack.back()));
-                break;
-            }
-            if (id == OpId::Fact) {
-                if (stack.empty())
-                    return std::nullopt;
-                const auto whole = whole_const(stack.back());
-                const auto n = whole ? tcalc::int64_of(*whole) : std::nullopt;
-                const auto f = n ? calc_detail::factorial_within(*n) : std::nullopt;
-                if (!f)
-                    return std::nullopt;
-                stack.back() = ct_const(scalar_rational(CppRat(*f)));
-                break;
-            }
-            if (stack.size() < 2)
+            const bool binary = ops::op_spec(id)->arity == ops::Arity::Binary;
+            if (stack.size() < (binary ? ops::kBinaryOperands : 1U))
                 return std::nullopt;
             ClosedTerm b = std::move(stack.back());
+            part_reads = b.reads;
             stack.pop_back();
-            ClosedTerm a = std::move(stack.back());
-            stack.pop_back();
-            std::optional<ClosedTerm> out;
-            if (id == OpId::Add)
-                out = ct_add(a, b, 1);
-            else if (id == OpId::Sub)
-                out = ct_add(a, b, -1);
-            else if (id == OpId::Mul)
-                out = ct_mul(a, b);
-            else if (id == OpId::Div)
-                out = ct_div(a, b);
-            else
-                return std::nullopt; // ^, !, ... : not closed here
-            if (!out)
-                return std::nullopt;
-            stack.push_back(std::move(*out));
+            begin = begins.back();
+            begins.pop_back();
+            if (id == OpId::Negate) {
+                t = ct_negate(std::move(b));
+            } else if (id == OpId::Fact) {
+                const auto whole = whole_const(b);
+                const auto n = whole ? tcalc::int64_of(*whole) : std::nullopt;
+                if (const auto f = n ? calc_detail::factorial_within(*n) : std::nullopt)
+                    t = ct_const(scalar_rational(CppRat(*f)));
+            } else if (binary) {
+                const ClosedTerm a = std::move(stack.back());
+                part_reads = part_reads || a.reads;
+                stack.pop_back();
+                begin = begins.back();
+                begins.pop_back();
+                if (id == OpId::Add)
+                    t = ct_add(a, b, 1);
+                else if (id == OpId::Sub)
+                    t = ct_add(a, b, -1);
+                else if (id == OpId::Mul)
+                    t = ct_mul(a, b);
+                else if (id == OpId::Div)
+                    t = ct_div(a, b);
+            }
             break;
         }
         case TokenKind::Call: {
             const auto &call = std::get<parser::CallToken>(tok.data);
             const bool is_sin = call.op_id == OpId::Sin;
-            if ((!is_sin && call.op_id != OpId::Cos) || call.args.size() != 1)
-                return std::nullopt;
-            // Store the raw argument tokens; trig_sum reads k and phi from them by sampling with
-            // the real evaluator, so a pi-based argument works. Owned copy: a span would dangle.
-            stack.push_back(ct_trig(is_sin, parser::element_tokens(call.args[0])));
+            look_into(call.args);
+            // A constant sine is a number, not a wave: sin(2) n is a polynomial.
+            if (look || !part_reads || (!is_sin && call.op_id != OpId::Cos) ||
+                call.args.size() != 1)
+                break;
+            const auto arg = walk(parser::element_tokens(call.args.front()), false);
+            if (auto poly = arg ? ct_poly_view(*arg) : std::nullopt)
+                t = ct_trig(is_sin, std::move(*poly));
             break;
         }
         default:
             return std::nullopt;
         }
+        if (look) {
+            reads = reads || part_reads;
+            if (reads)
+                return std::nullopt;
+            continue;
+        }
+        // A sum or a logarithm with a base reads the operand after it.
+        const std::size_t end = i + (ends_operand(tok) || tok.kind == TokenKind::Op ? 1 : 2);
+        if (!t && end <= rpn.size()) {
+            walk(rpn.subspan(i + 1, end - i - 1), true);
+            if (!part_reads)
+                t = constant_part(rpn.subspan(begin, end - begin), loop);
+            i = end - 1;
+        }
+        reads = reads || part_reads;
+        if (!t) {
+            if (!reads)
+                classify_walk(rpn.subspan(i + 1), loop, reads, true);
+            return std::nullopt;
+        }
+        t->reads = part_reads;
+        stack.push_back(std::move(*t));
+        begins.push_back(begin);
     }
     if (stack.size() != 1)
         return std::nullopt;
@@ -830,56 +769,6 @@ CppRat rat_pow(CppRat base, std::int64_t e) {
     return acc;
 }
 
-// base^e in BigReal by binary exponentiation: O(log e) fixed-precision multiplies, matching the
-// representation brute lands in once r^n overflows int64. A double would give inf for r > 1.
-BigReal big_pow(BigReal base, const BigInt &e) {
-    BigInt q = boost::multiprecision::abs(e);
-    BigReal acc = 1;
-    while (q > 0) {
-        check_deadline(); // a large exponent makes each squaring a real fixed-precision multiply
-        if (boost::multiprecision::bit_test(q, 0))
-            acc *= base;
-        base *= base;
-        q >>= 1;
-    }
-    return e < 0 ? tcalc::checked_div(BigReal(1), acc) : acc;
-}
-
-// Below this many bits the result plausibly fits int64, so the sum is computed exactly; past
-// it the exact numerator is as big as brute's, so it switches to BigReal instead.
-constexpr std::uint64_t kExactPowerBits = 62;
-
-// sum_{n=a}^{b} c*r^n given the end powers r_a = r^a, r_b = r^b. Used by the real geometric sum
-// (CppRat/BigReal). r*r_b is r^(b+1) from the power already built.
-template <class T> T geometric_closed(const T &c, const T &r, const T &r_a, const T &r_b) {
-    if constexpr (std::is_same_v<T, BigReal>) {
-        return tcalc::checked_div(c * (r * r_b - r_a), r - BigReal(1));
-    }
-    return c * (r * r_b - r_a) / (r - T(1));
-}
-
-// Sum_{n=a}^{b} c * r^n for a matched geometric term (r != 0, 1; a <= b guaranteed by the caller).
-Value geometric_sum_exact(const CppRat &c, const CppRat &r, const BigInt &a, const BigInt &b) {
-    // Sum_{n=a}^{b} c r^n = c (r*r^b - r^a) / (r - 1). Compute exact only while the largest power
-    // stays a small bignum that plausibly fits int64; past that, a giant exact numerator would be
-    // as slow as brute, so fall to BigReal (never double: r^b would be inf for r > 1) and match
-    // brute's 50-digit overflow representation.
-    const BigInt max_exp =
-        std::max(BigInt(boost::multiprecision::abs(a)), BigInt(boost::multiprecision::abs(b)));
-    const bool exact = max_exp * rat_bitlen(r) <= kExactPowerBits;
-    if (exact) {
-        // Both ends are within kExactPowerBits, so both are int64.
-        const auto ea = unwrap(tcalc::int64_of(a), "geometric_sum_exact: an end past int64");
-        const auto eb = unwrap(tcalc::int64_of(b), "geometric_sum_exact: an end past int64");
-        return value_from_big_rational(geometric_closed(c, r, rat_pow(r, ea), rat_pow(r, eb)));
-    }
-    const BigReal br = cpp_rat_to_big(r);
-    return Value{geometric_closed(cpp_rat_to_big(c), br, big_pow(br, a), big_pow(br, b))};
-}
-
-// sum_{n=a}^{b} c*r^n with an irrational ratio: the closed form divides by r-1, which is a sum
-// and has no symbolic form, so the ratio is resolved to a double first. One pow per end point,
-// against brute's one multiply per term.
 // The exact core computed the coefficient's rational part; its symbols factor out of the sum, so
 // they resolve once here. Through apply, not a bare multiply: `exact` may be Rational, double or
 // BigReal, and only apply lands the product in the arm brute would have reached.
@@ -887,41 +776,40 @@ Value with_symbols(
     const Value &exact, const Scalar &c, const Calculator &calc, Calculator::AngleUnit unit) {
     if (scalar_is_rational(c))
         return exact;
-    const double factor =
-        unwrap(scalar_eval(scalar_symbols_of(c)), "with_symbols: unresolvable symbol");
-    return apply(calc, OpId::Mul, {exact, Value{factor}}, unit);
+    return apply(calc, OpId::Mul, {exact, scalar_eval(scalar_symbols_of(c))}, unit);
 }
 
-std::optional<Value> geometric_sum_real(
-    const Scalar &c,
-    const Scalar &r,
+// sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
+// whole exponent and each step lands in the arm term by term would: an integer stays one within its
+// bound, and past either end of double's range it is a BigReal.
+Value geometric_sum(
+    const Value &c,
+    const Value &r,
     const BigInt &a,
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto rv = scalar_eval(r);
-    const auto cv = scalar_eval(c);
-    if (!rv || !cv || *rv == 1.0)
-        return std::nullopt;
-    // The end powers through Pow, which reads the exponent as an integer: a double one past 2^53
-    // makes (-1)^{10^{19}+1} even. A power past double's range is inf, as std::pow gave it.
-    const Value ratio{*rv};
-    const auto power = [&](const BigInt &e) {
-        return unwrap(
-            real_value(apply(calc, OpId::Pow, {ratio, tcalc::to_value(e)}, unit)),
-            "geometric_sum_real: a whole power with no real value");
+    const auto op = [&](OpId id, const Value &x, const Value &y) {
+        return apply(calc, id, args_of(x, y), unit);
     };
-    return Value{geometric_closed(*cv, *rv, power(a), power(b))};
+    const Value first = op(OpId::Pow, r, tcalc::to_value(a));
+    const Value last = op(OpId::Pow, r, tcalc::to_value(b));
+    const Value span = op(OpId::Sub, op(OpId::Mul, r, last), first);
+    return op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
+}
+
+bool whole_turns(const CppRat &half_turns) {
+    return boost::multiprecision::denominator(CppRat(half_turns / 2)) == 1;
 }
 
 // The argument in half turns: turns[i] is the coefficient of n^i for i >= 1, all exact. The
 // constant term is separate because it does not have to be exact for the summand to repeat: it
-// only shifts the phase. When it is exact too the whole sum can be.
+// only shifts the phase. When it is exact too the whole sum can be; when it is not it stays 0 here
+// and periodic_trig_sum joins it to the finished sums.
 struct PeriodicArg {
     std::vector<CppRat>
         turns; // index 0 is the coefficient of n^1, in the form periodic_reduced uses
-    std::optional<CppRat> phase_turns;
-    double phase_real = 0.0; // radians; used only when phase_turns is nullopt
+    CppRat phase_turns = 0;
     std::int64_t period = 0; // 2Q, Q the common denominator of turns
 };
 
@@ -929,21 +817,11 @@ struct PeriodicArg {
 // user writes is far below it. Also keeps 2Q and its square inside int64 by a wide margin.
 constexpr std::int64_t kMaxPeriod = 4096;
 
-std::optional<PeriodicArg> periodic_arg(
-    const std::vector<Token> &arg,
-    std::string_view var,
-    std::string_view op,
-    const Calculator &calc,
-    Calculator::AngleUnit unit) {
-    const auto term = classify_walk(shunting_yard(std::span<const Token>(arg)), var, op);
-    if (!term)
+std::optional<PeriodicArg>
+periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit unit) {
+    // A constant argument is trig_sum's zero slope.
+    if (coeffs.size() == 1)
         return std::nullopt;
-    // Const declines here (trig_sum's zero slope has it); Geo/Trig are not a
-    // polynomial in the loop variable. ct_from_poly never folds down to a size-1 Poly, so what's
-    // left always has a var-dependent term, i.e. coeffs.size() >= 2.
-    if (term->kind != ClosedTerm::Kind::Poly)
-        return std::nullopt;
-    const Poly &coeffs = term->poly;
     PeriodicArg out;
     // The summand repeats every 2Q terms, Q being the common denominator of the coefficients in
     // half turns: each (n+q)^i - n^i carries a factor q, so the increment is a whole number of
@@ -965,15 +843,6 @@ std::optional<PeriodicArg> periodic_arg(
         q = q / g * d;
         out.turns.push_back(*t);
     }
-    if (const auto p = scalar_half_turns(coeffs[0], calc, unit)) {
-        out.phase_turns = *p;
-    } else {
-        // The sampled value is in `unit`, but sum_periodic_terms combines it with an already-radian
-        // angle and calls sin/cos as RAD, so it has to become radians here rather than staying
-        // in whatever unit it was sampled in.
-        const double phase = unwrap(scalar_eval(coeffs[0]), "periodic_arg: unresolvable phase");
-        out.phase_real = calc.angle_to_radians(phase, unit);
-    }
     if (q > kMaxPeriod / 2)
         return std::nullopt; // the per-step cap above is looser than this; a q just under it
                              // (e.g. 2049) still fails here
@@ -982,11 +851,10 @@ std::optional<PeriodicArg> periodic_arg(
 }
 
 // T(n) reduced modulo two turns, so a lookup sees one period and the double conversion below
-// stays small however large n was. nullopt when the reduced fraction overflows int64: the period
-// cap bounds the turns' denominators, but not the phase's, which can be any int64 denominator on
-// its own and still blow past int64 once combined with a turn.
-std::optional<Rational> periodic_reduced(const PeriodicArg &arg, const BigInt &n) {
-    CppRat total = arg.phase_turns.value_or(CppRat(0));
+// stays small however large n was. It fits int64: the period cap bounds the turns' denominators,
+// and periodic_trig_sum only sets a phase whose denominator fits beside them.
+Rational periodic_reduced(const PeriodicArg &arg, const BigInt &n) {
+    CppRat total = arg.phase_turns;
     CppRat power = 1;
     for (const CppRat &t : arg.turns) {
         power *= CppRat(n);
@@ -997,7 +865,7 @@ std::optional<Rational> periodic_reduced(const PeriodicArg &arg, const BigInt &n
     const BigInt den = boost::multiprecision::denominator(total);
     const BigInt two_den = 2 * den;
     const BigInt rem = ((boost::multiprecision::numerator(total) % two_den) + two_den) % two_den;
-    return to_rational(value_from_big_rational(CppRat(rem, den)));
+    return {rem.convert_to<std::int64_t>(), den.convert_to<std::int64_t>()};
 }
 
 // A reduced t as a sign and a key in [0, 1/2], where sine and cosine are both non-negative, so a
@@ -1028,15 +896,14 @@ struct ResidualTerm {
     std::int64_t count;
 };
 
-// Sum the term at n = start .. start+count-1. nullopt if any reduction overflows int64. Shared by
-// periodic_trig_sum's period loop (start = 0) and its tail loop (start = a) below: same
-// accumulation, different range.
+// Sum the term at n = start .. start+count-1. Shared by periodic_trig_sum's period loop (start = 0)
+// and its tail loop (start = a) below: same accumulation, different range.
 //
 // Exact terms add exactly. The rest are collected by canonical key rather than folded on sight,
 // so a pair like sin(60 deg) and sin(240 deg) cancels as a pair of integers. Folding first would
 // leave the rounding residue of two doubles instead, which is what made a period whose irrational
 // parts sum to zero come out at 1e-16.
-std::optional<Value> sum_periodic_terms(
+Value sum_periodic_terms(
     const PeriodicArg &arg,
     bool is_sin,
     const BigInt &start,
@@ -1047,26 +914,12 @@ std::optional<Value> sum_periodic_terms(
     Value total{Rational(0)};
     std::vector<ResidualTerm> residual;
     for (std::uint64_t i = 0; i < count; ++i) {
-        const auto t = periodic_reduced(arg, start + i);
-        if (!t)
-            return std::nullopt;
-        if (!arg.phase_turns) {
-            // An inexact phase has no table entry and no exact opposite to pair with, so there is
-            // nothing to cancel and the term folds here. pi*t is already radians, and phase_real
-            // was converted to radians when it was sampled (periodic_arg), so both terms are in
-            // the same unit before the hardcoded RAD.
-            const double angle =
-                boost::math::constants::pi<double>() * t->to_double() + arg.phase_real;
-            const double v = is_sin ? calc.sin(angle, Calculator::AngleUnit::RAD)
-                                    : calc.cos(angle, Calculator::AngleUnit::RAD);
-            total = apply(calc, OpId::Add, {total, Value{v}}, unit);
-            continue;
-        }
-        if (const auto exact = calc.exact_half_turns(fn, *t)) {
+        const Rational t = periodic_reduced(arg, start + i);
+        if (const auto exact = calc.exact_half_turns(fn, t)) {
             total = apply(calc, OpId::Add, {total, Value{*exact}}, unit);
             continue;
         }
-        const auto [key, sign] = canonical_half_turn(is_sin, *t);
+        const auto [key, sign] = canonical_half_turn(is_sin, t);
         const auto at =
             std::find_if(residual.begin(), residual.end(), [&key](const ResidualTerm &r) {
                 return r.key == key;
@@ -1090,45 +943,57 @@ std::optional<Value> sum_periodic_terms(
 // values, so the period is summed once.
 std::optional<Value> periodic_trig_sum(
     const ClosedTerm &t,
-    std::string_view var,
-    std::string_view op,
     const BigInt &a,
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto arg = periodic_arg(t.trig_arg, var, op, calc, unit);
+    auto arg = periodic_arg(t.poly, calc, unit);
     if (!arg)
         return std::nullopt;
     const auto period = static_cast<std::uint64_t>(arg->period);
     const auto [whole, rem] = calc_detail::trunc_div(BigInt(b - a + 1), BigInt(period));
     // Below the period, which kMaxPeriod keeps small.
-    const auto tail = static_cast<std::uint64_t>(
-        unwrap(tcalc::int64_of(rem), "periodic_trig_sum: a tail past int64"));
-    // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so the summand
-    // repeats every `period` terms and any `period` consecutive terms sum to the same value:
-    // start at 0, not a, so the period's indices stay small. Skipped when whole == 0: the
-    // multiply below would discard it anyway, so there is nothing to pay for.
-    Value period_sum{Rational(0)};
-    if (whole != 0) {
-        const auto s = sum_periodic_terms(*arg, t.is_sin, BigInt(0), period, calc, unit);
-        if (!s)
-            return std::nullopt;
-        period_sum = *s;
-    }
-    Value total = apply(calc, OpId::Mul, {period_sum, tcalc::to_value(whole)}, unit);
-    // When whole != 0 every residue was already exercised, checked, by the period sum above, so a
-    // tail value cannot newly fail here; but when whole == 0 that sum was skipped and these are
-    // the first calls for their residues, so the check stays live rather than assuming safety the
-    // skip no longer earns.
-    if (tail != 0) {
-        const auto s = sum_periodic_terms(*arg, t.is_sin, a, tail, calc, unit);
-        if (!s)
-            return std::nullopt;
-        total = apply(calc, OpId::Add, {total, *s}, unit);
+    const auto tail = rem.convert_to<std::uint64_t>();
+    // A linear argument's terms are evenly spaced around the circle, so a period of them sums to
+    // 0 unless each step is whole turns; summed in double, sevenths left 1e-16 per period.
+    // See: https://en.wikipedia.org/wiki/Root_of_unity#Summation
+    const bool cancels = arg->turns.size() == 1 && !whole_turns(arg->turns.front());
+    const auto sum = [&](bool is_sin) {
+        Value total{Rational(0)};
+        // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
+        // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
+        // Skipped when whole == 0: the multiply would discard it anyway.
+        if (whole != 0 && !cancels)
+            total = apply(
+                calc,
+                OpId::Mul,
+                {sum_periodic_terms(*arg, is_sin, BigInt(0), period, calc, unit),
+                 tcalc::to_value(whole)},
+                unit);
+        return apply(
+            calc, OpId::Add, {total, sum_periodic_terms(*arg, is_sin, a, tail, calc, unit)}, unit);
+    };
+    const Scalar &phi = t.poly.front();
+    const auto phase = scalar_half_turns(phi, calc, unit);
+    Value total;
+    if (phase &&
+        tcalc::int64_of(BigInt(boost::multiprecision::denominator(*phase) * arg->period))) {
+        arg->phase_turns = *phase;
+        total = sum(t.is_sin);
+    } else {
+        // Added to each term, an inexact phase would leave no two of them exact opposites.
+        total = angle_sum(
+            t.is_sin,
+            sum(true),
+            sum(false),
+            trig_at(true, CppRat(0), phi, calc, unit),
+            trig_at(false, CppRat(0), phi, calc, unit),
+            calc,
+            unit);
     }
     // with_symbols only factors in the symbolic part; per its own contract (see above), the
     // caller must already have multiplied in the coefficient's rational part, same as the
-    // geometric branch does by passing term->c.coeff into geometric_sum_exact.
+    // geometric branch does by passing term->c.coeff into geometric_sum.
     total = apply(calc, OpId::Mul, {total, value_from_big_rational(t.c.coeff)}, unit);
     return with_symbols(total, t.c, calc, unit);
 }
@@ -1191,7 +1056,7 @@ Value trig_at(
     Calculator::AngleUnit unit) {
     if (scalar_is_rational(phi))
         return exact_angle_trig(is_sin, q + phi.coeff, calc, unit);
-    const Value p{unwrap(scalar_eval(phi), "trig_at: unresolvable phase")};
+    const Value p = scalar_eval(phi);
     return angle_sum(
         is_sin,
         exact_angle_trig(true, q, calc, unit),
@@ -1216,7 +1081,7 @@ Value exact_slope_trig_sum(
     // half turns says so (sin(180) in degrees reads as 1.2e-16).
     const auto turns = scalar_half_turns(scalar_rational(k), calc, unit);
     Value total;
-    if (turns && boost::multiprecision::denominator(CppRat(*turns / 2)) == 1) {
+    if (turns && whole_turns(*turns)) {
         total = apply(
             calc,
             OpId::Mul,
@@ -1242,54 +1107,61 @@ Value exact_slope_trig_sum(
 // sum_{n=a}^{b} c*trig(k*n + phi) via the real Dirichlet product form:
 //   c * sin(k*count/2)/sin(k/2) * {sin,cos}(k*(a+b)/2 + phi),  count = b - a + 1.
 // A rational slope (the argument read as a polynomial, as periodic_arg reads it) takes the exact
-// form above. Any other is sampled as a double (sqrt(2)*n): k and phi go through the calc's own
-// sin/cos so the angle unit matches brute, and nullopt declines to brute.
+// form above. Any other resolves to a double (sqrt(2)*n): k and phi go through the calc's own
+// sin/cos so the angle unit matches brute.
 // See: https://en.wikipedia.org/wiki/List_of_trigonometric_identities#Sums
 std::optional<Value> trig_sum(
     const ClosedTerm &t,
-    std::string_view var,
-    std::string_view op,
     const BigInt &a,
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto arg = classify_walk(shunting_yard(std::span<const Token>(t.trig_arg)), var, op);
-    if (arg && arg->kind == ClosedTerm::Kind::Const)
-        return exact_slope_trig_sum(t, CppRat(0), arg->c, a, b, calc, unit);
-    if (arg && arg->kind == ClosedTerm::Kind::Poly && arg->poly.size() == 2 &&
-        scalar_is_rational(arg->poly.back()))
-        return exact_slope_trig_sum(t, arg->poly.back().coeff, arg->poly.front(), a, b, calc, unit);
-    const auto kphi = trig_arg_phi(t.trig_arg, var, calc, unit);
-    if (!kphi)
-        return std::nullopt;
-    // A sampled slope rounds k*n as the limits grow; past int64 that is the multiprecision mode's.
-    const auto lo = tcalc::int64_of(a);
-    const auto hi = tcalc::int64_of(b);
-    if (!lo || !hi)
+    const Poly &arg = t.poly;
+    if (arg.size() == 1)
+        return exact_slope_trig_sum(t, CppRat(0), arg.front(), a, b, calc, unit);
+    if (arg.size() > 2)
+        return std::nullopt; // sin(n^2) has no closed form
+    if (scalar_is_rational(arg.back()))
+        return exact_slope_trig_sum(t, arg.back().coeff, arg.front(), a, b, calc, unit);
+    // A double slope rounds k*n as the limits grow; past int64 that is the multiprecision mode's.
+    if (!tcalc::int64_of(a) || !tcalc::int64_of(b))
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-    const double c = unwrap(scalar_eval(t.c), "trig_sum: unresolvable coefficient");
-    const double k = kphi->first;
-    const double phi = kphi->second;
-    // double subtraction, so b - a + 1 cannot overflow int64 at extreme bounds
-    const double count = to_double(*hi) - to_double(*lo) + 1.0;
-    const double half = calc.sin(k / 2.0, unit); // sin(k/2)
-    if (std::abs(half) < kTrigDegenerateEps) {
-        // k is (near) 0 / a full turn: the body is the constant trig(phi).
-        const double body = t.is_sin ? calc.sin(phi, unit) : calc.cos(phi, unit);
-        return Value{count * c * body};
+    const auto op = [&](OpId id, const Value &x, const Value &y) {
+        return apply(calc, id, {x, y}, unit);
+    };
+    const auto sine = [&](const Value &x) { return apply(calc, OpId::Sin, {x}, unit); };
+    const Value two{Rational(2)};
+    const Value c = scalar_eval(t.c);
+    const Value k = scalar_eval(arg.back());
+    const Scalar &phi = arg.front();
+    const Value count = tcalc::to_value(BigInt(b - a + 1));
+    const Value half = sine(op(OpId::Div, k, two)); // sin(k/2)
+    // Measured against k while k is small: its sine is small there without a full turn.
+    if (real_size(half) < kTrigDegenerateEps * std::min(1.0, real_size(k))) {
+        // k is (near) a full turn: the body is the constant trig(phi).
+        return op(
+            OpId::Mul, op(OpId::Mul, count, c), trig_at(t.is_sin, CppRat(0), phi, calc, unit));
     }
-    const double factor = calc.sin(k * count / 2.0, unit) / half;
-    const double mid = k * (to_double(*lo) + to_double(*hi)) / 2.0 + phi;
-    const double outer = t.is_sin ? calc.sin(mid, unit) : calc.cos(mid, unit);
-    return Value{c * factor * outer};
+    const Value factor = op(OpId::Div, sine(op(OpId::Div, op(OpId::Mul, k, count), two)), half);
+    const Value mid = op(OpId::Div, op(OpId::Mul, k, tcalc::to_value(BigInt(a + b))), two);
+    const Value outer = angle_sum(
+        t.is_sin,
+        sine(mid),
+        apply(calc, OpId::Cos, {mid}, unit),
+        trig_at(true, CppRat(0), phi, calc, unit),
+        trig_at(false, CppRat(0), phi, calc, unit),
+        calc,
+        unit);
+    return op(OpId::Mul, op(OpId::Mul, c, factor), outer);
 }
 
 } // namespace
 
 std::optional<Scalar> scalar_of_tokens(std::span<const Token> rpn) {
-    // With no bound variable nothing can become a Poly, so the affine-exponent branch that
-    // raises the ratio-size error is unreachable and the operator name it would print is dead.
-    const auto term = classify_walk(rpn, "", "Sum");
+    // Without a loop nothing becomes a Poly, so the exponent branch that reads loop->kind is
+    // unreachable.
+    bool reads = false;
+    const auto term = classify_walk(rpn, nullptr, reads, false);
     if (!term || term->kind != ClosedTerm::Kind::Const)
         return std::nullopt;
     return term->c;
@@ -1304,8 +1176,8 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
             return s.coeff == 0 ? std::optional<CppRat>(CppRat(0)) : std::nullopt;
         // Otherwise pi to the first power and nothing else: then the coefficient counts half
         // turns.
-        if (s.n_syms != 1 || s.real != 1.0 || s.syms[0].exp != 1 ||
-            s.syms[0].id != const_sym(consts::ConstId::Pi))
+        if (s.n_syms != 1 || s.real || s.syms.front().exp != 1 ||
+            s.syms.front().id != const_sym(consts::ConstId::Pi))
             return std::nullopt;
         return s.coeff;
     }
@@ -1319,13 +1191,14 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
 std::optional<Value> try_closed_form(
     LatexKind kind,
     std::span<const Token> rpn,
-    std::string_view var,
+    char var,
     const BigInt &first,
     const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const std::string_view op = kind == LatexKind::Prod ? "Product" : "Sum";
-    const auto term = classify_walk(rpn, var, op);
+    const Loop loop{kind, var, &calc, unit};
+    bool reads = false;
+    const auto term = classify_walk(rpn, &loop, reads, false);
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric
         // formula for c*r^n. Anything else declines, and the caller brute-forces.
@@ -1333,17 +1206,27 @@ std::optional<Value> try_closed_form(
             return std::nullopt;
         if (term->kind == ClosedTerm::Kind::Geo) {
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
-            if (!scalar_is_rational(term->r))
-                return geometric_sum_real(term->c, term->r, first, last, calc, unit);
+            if (!scalar_is_rational(term->r)) {
+                const Value ratio = scalar_eval(term->r);
+                if (ratio == Value{1.0} || ratio == Value{BigReal(1)})
+                    return std::nullopt;
+                return geometric_sum(scalar_eval(term->c), ratio, first, last, calc, unit);
+            }
             // The ratio drives the exact formula; the coefficient's symbols factor out of the
             // sum, so they are resolved once and applied to the finished value.
-            const Value exact = geometric_sum_exact(term->c.coeff, term->r.coeff, first, last);
+            const Value exact = geometric_sum(
+                value_from_big_rational(term->c.coeff),
+                value_from_big_rational(term->r.coeff),
+                first,
+                last,
+                calc,
+                unit);
             return with_symbols(exact, term->c, calc, unit);
         }
         if (term->kind == ClosedTerm::Kind::Trig) {
-            if (auto periodic = periodic_trig_sum(*term, var, op, first, last, calc, unit))
+            if (auto periodic = periodic_trig_sum(*term, first, last, calc, unit))
                 return periodic;
-            return trig_sum(*term, var, op, first, last, calc, unit);
+            return trig_sum(*term, first, last, calc, unit);
         }
         const std::vector<Scalar> coeffs =
             term->kind == ClosedTerm::Kind::Const ? std::vector<Scalar>{term->c} : term->poly;
@@ -1387,7 +1270,7 @@ std::optional<Value> try_closed_form(
         const auto count = tcalc::int64_of(BigInt(last - first + 1));
         if (!count)
             throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-        // E is exactly what P1's polynomial closed form already computes. It is quadratic in the
+        // E is what the polynomial sum already computes. It is quadratic in the
         // range, so it overflows int64 long before first/last do; faulhaber_sum computes it in
         // exact CppRat, so nothing overflows on the way there -- the check belongs at conversion.
         const CppRat exp_sum = faulhaber_sum({CppRat(0), CppRat(1)}, first, last);
@@ -1395,9 +1278,14 @@ std::optional<Value> try_closed_form(
         const auto e = tcalc::int64_of(exp_num);
         if (!e)
             throw CalculatorError(errmsg::iterated_range_too_large("Product"), ErrorKind::Invalid);
-        // Built from the calculator's own ops -- the same ones the brute loop itself uses -- so
-        // the result lands in whatever arm (Rational/double/BigReal) brute would have, by
-        // construction, not by a second hand-matched exactness threshold.
+        // Within the integers' bound the product is computed as one fraction, since it can cancel
+        // into a whole number ((1/2) 2^n) that the two powers below would round.
+        if (BigInt(*count) * rat_bitlen(term->c.coeff) +
+                boost::multiprecision::abs(exp_num) * rat_bitlen(term->r.coeff) <=
+            kMaxIntBits)
+            return value_from_big_rational(
+                rat_pow(term->c.coeff, *count) * rat_pow(term->r.coeff, *e));
+        // Past it, the calculator's own ops, the ones the brute loop uses, pick the arm.
         const Value pow_c =
             apply(calc, OpId::Pow, {value_from_big_rational(term->c.coeff), Value{*count}}, unit);
         const Value pow_r =
