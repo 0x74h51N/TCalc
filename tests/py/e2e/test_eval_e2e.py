@@ -334,6 +334,30 @@ def _eval(expr: str) -> object:
         param("1e16!", "BigReal", "e+155657055180967490", id="factorial-bigreal-huge"),
         param("1e17!", "BigReal", "inf", id="factorial-overflows-to-inf"),
         param("e^{10^{20}}", "BigReal", "inf", id="e-pow-overflows-to-inf"),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} 2^{n}",
+            "BigReal",
+            "inf",
+            id="closed-geometric-two-infinite-powers",
+        ),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} (-2)^{n}",
+            "BigReal",
+            "-inf",
+            id="closed-geometric-infinite-powers-of-two-signs",
+        ),
+        param(
+            "\\sum_{n=-9223372036854775807}^{-9223372036854775806} (1/2)^{n}",
+            "BigReal",
+            "inf",
+            id="closed-geometric-infinite-powers-of-a-fraction",
+        ),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} -3*2^{n}",
+            "BigReal",
+            "-inf",
+            id="closed-geometric-infinite-powers-below-zero",
+        ),
         param("10^309 + e", "BigReal", "e+309", id="bigreal-promotes-e"),
         # A whole literal is the integer it writes (#352), so its mod is exact.
         param("mod(93e0,3)", "Rational", "0", id="mod-exact-division-of-scientific-integer"),

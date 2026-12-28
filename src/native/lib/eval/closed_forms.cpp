@@ -838,6 +838,8 @@ Value geometric_sum(
     };
     const Value first = op(OpId::Pow, r, tcalc::to_value(a));
     const Value last = op(OpId::Pow, r, tcalc::to_value(b));
+    if (const auto *big = std::get_if<BigReal>(&last); big != nullptr && isinf(*big))
+        return op(OpId::Mul, c, last); // first can be infinite too, and their difference is nan
     const Value span = op(OpId::Sub, op(OpId::Mul, r, last), first);
     const Value sum = op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
     return op(OpId::Add, Value{Rational(0)}, sum); // the loop's own start, so its arm
