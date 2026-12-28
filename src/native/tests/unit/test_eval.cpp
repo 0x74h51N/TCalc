@@ -2929,8 +2929,8 @@ void unit_eval(TestContext &ctx) {
             "\\sum_{n=1}^{3} (n +)", "Pop operand, not operand in stack.", ErrorKind::Malformed);
     });
 
-    // Each inner sum has a closed form that evaluates its constant part from a row it frees; with
-    // the row tables on there, sqrt(3+4) read the row of sqrt(2+1) and the last case gave
+    // Each inner sum has a closed form that evaluates its constant part with the outer loop's row
+    // tables on. A row freed there gave sqrt(3+4) the row of sqrt(2+1), and the last case
     // 5.982365894647673.
     const std::vector<UnitEvalCase> iterated_closed_inner_cases = {
         {.id = "closed-form inner sums in a brute outer body",

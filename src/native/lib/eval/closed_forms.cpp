@@ -247,9 +247,9 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
     return q;
 }
 
-// The single inner token span of a group, or nullopt if it is not a one-element open paren.
+// The single inner token span of a group, or nullopt if it has not one element.
 std::optional<std::span<const Token>> paren_element(const parser::ParenToken &p) {
-    if (!p.has_open || p.elements.size() != 1)
+    if (p.elements.size() != 1)
         return std::nullopt;
     return parser::element_tokens(p.elements.front());
 }
@@ -479,10 +479,8 @@ std::optional<CppRat> affine_pow(const CppRat &c, const CppRat &e, LatexKind kin
                              // raises the calc's own math error for whichever n hits it, if any
     const BigInt mag = boost::multiprecision::abs(e_num);
     const int base_bits = rat_bitlen(*root); // <= 1 iff root is 0, 1, or -1: e^this never grows
-    if (base_bits > 1 && BigInt(base_bits) * mag > BigInt(kMaxRatioBits))
-        throw CalculatorError(
-            errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
-    if (mag > BigInt(std::numeric_limits<std::int64_t>::max()))
+    if ((base_bits > 1 && BigInt(base_bits) * mag > BigInt(kMaxRatioBits)) ||
+        mag > BigInt(std::numeric_limits<std::int64_t>::max()))
         throw CalculatorError(
             errmsg::iterated_range_too_large(iterated_op_name(kind)), ErrorKind::Invalid);
     const auto e_i64 = mag.convert_to<std::int64_t>();
@@ -626,9 +624,10 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
         std::size_t begin = i;
         std::optional<ClosedTerm> t; // left empty by a part with no rule below
         bool part_reads = false;
+        std::vector<Token> scratch;
         const auto walk = [&](std::span<const Token> row, bool only_look) {
             return only_look ? classify_walk(row, loop, part_reads, true)
-                             : classify_walk(shunting_yard(row), loop, part_reads, false);
+                             : classify_walk(rpn_of(row, scratch), loop, part_reads, false);
         };
         const auto look_into = [&](const std::vector<parser::ParenElement> &elements) {
             for (const auto &element : elements)
@@ -639,7 +638,8 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
         // Rational when it is one, otherwise a symbol (pi, a double-bound variable).
         case TokenKind::Number:
         case TokenKind::Const:
-            t = token_term(tok);
+            if (!look)
+                t = token_term(tok);
             break;
         // The bound variable is the polynomial n = [0,1]; any other letter is a loop constant.
         case TokenKind::Char:
@@ -649,6 +649,8 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
             break;
         // A group: recurse into its single element and push the sub-body's term.
         case TokenKind::Paren:
+            if (!std::get<parser::ParenToken>(tok.data).has_open)
+                continue; // the evaluator skips a stray close too
             if (const auto inner = paren_element(std::get<parser::ParenToken>(tok.data)))
                 t = walk(*inner, look);
             else
@@ -722,8 +724,7 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
                 return std::nullopt;
             continue;
         }
-        // A sum or a logarithm with a base reads the operand after it.
-        const std::size_t end = i + (ends_operand(tok) || tok.kind == TokenKind::Op ? 1 : 2);
+        const std::size_t end = i + (takes_next_term(tok) ? 2 : 1);
         if (!t && end <= rpn.size()) {
             walk(rpn.subspan(i + 1, end - i - 1), true);
             if (!part_reads)

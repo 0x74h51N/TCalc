@@ -1913,6 +1913,24 @@ def _eval(expr: str) -> object:
             -15461.9878717550,
             id="geo-real-root-coefficient",
         ),
+        param("\\sum_{n=1}^{3} n*ln(2", "float", 4.1588830833596715, id="closed-sum-unclosed-call"),
+        param("\\sum_{n=1}^{3} (2+ln(3", "float", 9.29583686600433, id="closed-sum-unclosed-paren"),
+        param("\\sum_{n=1}^{3} (n*2))", "Rational", "12", id="closed-sum-stray-close"),
+        param(
+            "\\sum_{n=1}^{3} sin(n*√(2", "float", 0.4041554338768442, id="closed-trig-unclosed-root"
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*√(2))",
+            "float",
+            8.485281374238571,
+            id="closed-sum-stray-close-after-a-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{3} n*ln(2", "float", 1.9981479119335765, id="closed-prod-unclosed-call"
+        ),
+        param(
+            "\\prod_{n=1}^{3} ln(2))", "float", 0.33302465198892944, id="closed-prod-stray-close"
+        ),
     ],
 )
 def test_native_eval_golden(expr: str, expected_type: str, expected_value: object) -> None:
@@ -2079,6 +2097,25 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("e^{[1, 2]}", "unsupported operand type for exp", id="e-pow-list-names-exp"),
         param("(e)⌄([1, 2])", "unsupported operand type for exp", id="e-root-list-names-exp"),
         param("\\sum_{n=1}^{3} !", "Pop operand", id="closed-sum-factorial-of-nothing"),
+        param(
+            "\\sum_{n=1}^{3} max(u, 1e99999999999999999999)",
+            "undefined variable u",
+            id="closed-sum-first-error-in-a-call",
+        ),
+        param("sin(ln(0) + 1e99999999999999999999)", "Math error", id="trig-argument-first-error"),
+        param(
+            "\\sum_{n=1}^{3} sin(ln(0) + €)",
+            "Math error",
+            id="trig-argument-error-before-a-stray-sign",
+        ),
+        param(
+            "sin(() + 1e99999999999999999999)", "empty Point", id="trig-argument-empty-point-first"
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*[1,2",
+            "unsupported operand type for mul",
+            id="closed-sum-unclosed-list",
+        ),
         param("(e)⌄(0)", "Math error", id="e-root-zero-degree-math-error"),
         param("(e)⌄(0i)", "Math error", id="e-root-complex-zero-degree-math-error"),
         # A paren of other than one element matches no log base, so the base reports its own error.

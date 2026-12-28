@@ -40,8 +40,9 @@ constexpr std::string_view iterated_op_name(parser::LatexKind kind) {
     return kind == parser::LatexKind::Sum ? "Sum" : "Product";
 }
 
-/// Whether a token completes an operand; a sum or a logarithm with a base reads the next one.
-bool ends_operand(const parser::Token &t);
+/// Whether a token reads the next one: a sum or product its body, a logarithm with a base its
+/// value.
+bool takes_next_term(const parser::Token &t);
 
 /// Lets a brute loop shunt each row once instead of on every step.
 std::span<const parser::Token>

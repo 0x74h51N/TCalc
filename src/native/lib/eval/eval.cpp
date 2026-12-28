@@ -880,18 +880,23 @@ Value eval_op(OpId id, std::vector<Value> &stack, const Calculator &c, Calculato
 
 } // namespace
 
+bool takes_next_term(const Token &t) {
+    if (t.kind != TokenKind::Latex)
+        return false;
+    if (parser::is_iterated(std::get<parser::LatexToken>(t.data).kind))
+        return true;
+    const auto scripted = parser::scripted_op(t);
+    return scripted && scripted->id == OpId::Log;
+}
+
+namespace {
+
 /// A token that completes an operand: a following +/- is binary, and an implicit
 /// multiplication may be inserted after it. Shared by the implicit-mult rule and the
 /// iterated-body terminator.
 bool ends_operand(const Token &t) {
-    if (t.kind == TokenKind::Latex) {
-        // An iterated op takes the term after it, and so does a logarithm carrying its base,
-        // so neither closes an operand no implicit multiplication may follow.
-        if (parser::is_iterated(std::get<parser::LatexToken>(t.data).kind))
-            return false;
-        const auto scripted = parser::scripted_op(t);
-        return !scripted || scripted->id != OpId::Log;
-    }
+    if (t.kind == TokenKind::Latex)
+        return !takes_next_term(t); // no implicit multiplication before the term it takes
     if (t.kind == TokenKind::Number || t.kind == TokenKind::Char || t.kind == TokenKind::Const)
         return true;
     if (t.kind == TokenKind::Paren)
@@ -902,8 +907,6 @@ bool ends_operand(const Token &t) {
         return ops::op_spec(std::get<parser::OpToken>(t.data).op_id)->arity == ops::Arity::Postfix;
     return false;
 }
-
-namespace {
 
 /// Add's precedence: an iterated body keeps everything that binds tighter than this.
 inline constexpr ops::Precedence kIteratedBodyPrecedence = ops::op_spec(OpId::Add)->precedence;
@@ -996,7 +999,7 @@ LoopTables *&loop_tables() {
     return tables;
 }
 
-/// Puts the prior tables back on exit, a throw included, for nested loops and try_closed_form.
+/// Puts the prior tables back on exit, a throw included, for the loop outside.
 class TablesScope {
   public:
     explicit TablesScope(LoopTables *tables)
@@ -1039,19 +1042,16 @@ Value iterate(
     // and shared by the closed-form matcher below.
     std::vector<Token> scratch;
     const std::span<const Token> rpn = rpn_of(body, scratch);
+    // A loop inside another keeps its rows in the outer one's tables, so each is shunted once.
+    LoopTables tables;
+    const TablesScope on(loop_tables() != nullptr ? loop_tables() : &tables);
     // The closed-form matcher is checked once here, before the loop (not per iteration).
     // A benchmark can force the brute path by turning it off; production leaves it on.
-    {
-        // try_closed_form evaluates rows it frees, whose addresses a later row can take.
-        const TablesScope off(nullptr);
-        if (closed_forms_enabled())
-            if (auto closed = try_closed_form(tok.kind, rpn, var.front(), first, last, c, unit)) {
-                closed_form_taken_flag() = true;
-                return *closed; // O(1) for a polynomial sum, exempt from any range limit
-            }
-    }
-    LoopTables tables;
-    const TablesScope on(&tables);
+    if (closed_forms_enabled())
+        if (auto closed = try_closed_form(tok.kind, rpn, var.front(), first, last, c, unit)) {
+            closed_form_taken_flag() = true;
+            return *closed; // O(1) for a polynomial sum, exempt from any range limit
+        }
 
     // The loop variable is a transient local bind: remember the caller's binding and put
     // it back on every exit, so a sum never leaks its index.
