@@ -107,6 +107,8 @@ BigInt whole_of(const BigReal &x) {
 }
 
 std::optional<BigInt> whole_magnitude(const BigReal &x) {
+    if (past_exact_digits(x))
+        throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
     const BigReal n = snap_integer(x);
     return whole(n) ? std::optional(whole_of(n)) : std::nullopt;
 }
@@ -135,8 +137,6 @@ BigInt whole_operand(double d, const char *name) {
 /// Past 10^72 (an infinity too) the integer may be a rounded one: its gcd is the multiprecision
 /// mode's (#275).
 BigInt whole_operand(const BigReal &b, const char *name) {
-    if (past_exact_digits(b))
-        throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
     const auto n = whole_magnitude(b);
     if (!n)
         throw CalculatorError(tcalc::errmsg::integers_only(name).c_str());

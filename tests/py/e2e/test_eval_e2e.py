@@ -1907,10 +1907,22 @@ def _eval(expr: str) -> object:
         ),
         param("1.5e3", "Rational", "1500", id="literal-dotted-within-int64-stays-rational"),
         param("1e-1", "float", 0.1, id="literal-negative-exponent-is-a-double"),
+        param(
+            "\\sum_{n=0}^{9} e^{-10^{19}*n}",
+            "float",
+            1.0,
+            id="closed-geometric-exponent-past-int64",
+        ),
         param("\\sum_{n=1}^{10^{13}} ln(1)*n", "float", 0.0, id="closed-sum-zero-double-first"),
         param("\\sum_{n=1}^{10^{13}} n*ln(1)", "float", 0.0, id="closed-sum-zero-double-last"),
         param(
             "\\sum_{n=1}^{10^{13}} ln(1)*n/sqrt(3)", "float", 0.0, id="closed-sum-zero-double-over"
+        ),
+        param(
+            "\\sum_{n=1}^{3} ln(1)/((1e-1*n-3e-1)*(1e-1*n-4*1e-1)*(1e-1*n-7e-1))",
+            "float",
+            0.0,
+            id="closed-sum-zero-double-over-a-divisor-rounded-to-zero",
         ),
         param(
             "\\sum_{n=10^{20}}^{10^{20}+2} sin(√(2)/10^{15}*n)",
@@ -2278,6 +2290,11 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
             id="closed-sum-first-error-in-a-call",
         ),
         param("\\sum_{n=1}^{3} (ln(0)+u)", "Math error", id="closed-sum-first-error-in-a-row"),
+        param(
+            "(\\sum_{n=1}^{3} ln(1)/(n-5))+n",
+            "undefined variable n",
+            id="closed-sum-leaves-its-variable-unset",
+        ),
         param("\\sum_{n=1}^{3} (ln(0)+u*n)", "Math error", id="closed-sum-first-error-of-two"),
         param("sin(ln(0) + 1e99999999999999999999)", "Math error", id="trig-argument-first-error"),
         param(
@@ -2616,7 +2633,6 @@ def test_geometric_sum_past_double(expr: str, expected: str) -> None:
         param("10^{5000}", "1e5000", id="power-of-ten-past-the-bound-stays-bigreal"),
         param("1e5000", "1e5000", id="literal-past-the-bound-stays-bigreal"),
         param("mod(2^{300},2^{100}+1)", str(2**100), id="mod-power-by-bigint-sum"),
-        param("\\sum_{n=0}^{9} e^{-10^{19}*n}", "1", id="closed-geometric-exponent-past-int64"),
         param(
             "\\sum_{n=1}^{3} (√(2))^{n}*e^{-n*10^{19}}", "0", id="closed-geometric-double-by-a-tiny"
         ),
@@ -2892,16 +2908,19 @@ E_POWER_BIG_CASES = [
         "closed-geometric-exact-by-nearly-one",
     ),
     BigExpCase(
+        "\\sum_{n=1}^{3} e^{n/10^{400}}", "3", "1e-50", "closed-geometric-ratio-of-nearly-one"
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{3} (-10^{20})^{n}*e^{n}",
+        "-20085536923187667740854639093592411394715875392131245970770667.1027404626711008781776886",
+        "1e-15",
+        "closed-geometric-negative-ratio-past-int64",
+    ),
+    BigExpCase(
         "\\sum_{n=1}^{20} 3^{n}*e^{n/10^{20}}",
         "5230176600.0000000010198844373000000000996348642585000000065004557435900000003185831322",
         "1e-45",
         "closed-geometric-exact-by-e",
-    ),
-    BigExpCase(
-        "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
-        "9999999999999999.7499999999999999958333333333333337673611",
-        "1e-16",
-        "closed-geometric-ratio-that-nearly-cancels",
     ),
     BigExpCase("e^{1e-400i}", "1", "1e-50", "e-pow-tiny-imaginary", "1e-400"),
     BigExpCase(
@@ -3337,6 +3356,15 @@ ROOT_CASES = [
         1,
         "closed-geometric-ratio-near-one",
         rel=1e-15,
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin(n+353)", -6.271848061755967e-05, 2, "closed-trig-middle-near-a-zero"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
+        1e16,
+        1,
+        "closed-geometric-ratio-that-nearly-cancels",
     ),
     RootCase(
         "\\sum_{n=1}^{1000} e^{n/10^{10}}",
@@ -4006,6 +4034,23 @@ def test_iterated_real_values(expr: str, expected: float) -> None:
         ),
         param(
             "\\sum_{n=1}^{10^{30}} ln(1)/(n-10^{25})", id="sum-zero-double-over-a-zero-past-int64"
+        ),
+        param(
+            "\\sum_{n=1}^{3} ln(1)/((n-√(2))*(n-2))", id="sum-zero-double-over-a-rounded-divisor"
+        ),
+        param(
+            "\\sum_{n=1}^{4} sin((n-√(3))*(n-3)/((n-√(3))*(n-3)))",
+            id="sum-rounded-divisor-in-an-angle",
+        ),
+        param("\\sum_{n=1}^{9} ln(1)/(n-5)^{2}", id="sum-zero-divisor-that-keeps-its-sign"),
+        param(
+            "\\sum_{n=10^{17}+3}^{10^{17}+6} ln(1)/(1e-1*n-1e16)",
+            id="sum-divisor-that-rounds-to-zero",
+        ),
+        param("\\sum_{n=-4}^{2} ln(1)/((n+2)*(n-5))", id="sum-zero-divisor-as-its-sign-falls"),
+        param(
+            "\\sum_{n=0}^{9} ln(1)/((1e-1*n-3e-1)*(n-4)*(n-5))",
+            id="sum-zero-divisor-beside-a-rounded-zero",
         ),
     ],
 )

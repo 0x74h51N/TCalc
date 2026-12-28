@@ -68,8 +68,11 @@ inline Scalar scalar_rational(const CppRat &c) {
 
 Value value_from_big_rational(const CppRat &r);
 
-/// One step on two reals as the evaluator takes it, so a real leaves double where it does. These
-/// ops read no angle unit.
+/// One step on reals as the evaluator takes it, so a real leaves double where it does. These ops
+/// read no angle unit.
+inline Value real_op(ops::OpId id, const Value &a) {
+    return apply(Calculator{}, id, {a}, Calculator::AngleUnit::RAD);
+}
 inline Value real_op(ops::OpId id, const Value &a, const Value &b) {
     return apply(Calculator{}, id, {a, b}, Calculator::AngleUnit::RAD);
 }

@@ -489,7 +489,7 @@ std::optional<CppRat> exact_divisor(const Value &d) {
         std::fabs(*x) < static_cast<double>(kExactIntLimit))
         return CppRat(static_cast<std::int64_t>(*x));
     const auto *b = std::get_if<BigReal>(&d);
-    if (b == nullptr || calc_detail::past_exact_digits(*b))
+    if (b == nullptr)
         return std::nullopt;
     const auto n = calc_detail::whole_magnitude(*b);
     return n ? std::optional(CppRat(*n)) : std::nullopt;
