@@ -34,7 +34,7 @@ Today one function serves exact ratios and rounded ones. The exact ones keep it:
 
 - The largest term goes out front, so two huge powers are never subtracted. Which term that is comes from the logarithm of the ratio: `e^{1/10^{18}}` rounds to 1 and still grows.
 - What is left is `1 + q + ... + q^{N-1}` with `|q|` at most 1, `(1 - q^{N})/(1 - q)`. `expm1` of the logarithm keeps the digits of both differences when q is near 1. A logarithm of 0 is N terms of 1, or 0 or 1 for a ratio of -1.
-- It is computed in double, or in BigReal when the front is a BigReal and the ratio is not a double. In BigReal the logarithm of an exact ratio is taken in BigReal too: a double one leaves 17 digits (`3^{n}*e^{n/10^{400}}`). An exponent that is a BigReal has a BigReal logarithm from the start.
+- It is computed in BigReal, from the number a double ratio holds and not from the decimal it prints as (`(1+1e-10)^{n}`). A front that is a double takes it as a double, so the sum shows no digits its terms do not have. The sign of the ratio is read from the same BigReal, so a negative whole ratio past int64 is negative too (`(-10^{20})^{n}*e^{n}`).
 
 A power of e keeps its exponent: the ratio of a geometric term is `r*e^{k}`, and `k` is kept in `ClosedTerm::poly`, which a geometric term leaves empty today and a sine already uses for its argument. Products and quotients of two such terms add and subtract it, and each power goes through `exp`, as in the loop.
 
@@ -44,7 +44,7 @@ An exact ratio whose last power is infinite gives that power times the coefficie
 
 ### 3. A whole limit in BigReal (#363)
 
-For a BigReal limit `require_integer` asks two things in turn. Past the 72 digits a BigReal holds (`past_exact_digits`) nothing says whether it is whole, `10^{100}/3` for one, and it raises "needs multiprecision mode", as gcd and the others do; `10^{4933}`, past the integers' bound, is such a value too. A whole one becomes an integer through `whole_of`. A limit that is not whole keeps its message. There is no check of how large a limit is: a loop that cannot finish ends at the deadline.
+For a BigReal limit `require_integer` asks `whole_magnitude`. Past the 72 digits a BigReal holds (`past_exact_digits`) nothing says whether it is whole, `10^{100}/3` for one, and `whole_magnitude` raises "needs multiprecision mode", as gcd and the others do; `10^{4933}`, past the integers' bound, is such a value too. A whole one becomes an integer through `whole_of`. A limit that is not whole keeps its message. There is no check of how large a limit is: a loop that cannot finish ends at the deadline.
 
 ### 4. A period that sums to exactly 0 (#366)
 

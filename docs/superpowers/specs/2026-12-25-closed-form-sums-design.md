@@ -67,19 +67,20 @@ With `look` set, a number and a constant are not read. The evaluator meets their
 
 ### 4. Each row is shunted once
 
-`classify_walk` takes nested rows from `rpn_of`. The row tables are on while the closed form is tried, and an inner loop uses the tables of the loop around it. No row the closed form reads is freed any more, so the scope that turned the tables off goes. That scope was there because a freed row's address could be taken by a later one.
+`classify_walk` takes nested rows from `rpn_of`. The row tables are on while the closed form is tried, and each loop has its own. A row of one token is read where it stands. No row the closed form reads is freed while it is tried any more, so the scope that turned the tables off goes. That scope was there because a freed row's address could be taken by a later one.
 
 ### 5. Zeros and divisors
 
 - `ct_geo` keeps the zero it was given, with its type.
 - `poly_div_exact` keeps the zero it was given too.
-- `hides_zero` answers whether a divisor is zero at an n of the range, for a divisor of any degree and a range of any size. Between two turns of `p(n+1) - p(n)` a polynomial only rises or only falls, so the n where it changes sign are found by halving, degree by degree (`sign_changes`). The search stays within the bound of the zeros, 1 + the largest coefficient over the leading one, and stops at the time limit.
-- Where a quotient that divides evenly hides such an n, in an angle or under an inexact zero, the sum is a Math error. It is raised after the whole body is read, so an error the loop meets first still comes first: `sin((n-2)/(n-2)+u)` says "undefined variable u".
+- `note_zeros` notes every n of the range at which a divisor can be zero, for a divisor of any degree and a range of any size. Between two n where `p(n+1) - p(n)` changes sign a polynomial only rises or only falls, so the n where it changes sign itself are found by halving, degree by degree (`sign_changes`). The search stays within the bound of the zeros, 1 + the largest coefficient over the leading one, and stops at the time limit.
+- The polynomial does not say whether such an n is a zero: `√(2)` and `1e-1` leave its coefficients rounded. The evaluator does. Where a quotient that divides evenly can hide one, in an angle or under an inexact zero, the body is evaluated at the noted n and the n beside them, and a division by zero there is the loop's own Math error. This happens after the whole body is read, so an error the loop meets first still comes first: `sin((n-2)/(n-2)+u)` says "undefined variable u".
 - A body with exact terms keeps its removable singularities, which the roadmap lists: `(n-2)/(n-2)` is 1 at 2 and `0/(n-2)` is 0.
 
 ### 6. Angles and types
 
 - A double slope or phase raises "needs multiprecision mode" where the angle reaches $2^{53}$ (`require_angle_digits`). The limit is on the angle, not on n, so a small slope past int64 has an answer. A sum with no sine or cosine and a slope that is exact have no such limit.
+- `trig_sum` has one formula for every slope. `trig_at` adds two exact angles exactly and joins any other pair by the angle-sum identity.
 - `geometric_sum` adds its result to the loop's own Rational `0`.
 
 ### 7. Products past six symbols
