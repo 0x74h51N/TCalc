@@ -202,15 +202,12 @@ Poly poly_add(const Poly &a, const Poly &b, int sign) {
 // coefficient vectors, so a[ia]*b[ib] accumulates at r[ia+ib]. That is why powers use it too.
 //
 // See: https://en.wikipedia.org/wiki/Cauchy_product
-std::optional<Poly> poly_mul(const Poly &a, const Poly &b) {
+Poly poly_mul(const Poly &a, const Poly &b) {
     Poly r(a.size() + b.size() - 1, scalar_zero());     // degree(a*b) = degree a + degree b
     for (std::size_t ia = 0; ia < a.size(); ++ia)       // every term of a
         for (std::size_t ib = 0; ib < b.size(); ++ib) { // times every term of b
-            const auto m = scalar_mul(a[ia], b[ib]);
-            if (!m)
-                return std::nullopt;
-            Scalar &sum = r.at(ia + ib); // accumulate at degree ia+ib
-            sum = scalar_add(sum, *m, 1);
+            Scalar &sum = r.at(ia + ib);                // accumulate at degree ia+ib
+            sum = scalar_add(sum, scalar_mul(a[ia], b[ib]), 1);
         }
     trim(r);
     return r;
@@ -229,16 +226,10 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
                    : std::nullopt;
     Poly q(a.size() - db, scalar_zero());
     for (std::size_t k = q.size(); k-- > 0;) {
-        const auto coeff = scalar_div(a[k + db], b[db]); // cancel the current leading term of a
-        if (!coeff)
-            return std::nullopt;
-        q[k] = *coeff;
-        for (std::size_t j = 0; j <= db; ++j) { // subtract coeff * x^k * b
-            const auto m = scalar_mul(*coeff, b[j]);
-            if (!m)
-                return std::nullopt;
+        q[k] = scalar_div(a[k + db], b[db]);    // cancel the current leading term of a
+        for (std::size_t j = 0; j <= db; ++j) { // subtract q[k] * x^k * b
             Scalar &rest = a.at(k + j);
-            rest = scalar_add(rest, *m, -1);
+            rest = scalar_add(rest, scalar_mul(q[k], b[j]), -1);
         }
     }
     trim(a); // what remains below degree db is the remainder
@@ -374,10 +365,7 @@ std::optional<ClosedTerm> ct_mul(const ClosedTerm &a, const ClosedTerm &b) {
         const ClosedTerm &other = a_is_trig ? b : a;
         if (other.kind == ClosedTerm::Kind::Const) {
             ClosedTerm t = a_is_trig ? a : b;
-            const auto c = scalar_mul(t.c, other.c);
-            if (!c)
-                return std::nullopt;
-            t.c = *c;
+            t.c = scalar_mul(t.c, other.c);
             return t;
         }
         return std::nullopt; // trig*trig, trig*poly, trig*geo: no single closed term
@@ -386,22 +374,16 @@ std::optional<ClosedTerm> ct_mul(const ClosedTerm &a, const ClosedTerm &b) {
         if (a.kind == ClosedTerm::Kind::Poly || b.kind == ClosedTerm::Kind::Poly)
             return std::nullopt;
         // (c_a r_a^n)(c_b r_b^n) = (c_a c_b)(r_a r_b)^n.
-        const auto c = scalar_mul(a.c, b.c);
-        const auto r = scalar_mul(ct_base(a), ct_base(b));
-        if (!c || !r)
-            return std::nullopt;
-        return ct_geo(*c, *r);
+        return ct_geo(scalar_mul(a.c, b.c), scalar_mul(ct_base(a), ct_base(b)));
     }
     const auto pa = ct_poly_view(a);
     const auto pb = ct_poly_view(b);
     if (!pa || !pb)
         return std::nullopt; // unreachable here (neither is Geo), but keeps the access checked
     auto r = poly_mul(*pa, *pb);
-    if (!r)
+    if (r.size() > kMaxDegree + 1)
         return std::nullopt;
-    if (r->size() > kMaxDegree + 1)
-        return std::nullopt;
-    return ct_from_poly(std::move(*r));
+    return ct_from_poly(std::move(r));
 }
 
 // a / b. The divisor must be var-free (a Const, scaling) or geometric (Geo/Geo, Const/Geo).
@@ -410,11 +392,8 @@ std::optional<ClosedTerm> ct_div(const ClosedTerm &a, const ClosedTerm &b) {
         if (a.kind == ClosedTerm::Kind::Trig && b.kind == ClosedTerm::Kind::Const) {
             if (scalar_is_zero(b.c))
                 calc_detail::math_error();
-            const auto c = scalar_div(a.c, b.c);
-            if (!c)
-                return std::nullopt;
             ClosedTerm t = a;
-            t.c = *c;
+            t.c = scalar_div(a.c, b.c);
             return t;
         }
         return std::nullopt;
@@ -434,21 +413,13 @@ std::optional<ClosedTerm> ct_div(const ClosedTerm &a, const ClosedTerm &b) {
         calc_detail::math_error(); // var-free zero divisor always errors
     if (b.kind == ClosedTerm::Kind::Const && a.kind == ClosedTerm::Kind::Poly) {
         Poly r = a.poly; // polynomial / constant: scale each coefficient
-        for (auto &co : r) {
-            const auto q = scalar_div(co, b.c);
-            if (!q)
-                return std::nullopt;
-            co = *q;
-        }
+        for (auto &co : r)
+            co = scalar_div(co, b.c);
         return ct_from_poly(std::move(r));
     }
     if (a.kind == ClosedTerm::Kind::Poly)
         return std::nullopt; // polynomial / geometric
-    const auto c = scalar_div(a.c, b.c);
-    const auto r = scalar_div(ct_base(a), ct_base(b));
-    if (!c || !r)
-        return std::nullopt;
-    return ct_geo(*c, *r);
+    return ct_geo(scalar_div(a.c, b.c), scalar_div(ct_base(a), ct_base(b)));
 }
 
 // Size bound for c^e inside an affine exponent (G1). Mirrors the var-free product's own cap

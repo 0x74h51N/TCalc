@@ -3023,10 +3023,10 @@ void unit_eval(TestContext &ctx) {
              .expected = scaled(CppRat(0), pi)},
             {.id = "two symbols take two slots",
              .input = {pi, e, '*'},
-             .expected = tcalc::eval::scalar_mul(sym(ConstId::Pi, 1), sym(ConstId::EulerNumber, 1))
-                             .value()},
+             .expected =
+                 tcalc::eval::scalar_mul(sym(ConstId::Pi, 1), sym(ConstId::EulerNumber, 1))},
             {.id = "a symbol divides back out of a product",
-             .input = {tcalc::eval::scalar_mul(pi, e).value(), e, '/'},
+             .input = {tcalc::eval::scalar_mul(pi, e), e, '/'},
              .expected = pi},
         };
 
@@ -3038,8 +3038,7 @@ void unit_eval(TestContext &ctx) {
                                      ? tcalc::eval::scalar_div(tc.input.lhs, tc.input.rhs)
                                      : tcalc::eval::scalar_add(
                                            tc.input.lhs, tc.input.rhs, tc.input.op == '+' ? 1 : -1);
-                EXPECT_EQ(ctx, got.has_value(), true);
-                EXPECT_EQ(ctx, tcalc::eval::scalar_equal(*got, tc.expected), true);
+                EXPECT_EQ(ctx, tcalc::eval::scalar_equal(got, tc.expected), true);
             });
         }
 
@@ -3047,10 +3046,7 @@ void unit_eval(TestContext &ctx) {
         test_detail::with_case(ctx, "scalar :: predicates and the opaque fall-back", [&] {
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(two), true);
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(pi), false);
-            EXPECT_EQ(
-                ctx,
-                tcalc::eval::scalar_is_rational(tcalc::eval::scalar_div(pi, pi).value()),
-                true);
+            EXPECT_EQ(ctx, tcalc::eval::scalar_is_rational(tcalc::eval::scalar_div(pi, pi)), true);
             EXPECT_EQ(ctx, tcalc::eval::scalar_is_zero(tcalc::eval::scalar_add(pi, pi, -1)), true);
             // Unlike terms leave the symbolic world; the value survives, the identity does not.
             const Scalar sum = tcalc::eval::scalar_add(two, pi, 1);
@@ -3838,6 +3834,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "polynomial that n cancels in", .input = "sin(mod(n-n+7,5)*n)", .expected = false},
         {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = true},
         {.id = "complex constant", .input = "sin(√(-2)*n)", .expected = false},
+        {.id = "more constants than a scalar's slots",
+         .input = "sin(n*π*e*φ*τ*c*h*G*10^{35})",
+         .expected = true},
+        {.id = "more constants than a scalar's slots, on the left",
+         .input = "sin((π*e*φ*τ)*(c*h*G*n)*10^{35})",
+         .expected = true},
     };
     for (const auto &tc : constant_part_cases) {
         test_detail::with_case(ctx, std::string("constant part :: ") + tc.id, [&] {
@@ -3870,7 +3872,7 @@ void unit_eval(TestContext &ctx) {
     });
 
     // kMaxSyms == 6: a trig or geo term times 7 distinct constants overflows the slot on
-    // the 7th, in ct_mul or ct_div, and the sum declines to brute.
+    // the 7th, in ct_mul or ct_div, and the product goes on by its value.
     const std::vector<UnitEvalCase> symbol_slot_overflow_cases = {
         {.id = "ct_mul trig * 7 constants",
          .input = {"\\sum_{n=1}^{3} sin(n) pi euler phi tau lightspeed planck gravitation", kRad},
@@ -3891,11 +3893,11 @@ void unit_eval(TestContext &ctx) {
         return std::abs(got - want) <= 1e-9 * std::abs(want);
     };
     for (const auto &tc : symbol_slot_overflow_cases) {
-        test_detail::with_case(ctx, std::string("symbol slot overflow declines :: ") + tc.id, [&] {
+        test_detail::with_case(ctx, std::string("symbol slot overflow closes :: ") + tc.id, [&] {
             tcalc::eval::reset_closed_form_taken();
             const Value v = eval_text(c, tc.input.src, tc.input.unit);
             EXPECT_EQ(ctx, near_tiny(std::get<double>(v), std::get<double>(tc.expected)), true);
-            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
         });
     }
 

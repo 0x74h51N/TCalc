@@ -188,27 +188,33 @@ inline bool scalar_push(Scalar &s, std::int16_t id, int exp) {
     return true;
 }
 
-inline std::optional<Scalar> scalar_mul(const Scalar &a, const Scalar &b) {
+/// A step that leaves the symbolic world: only its value goes on.
+inline Scalar scalar_by_value(ops::OpId id, const Scalar &a, const Scalar &b) {
+    Scalar r;
+    r.real = real_op(id, scalar_eval(a), scalar_eval(b));
+    return r;
+}
+
+inline Scalar scalar_mul(const Scalar &a, const Scalar &b) {
     Scalar r = a;
     r.coeff *= b.coeff;
     if (b.real)
         r.real = real_op(ops::OpId::Mul, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, b.syms[i].exp))
-            return std::nullopt;
+            return scalar_by_value(ops::OpId::Mul, a, b);
     return r;
 }
 
-inline std::optional<Scalar> scalar_div(const Scalar &a, const Scalar &b) {
-    if (scalar_is_zero(b))
-        return std::nullopt; // the caller raises the calc's own division error
+/// b is not zero: the caller raises the calc's own division error.
+inline Scalar scalar_div(const Scalar &a, const Scalar &b) {
     Scalar r = a;
     r.coeff /= b.coeff;
     if (b.real)
         r.real = real_op(ops::OpId::Div, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, -b.syms[i].exp))
-            return std::nullopt;
+            return scalar_by_value(ops::OpId::Div, a, b);
     return r;
 }
 
@@ -230,9 +236,7 @@ inline Scalar scalar_add(const Scalar &a, const Scalar &b, int sign) {
         r.coeff = a.coeff + sign * b.coeff;
         return r;
     }
-    Scalar r;
-    r.real = real_op(sign < 0 ? ops::OpId::Sub : ops::OpId::Add, scalar_eval(a), scalar_eval(b));
-    return r;
+    return scalar_by_value(sign < 0 ? ops::OpId::Sub : ops::OpId::Add, a, b);
 }
 
 } // namespace tcalc::eval
