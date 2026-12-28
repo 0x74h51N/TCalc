@@ -61,13 +61,16 @@ double as_double(const Value &v) {
     return std::get<double>(v);
 }
 
-/// Whether v is a real operand below zero; a complex or a collection is neither.
+} // namespace
+
 bool negative_real(const Value &v) {
     if (const auto *b = std::get_if<BigReal>(&v))
         return *b < 0;
     const Arm a = arm_of(v);
     return (a == Arm::Int64 || a == Arm::Rat || a == Arm::Double) && as_double(v) < 0.0;
 }
+
+namespace {
 
 // Each lift names its to_X overload set directly inside the `requires`. Forwarding
 // through a generic lambda instead would move the failing call out of the immediate

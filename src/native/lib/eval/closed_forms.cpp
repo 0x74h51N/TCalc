@@ -12,6 +12,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
+#include <boost/math/special_functions/expm1.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 #include "calc/internal/helpers.hpp"
 #include "calc/pub/error_messages.hpp"
@@ -254,7 +255,7 @@ std::optional<std::span<const Token>> paren_element(const parser::ParenToken &p)
 struct ClosedTerm {
     enum class Kind : std::uint8_t { Const, Poly, Geo, Trig };
     Kind kind;
-    Poly poly;           // low degree first (Poly), or the argument (Trig)
+    Poly poly;           // low degree first (Poly), the argument (Trig), or {k} (Geo): r e^{k}
     Scalar c;            // the constant (Const), or the multiplier (Geo, Trig)
     Scalar r;            // the base (Geo)
     bool is_sin = false; // Trig: sin vs cos
@@ -303,14 +304,16 @@ ClosedTerm ct_from_poly(Poly p) {
 // c*r^n, normalized: r == 1 is the constant c, r == 0 is degenerate, c == 0 is identically 0.
 // The r == 0 decline stays ahead of the c == 0 fold: a product adds its exponents up, so
 // prod_{n=-2}^{2} 0^{n} would be 0^0 = 1, where the loop raises the math error of 0^{-2}.
-std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
+std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r, Poly k = {}) {
     if (scalar_is_zero(r))
         return std::nullopt;
     if (scalar_is_zero(c))
         return ct_const(c);
-    if (scalar_is_rational(r) && r.coeff == 1)
+    if (!k.empty() && scalar_is_zero(k.front()))
+        k.clear();
+    if (scalar_is_rational(r) && r.coeff == 1 && k.empty())
         return ct_const(c);
-    return ClosedTerm{ClosedTerm::Kind::Geo, {}, c, r};
+    return ClosedTerm{ClosedTerm::Kind::Geo, std::move(k), c, r};
 }
 
 // c*trig(<arg>), coefficient starts at 1 and is folded in by ct_mul/ct_negate.
@@ -348,8 +351,8 @@ Scalar ct_base(const ClosedTerm &t) {
 // than a zero-coefficient Geo.
 std::optional<ClosedTerm> ct_add(const ClosedTerm &a, const ClosedTerm &b, int sign) {
     if (a.kind == ClosedTerm::Kind::Geo && b.kind == ClosedTerm::Kind::Geo &&
-        scalar_equal(a.r, b.r)) {
-        return ct_geo(scalar_add(a.c, b.c, sign), a.r);
+        scalar_equal(a.r, b.r) && std::ranges::equal(a.poly, b.poly, scalar_equal)) {
+        return ct_geo(scalar_add(a.c, b.c, sign), a.r, a.poly);
     }
     const auto pa = ct_poly_view(a);
     const auto pb = ct_poly_view(b);
@@ -374,7 +377,8 @@ std::optional<ClosedTerm> ct_mul(const ClosedTerm &a, const ClosedTerm &b) {
         if (a.kind == ClosedTerm::Kind::Poly || b.kind == ClosedTerm::Kind::Poly)
             return std::nullopt;
         // (c_a r_a^n)(c_b r_b^n) = (c_a c_b)(r_a r_b)^n.
-        return ct_geo(scalar_mul(a.c, b.c), scalar_mul(ct_base(a), ct_base(b)));
+        return ct_geo(
+            scalar_mul(a.c, b.c), scalar_mul(ct_base(a), ct_base(b)), poly_add(a.poly, b.poly, 1));
     }
     const auto pa = ct_poly_view(a);
     const auto pb = ct_poly_view(b);
@@ -419,7 +423,8 @@ std::optional<ClosedTerm> ct_div(const ClosedTerm &a, const ClosedTerm &b) {
     }
     if (a.kind == ClosedTerm::Kind::Poly)
         return std::nullopt; // polynomial / geometric
-    return ct_geo(scalar_div(a.c, b.c), scalar_div(ct_base(a), ct_base(b)));
+    return ct_geo(
+        scalar_div(a.c, b.c), scalar_div(ct_base(a), ct_base(b)), poly_add(a.poly, b.poly, -1));
 }
 
 // Size bound for c^e inside an affine exponent (G1). Mirrors the var-free product's own cap
@@ -613,6 +618,13 @@ exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
     }
     if (scalar_is_zero(base))
         return std::nullopt; // 0^{-3} is an error alone, and no term need reach it
+    if (base.n_syms == 1 && base.coeff == 1 && !base.real &&
+        base.syms.front().id == const_sym(consts::ConstId::EulerNumber)) {
+        const Scalar k = scalar_rational(CppRat(base.syms.front().exp));
+        const auto front = scalar_of_value(apply(
+            Calculator{}, OpId::Exp, {scalar_eval(scalar_mul(k, b))}, Calculator::AngleUnit::RAD));
+        return ct_geo(*front, scalar_one(), {scalar_mul(k, a)});
+    }
     const Value value = scalar_eval(base);
     const auto ratio = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(a)));
     const auto coeff = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(b)));
@@ -821,6 +833,67 @@ Value with_symbols(
     if (scalar_is_rational(c))
         return exact;
     return apply(calc, OpId::Mul, {exact, scalar_eval(scalar_symbols_of(c))}, unit);
+}
+
+// 1 + q + ... + q^{N-1} for q = e^{x} or -e^{x} with x <= 0. expm1 keeps the digits of 1 - q where
+// q is near 1.
+template <class T> T geometric_factor(const T &x, const BigInt &count, bool negative) {
+    using boost::math::expm1;
+    using std::exp;
+    const bool odd = calc_detail::odd_integer(count);
+    if (x == 0)
+        return negative ? T(odd ? 1 : 0) : count.convert_to<T>();
+    const T last = count.convert_to<T>() * x;
+    const T top = negative && odd ? T(1 + exp(last)) : T(-expm1(last));
+    return top / (negative ? T(1 + exp(x)) : T(-expm1(x)));
+}
+
+// sum_{n=a}^{b} c r^n e^{kn} for a ratio that is no exact number. The largest term goes out front,
+// so no two huge powers are subtracted. The logarithm says which one it is: the ratio can round
+// to 1.
+Value real_geometric_sum(
+    const Value &c,
+    const Value &r,
+    const Value &k,
+    const BigInt &a,
+    const BigInt &b,
+    const Calculator &calc,
+    Calculator::AngleUnit unit) {
+    const auto op = [&](OpId id, const Value &x, const Value &y) {
+        return apply(calc, id, args_of(x, y), unit);
+    };
+    const bool has_r = r != Value{Rational(1)};
+    const bool has_k = k != Value{Rational(0)};
+    const auto power = [&](const BigInt &n) {
+        const Value m = tcalc::to_value(n);
+        const Value p = has_r ? op(OpId::Pow, r, m) : r;
+        if (!has_k)
+            return p;
+        const Value e = apply(calc, OpId::Exp, args_of(op(OpId::Mul, k, m)), unit);
+        return has_r ? op(OpId::Mul, p, e) : e;
+    };
+    const auto ln = [&](const Value &x) { return apply(calc, OpId::Ln, args_of(x), unit); };
+    const bool negative = negative_real(r);
+    const Value size = negative ? op(OpId::Mul, r, Value{Rational(-1)}) : r;
+    const auto log_at = [&](const Value &one) {
+        const Value l = has_r ? ln(size) : r;
+        if (!has_k)
+            return l;
+        const Value x = op(OpId::Mul, k, one);
+        return has_r ? op(OpId::Add, x, l) : x;
+    };
+    const Value log = log_at(Value{1.0});
+    const bool grows = !negative_real(log);
+    const BigInt count = b - a + 1;
+    const Value front = op(OpId::Mul, c, power(grows ? b : a));
+    // A BigReal front has digits for a BigReal factor, unless the ratio itself is a double.
+    if (std::holds_alternative<double>(front) || std::holds_alternative<double>(r))
+        return op(
+            OpId::Mul,
+            front,
+            Value{geometric_factor(-std::abs(std::get<double>(log)), count, negative)});
+    const auto x = std::get<BigReal>(log_at(Value{BigReal(1)}));
+    return op(OpId::Mul, front, Value{geometric_factor(BigReal(-abs(x)), count, negative)});
 }
 
 // sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
@@ -1263,11 +1336,18 @@ std::optional<Value> try_closed_form(
             return std::nullopt;
         if (term->kind == ClosedTerm::Kind::Geo) {
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
-            if (!scalar_is_rational(term->r)) {
+            if (!scalar_is_rational(term->r) || !term->poly.empty()) {
                 const Value ratio = scalar_eval(term->r);
                 if (ratio == Value{1.0} || ratio == Value{BigReal(1)})
                     return std::nullopt;
-                return geometric_sum(scalar_eval(term->c), ratio, first, last, calc, unit);
+                return real_geometric_sum(
+                    scalar_eval(term->c),
+                    ratio,
+                    scalar_eval(term->poly.empty() ? scalar_zero() : term->poly.front()),
+                    first,
+                    last,
+                    calc,
+                    unit);
             }
             // The ratio drives the exact formula; the coefficient's symbols factor out of the
             // sum, so they are resolved once and applied to the finished value.

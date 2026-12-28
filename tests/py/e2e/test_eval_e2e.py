@@ -2015,6 +2015,13 @@ def _eval(expr: str) -> object:
             "10",
             id="sum-limit-whole-once-rounded",
         ),
+        param("\\sum_{n=1}^{5} e^{n}/e^{n}", "float", 5.0, id="closed-geometric-of-e-over-itself"),
+        param(
+            "\\sum_{n=1}^{10} 2^{n}*e^{-n*ln(2)}",
+            "float",
+            10.0,
+            id="closed-geometric-powers-that-cancel",
+        ),
         param("\\sum_{n=1}^{3} n*ln(2", "float", 4.1588830833596715, id="closed-sum-unclosed-call"),
         param("\\sum_{n=1}^{3} (2+ln(3", "float", 9.29583686600433, id="closed-sum-unclosed-paren"),
         param("\\sum_{n=1}^{3} (n*2))", "Rational", "12", id="closed-sum-stray-close"),
@@ -2363,6 +2370,16 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             "\\sum_{n=1}^{3} π^{n}/3.141592653589793^{n}",
             "3.000000000000000182158523114881",
             id="closed-geo-double-ratio-of-one",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{21}} e^{n/10^{18}}",
+            "1.970071114017046994873914909251846622e+452",
+            id="closed-geometric-ratio-that-rounds-to-one",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
+            "9999999999999999.75",
+            id="closed-geometric-ratio-that-nearly-cancels",
         ),
         param(
             "\\sum_{n=1}^{3} (sqrt(2)*1e308*sqrt(3)^{n}+sqrt(3)*1e308*sqrt(3)^{n})",
@@ -3228,6 +3245,28 @@ ROOT_CASES = [
     RootCase("e⌄e", 1.444667861009766, 0, "e-flat-root-self-degree"),
     RootCase("(e)⌄(10^{6})", 1.0000010000005, 0, "e-flat-root-million"),
     RootCase("(e)⌄(i)", complex(0.5403023058681398, -0.8414709848078965), 0, "e-flat-root-i"),
+    # A sum of powers of a rounded ratio, against python-flint on the ratio the double holds.
+    RootCase("\\sum_{n=1}^{100} e^{n}", 4.252538703689276e43, 1, "closed-geometric-of-e"),
+    RootCase(
+        "\\sum_{n=1}^{100} e^{n/2}", 1.3176898420599868e22, 1, "closed-geometric-of-a-root-of-e"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{100} (e^{2})^{n}", 8.356966148883711e86, 1, "closed-geometric-of-a-power-of-e"
+    ),
+    RootCase("\\sum_{n=1}^{5} (e^{n})^{2}", 25472.839781473256, 1, "closed-geometric-of-e-squared"),
+    RootCase(
+        "\\sum_{n=1}^{1000} (1+1e-10)^{n}",
+        1000.0000500500058,
+        1,
+        "closed-geometric-ratio-near-one",
+        rel=1e-15,
+    ),
+    RootCase(
+        "\\sum_{n=1}^{1000} e^{n/10^{10}}",
+        1000.0000500500016,
+        1,
+        "closed-geometric-exponent-near-zero",
+    ),
 ]
 
 
@@ -3848,6 +3887,24 @@ def test_iterated_stays_rational(expr: str, num: int, den: int) -> None:
             "\\sum_{n=1}^{100} sin(1/(n+10^{4}))",
             0.009949835803665583,
             id="sum-trig-of-a-small-reciprocal-364",
+        ),
+        param("\\sum_{n=1}^{5} (e^{n}-e^{-n})", 232.62612860763446, id="sum-of-two-powers-of-e"),
+        param("\\sum_{n=1}^{5} (2*e)^{n}", 5818.468575250899, id="sum-of-powers-of-twice-e"),
+        param(
+            "\\sum_{n=1}^{5} (e*φ)^{n}", 2128.975216004506, id="sum-of-powers-of-e-times-a-constant"
+        ),
+        param(
+            "\\sum_{n=1}^{5} (e*√(2))^{n}", 1133.3770305572318, id="sum-of-powers-of-e-times-a-root"
+        ),
+        param(
+            "\\sum_{n=1}^{4} (1e-9-1)^{n}",
+            -1.999999943436137e-09,
+            id="sum-of-an-even-count-near-minus-one",
+        ),
+        param(
+            "\\sum_{n=1}^{5} (1e-9-1)^{n}",
+            -0.9999999970000001,
+            id="sum-of-an-odd-count-near-minus-one",
         ),
     ],
 )
