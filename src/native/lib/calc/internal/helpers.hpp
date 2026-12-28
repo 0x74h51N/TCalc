@@ -346,8 +346,10 @@ template <class T> HalfTurns<T> fold_half_turns(const Rational &t) {
         half_turn_fold_overflows(t.denominator())
             ? fold_to_quarter<T, int256_t>(int256_t(t.numerator()), int256_t(t.denominator()))
             : fold_to_quarter<T, std::int64_t>(t.numerator(), t.denominator());
-    const T s0 = std::sin(eps);
-    const T c0 = std::cos(eps);
+    using std::cos;
+    using std::sin;
+    const T s0 = sin(eps);
+    const T c0 = cos(eps);
     // Within a quadrant, sine and cosine are these swapped and sign-changed at the edges; the
     // upper_half swap is the same identity applied a second time, at the finer pi/4 boundary.
     const T s = upper_half ? c0 : s0;

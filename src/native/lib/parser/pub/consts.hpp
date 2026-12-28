@@ -71,6 +71,7 @@ struct ConstSpec {
     std::string_view symbol;                 // display + matchable
     std::array<std::string_view, 3> aliases; // extra matchable spellings
     ConstValue value;                        // boost double, or Complex(0,1) for imaginary unit
+    BigReal (*big)() = nullptr;              // its BigReal, where the double is a rounded one
 };
 
 inline constexpr std::array kConstants{
@@ -79,13 +80,15 @@ inline constexpr std::array kConstants{
         .category = CategoryId::Mathematics,
         .symbol = "π",
         .aliases = {"pi"},
-        .value = boost::math::constants::pi<double>()},
+        .value = boost::math::constants::pi<double>(),
+        .big = [] { return BigReal(boost::math::constants::pi<BigReal>()); }},
     ConstSpec{
         .id = ConstId::EulerNumber,
         .category = CategoryId::Mathematics,
         .symbol = "e",
         .aliases = {"euler"},
-        .value = boost::math::constants::e<double>()},
+        .value = boost::math::constants::e<double>(),
+        .big = [] { return BigReal(boost::math::constants::e<BigReal>()); }},
     ConstSpec{
         .id = ConstId::Imaginary,
         .category = CategoryId::Mathematics,
@@ -97,13 +100,15 @@ inline constexpr std::array kConstants{
         .category = CategoryId::Mathematics,
         .symbol = "φ",
         .aliases = {"phi"},
-        .value = boost::math::constants::phi<double>()},
+        .value = boost::math::constants::phi<double>(),
+        .big = [] { return BigReal(boost::math::constants::phi<BigReal>()); }},
     ConstSpec{
         .id = ConstId::Tau,
         .category = CategoryId::Mathematics,
         .symbol = "τ",
         .aliases = {"tau"},
-        .value = boost::math::constants::two_pi<double>()},
+        .value = boost::math::constants::two_pi<double>(),
+        .big = [] { return BigReal(boost::math::constants::two_pi<BigReal>()); }},
     ConstSpec{
         .id = ConstId::SpeedOfLight,
         .category = CategoryId::Universal,
@@ -121,7 +126,9 @@ inline constexpr std::array kConstants{
         .category = CategoryId::Universal,
         .symbol = "ℏ",
         .aliases = {"hbar"},
-        .value = 6.62607015e-34 / (2.0 * boost::math::constants::pi<double>())},
+        .value = 6.62607015e-34 / (2.0 * boost::math::constants::pi<double>()),
+        .big =
+            [] { return BigReal("6.62607015e-34") / boost::math::constants::two_pi<BigReal>(); }},
     ConstSpec{
         .id = ConstId::Gravitation,
         .category = CategoryId::Universal,

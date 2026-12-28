@@ -2854,7 +2854,7 @@ void unit_eval(TestContext &ctx) {
     test_detail::with_case(ctx, "iterated :: a closed form that raises restores the variable", [&] {
         session_vars().clear();
         session_vars().set("n", Value{std::int64_t{9}});
-        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n)", kRad));
+        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{40}}^{10^{40}+2} sin((√2)*n)", kRad));
         const Value *after = session_vars().get("n");
         EXPECT_EQ(ctx, after != nullptr && *after == Value{std::int64_t{9}}, true);
     });
@@ -2974,7 +2974,7 @@ void unit_eval(TestContext &ctx) {
         {.id = "closed-form inner sums with paren arguments",
          .input =
              {"\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))", kRad},
-         .expected = Value{10.831215110853602}},
+         .expected = Value{10.8312151108536}},
         {.id = "closed-form inner sums with a constant part each",
          .input =
              {"\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(√(2+1)*m)+"
@@ -3254,7 +3254,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Arm::Double},
         {.id = "a double times powers that add up past int64",
          .input = "\\sum_{n=1}^{400} 1e-15*n^{7}",
-         .expected = Arm::Big},
+         .expected = Arm::Double},
         {.id = "whole powers whose last ratio step passes int64",
          .input = "\\sum_{n=1}^{12} 30^{n}",
          .expected = Arm::Rat},
@@ -3405,7 +3405,7 @@ void unit_eval(TestContext &ctx) {
          .expected = Arm::Double},
         {.id = "a double ratio of one beside a power of e",
          .input = "\\sum_{n=1}^{1000000000} (2*5e-1)^{n}*e^{-n}",
-         .expected = Arm::Double},
+         .expected = Arm::Big},
         {.id = "a divisor's zeros over a huge range",
          .input = "\\sum_{n=-10^{1000}}^{10^{1000}} sin((2*n-3)^{8}/(2*n-3)^{8})",
          .expected = Arm::Big},
@@ -3629,11 +3629,10 @@ void unit_eval(TestContext &ctx) {
         // A π frequency that is a full turn (2 pi) is periodic and closes exactly, O(1).
         EXPECT_EQ(ctx, eval_text(c, "\\sum_{n=1}^{1000000000} sin(2π n)"), Value{Rational(0)});
         EXPECT_EQ(ctx, near("\\sum_{n=1}^{1000000000} sin(2)", 1e9 * std::sin(2.0)), true);
-        // extreme bounds: the count, 2^63 + 1, is a BigInt, so the sum is its BigReal multiple of
-        // sin(2), finite and signed like it
+        // extreme bounds: the count, 2^63 + 1, is a BigInt, and the sum a double as its terms are
         const Value big_count = eval_text(c, "\\sum_{n=-1}^{9223372036854775807} sin(2)");
-        EXPECT_EQ(ctx, std::holds_alternative<BigReal>(big_count), true);
-        EXPECT_EQ(ctx, std::get<BigReal>(big_count) > 0, true);
+        EXPECT_EQ(ctx, std::holds_alternative<double>(big_count), true);
+        EXPECT_EQ(ctx, std::get<double>(big_count) > 0, true);
     });
 
     // The closed form must agree with brute in every angle unit, since the argument's radian
@@ -3924,7 +3923,7 @@ void unit_eval(TestContext &ctx) {
         {.id = "a call other than sine and cosine", .input = "tan(n)", .expected = false},
         {.id = "degrees", .input = "sin(90*mod(n,3))", .expected = false, .unit = kDeg},
         {.id = "polynomial that n cancels in", .input = "sin(mod(n-n+7,5)*n)", .expected = false},
-        {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = true},
+        {.id = "BigReal constant", .input = "sin(√(10^{20}+1)*n)", .expected = true},
         {.id = "complex constant", .input = "sin(√(-2)*n)", .expected = false},
         {.id = "a complex angle", .input = "sin(√(-2))", .expected = false},
         {.id = "floor of half n", .input = "sin(floor(n/2))", .expected = false},
@@ -4050,8 +4049,8 @@ void unit_eval(TestContext &ctx) {
     }
 
     // The line is on the angle in the unit it is read in.
-    test_detail::with_case(ctx, "angle digits :: a double slope past 2^{53} in degrees", [&] {
-        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n)", kDeg));
+    test_detail::with_case(ctx, "angle digits :: a slope past BigReal's digits in degrees", [&] {
+        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{34}}^{10^{34}+2} sin((√2)*n)", kDeg));
     });
 
     // Same full-decline contract as above, but the result itself is Complex.

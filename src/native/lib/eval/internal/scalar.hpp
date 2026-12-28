@@ -129,12 +129,11 @@ inline bool scalar_equal(const Scalar &a, const Scalar &b) {
 }
 
 /// Resolve a symbol to its numeric value. A constant comes from the table; a variable from the
-/// session store. Only a double-valued one is ever made a symbol, and nothing rebinds a variable
-/// inside one evaluation, so any other value is a broken walk and std::get raises on it.
-inline double sym_value(const Sym &s) {
+/// session store, and nothing rebinds a variable inside one evaluation.
+inline Value sym_value(const Sym &s) {
     if (is_const_sym(s.id))
-        return std::get<double>(const_value(static_cast<consts::ConstId>(s.id)));
-    return std::get<double>(resolve_name(std::string(1, sym_var_name(s.id))));
+        return const_value(static_cast<consts::ConstId>(s.id));
+    return resolve_name(std::string(1, sym_var_name(s.id)));
 }
 
 /// The whole term in the arm the evaluator gives it.
@@ -143,7 +142,7 @@ inline Value scalar_eval(const Scalar &s) {
     if (s.real)
         acc = real_op(ops::OpId::Mul, acc, *s.real);
     for (std::size_t i = 0; i < s.n_syms; ++i) {
-        const Value v{sym_value(s.syms[i])};
+        const Value v = sym_value(s.syms[i]);
         // Repeated multiply or divide, not a power: exponents here are small integers, and a
         // reciprocal built by division lands on the same value the expression it came from does.
         for (int k = 0; k < s.syms[i].exp; ++k)

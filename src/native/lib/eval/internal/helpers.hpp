@@ -47,6 +47,29 @@ bool negative_real(const Value &v);
 /// value.
 bool takes_next_term(const parser::Token &t);
 
+/// Puts the prior value of a slot back on exit, a throw included.
+template <class T> class SlotScope {
+  public:
+    SlotScope(T &slot, T value)
+        : slot_(slot)
+        , prior_(std::exchange(slot, value)) {}
+    ~SlotScope() { slot_ = prior_; }
+    SlotScope(const SlotScope &) = delete;
+    SlotScope &operator=(const SlotScope &) = delete;
+    SlotScope(SlotScope &&) = delete;
+    SlotScope &operator=(SlotScope &&) = delete;
+
+  private:
+    T &slot_;
+    T prior_;
+};
+
+/// How a real that no exact arm holds is computed. A closed form is Wide, in BigReal at each step,
+/// and its result is rounded. A loop is long, so all of it stays in double, a closed form in it
+/// too.
+enum class Reals : std::uint8_t { Unset, InLoop, Wide };
+Reals &reals();
+
 /// An operand that does not read the variable of the loop it is in: evaluated here, and not again
 /// while that loop runs.
 Value eval_constant(

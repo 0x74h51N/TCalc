@@ -270,8 +270,8 @@ std::optional<ClosedTerm> token_term(const Token &tok) {
         const Value v = const_value(id);
         if (const auto exact = const_coeff(v))
             return ct_const(scalar_rational(*exact)); // a constant that is exactly rational
-        if (!std::holds_alternative<double>(v))
-            return std::nullopt; // the imaginary unit is a Complex, not a symbol
+        if (std::holds_alternative<Complex>(v))
+            return std::nullopt; // the imaginary unit is no symbol
         return ct_const(scalar_symbol(id));
     }
     const Value v = tok.kind == TokenKind::Number
@@ -835,23 +835,23 @@ CppRat rat_pow(CppRat base, std::int64_t e) {
 // sum_{n=a}^{b} c r^n e^{kn}, where the ratio r e^{k} is no exact number: its largest term times
 // 1 + q + ... + q^{count-1}, q the ratio or its reciprocal, whichever is below 1 in size. So no two
 // huge powers are subtracted, and expm1 keeps the digits of 1 - q where q is near 1.
-std::optional<Value> real_geometric_sum(const ClosedTerm &t, const BigInt &a, const BigInt &b) {
+Value real_geometric_sum(const ClosedTerm &t, const BigInt &a, const BigInt &b) {
     const Value r = scalar_eval(t.r);
     const Value k = t.poly.empty() ? Value{Rational(0)} : scalar_eval(t.poly.front());
     const BigReal base = exact_big(r);
     const bool negative = base < 0;
     const BigReal ln_ratio = exact_big(k) + log(abs(base));
-    if (ln_ratio == 0 && !negative)
-        return std::nullopt; // the ratio rounds to 1
     const Value n = tcalc::to_value(ln_ratio < 0 ? a : b);
     const Value exponential = real_op(OpId::Exp, real_op(OpId::Mul, k, n));
     const Value power = real_op(OpId::Mul, real_op(OpId::Pow, r, n), exponential);
     const Value largest = real_op(OpId::Mul, scalar_eval(t.c), power);
+    const BigInt count = b - a + 1;
+    if (ln_ratio == 0 && !negative) // the ratio rounds to 1
+        return real_op(OpId::Mul, largest, tcalc::to_value(count));
     // 1 - q^m, where q^m is e^{x} or, for an odd power of a negative ratio, -e^{x}
     const auto one_minus = [](const BigReal &x, bool below_zero) {
         return below_zero ? BigReal(1 + exp(x)) : BigReal(-boost::math::expm1(x));
     };
-    const BigInt count = b - a + 1;
     const BigReal ln_q = -abs(ln_ratio);
     const BigReal ln_last = ln_q * tcalc::to_big(count);
     const BigReal factor =
@@ -893,6 +893,8 @@ struct PeriodicArg {
 // A period past this many terms would cost more than the brute loop it replaces, and anything a
 // user writes is far below it. Also keeps 2Q and its square inside int64 by a wide margin.
 constexpr std::int64_t kMaxPeriod = 4096;
+// The steps of half a period with a phase on the exact table, whose grid is sixths of a half turn.
+constexpr std::int64_t kMaxSteps = kMaxPeriod / 2 * 6;
 
 std::optional<PeriodicArg>
 periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit unit) {
@@ -997,14 +999,29 @@ Value sum_periodic_terms(
         const auto [key, sign] = canonical_half_turn(is_sin, step, half);
         residual[key] += sign;
     }
-    // Only what survived cancellation is folded, once per key and scaled by its multiplicity.
-    for (const auto &[key, n] : residual) {
-        if (n == 0)
-            continue;
-        const double v = calc.real_half_turns(fn, Rational(key, half)) * static_cast<double>(n);
-        total = real_op(OpId::Add, total, Value{v});
+    std::erase_if(residual, [](const auto &r) { return r.second == 0; });
+    if (residual.empty())
+        return total;
+    if (reals() == Reals::InLoop) {
+        for (const auto &[key, n] : residual)
+            total = real_op(
+                OpId::Add,
+                total,
+                Value{calc.real_half_turns(fn, Rational(key, half)) * static_cast<double>(n)});
+        return total;
     }
-    return total;
+    // What survived cancellation is summed by Clenshaw's recurrence, from one sine and cosine.
+    // See: https://en.wikipedia.org/wiki/Clenshaw_algorithm
+    const auto one = calc_detail::fold_half_turns<BigReal>(Rational(1, half));
+    BigReal above = 0;
+    BigReal at = 0;
+    for (std::int64_t key = residual.rbegin()->first; key > 0; --key) {
+        const auto n = residual.find(key);
+        above = std::exchange(
+            at, BigReal(2 * one.cos * at - above + (n == residual.end() ? 0 : n->second)));
+    }
+    return real_op(
+        OpId::Add, total, Value{is_sin ? BigReal(at * one.sin) : BigReal(at * one.cos - above)});
 }
 
 // The rounding of a period of up to kMaxPeriod terms stays far below it.
@@ -1065,13 +1082,15 @@ std::optional<Value> periodic_trig_sum(
     const bool cancels = arg->turns.size() == 1 && !whole_turns(arg->turns.front());
     const Scalar &phi = t.poly.front();
     const auto phase = scalar_half_turns(phi, calc, unit);
-    const bool exact_phase =
-        phase && tcalc::int64_of(BigInt(boost::multiprecision::denominator(*phase) * arg->period));
+    // A phase in finer steps meets neither the exact table nor an opposite term.
+    const BigInt q = arg->period / 2;
+    const BigInt steps =
+        phase ? BigInt(boost::multiprecision::lcm(q, boost::multiprecision::denominator(*phase)))
+              : q;
+    const bool exact_phase = phase && steps <= kMaxSteps;
     if (exact_phase)
         arg->phase_turns = *phase;
-    const std::int64_t half = std::lcm(
-        arg->period / 2,
-        boost::multiprecision::denominator(arg->phase_turns).convert_to<std::int64_t>());
+    const auto half = (exact_phase ? steps : q).convert_to<std::int64_t>();
     // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
     // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
     // Skipped when whole == 0: the multiply would discard it anyway.
@@ -1101,11 +1120,6 @@ std::optional<Value> periodic_trig_sum(
     }
     return real_op(OpId::Mul, total, scalar_eval(t.c));
 }
-
-// k is treated as (near) a multiple of a full turn (body constant over integer n) when
-// sin(k/2) lands within this of 0; then sum = count * c * trig(phi). Loose enough to catch
-// k = 2*pi evaluated in floating point, tight enough not to swallow a genuine small frequency.
-constexpr double kTrigDegenerateEps = 1e-9;
 
 Value angle_sum(
     bool is_sin, const Value &sin_a, const Value &cos_a, const Value &sin_b, const Value &cos_b) {
@@ -1141,11 +1155,13 @@ Value exact_angle_trig(
         apply(calc, OpId::Cos, {f}, unit));
 }
 
-// Past 2^53 a double has no digit after the point, so it does not say where on the circle it is.
+// Past 2^53 a double has no digit after the point, so it does not say where on the circle it is. A
+// BigReal's angle keeps the digits a double needs there.
+constexpr double kBigEpsilon = 1e-49; // BigReal's own, which is not constexpr
+constexpr double kMostWideAngle = std::numeric_limits<double>::epsilon() / kBigEpsilon;
 void require_angle_digits(const Value &angle, const BigInt &times) {
-    if (std::holds_alternative<double>(angle) &&
-        real_size(real_op(OpId::Mul, angle, tcalc::to_value(times))) >=
-            static_cast<double>(kExactIntLimit))
+    if (real_size(real_op(OpId::Mul, angle, tcalc::to_value(times))) >=
+        (reals() == Reals::Wide ? kMostWideAngle : static_cast<double>(kExactIntLimit)))
         throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
 }
 
@@ -1170,8 +1186,7 @@ Value trig_at(
 
 // sum_{n=a}^{b} c*trig(k*n + phi) via the real Dirichlet product form:
 //   c * sin(k*count/2)/sin(k/2) * {sin,cos}(k*(a+b)/2 + phi),  count = b - a + 1.
-// A rational slope keeps every angle exact, so a limit of any size gives it. Any other resolves to
-// a double (sqrt(2)*n).
+// A rational slope keeps every angle exact, so a limit of any size gives it.
 // See: https://en.wikipedia.org/wiki/List_of_trigonometric_identities#Sums
 std::optional<Value> trig_sum(
     const ClosedTerm &t,
@@ -1188,15 +1203,17 @@ std::optional<Value> trig_sum(
         return trig_at(is_sin, scalar_mul(k, scalar_rational(n)), phase, calc, unit);
     };
     const Value half = at(true, CppRat(1, 2), scalar_zero()); // sin(k/2)
-    // A slope of whole turns leaves the constant trig(phi). Only an exact count of half turns says
-    // so (sin(180) in degrees reads as 1.2e-16); a double slope is measured against k while k is
-    // small, since its sine is small there without a full turn.
+    // A slope of whole turns leaves the constant trig(phi). An exact count of half turns says so,
+    // or a sine that is only the rounding of the slope (ln(e^{2*π})).
     const auto turns = scalar_half_turns(k, calc, unit);
     bool full_turn = turns && whole_turns(*turns);
     if (!scalar_is_rational(k)) {
         const Value slope = scalar_eval(k);
         require_angle_digits(slope, std::max(BigInt(abs(a)), BigInt(abs(b))));
-        full_turn = real_size(half) < kTrigDegenerateEps * std::min(1.0, real_size(slope));
+        full_turn =
+            real_size(half) <
+            real_size(slope) *
+                (reals() == Reals::Wide ? kBigEpsilon : std::numeric_limits<double>::epsilon());
     }
     const Value factor = full_turn
                              ? tcalc::to_value(count)
@@ -1238,24 +1255,41 @@ scalar_half_turns(const Scalar &s, const Calculator &c, Calculator::AngleUnit un
     return s.coeff * CppRat(one.numerator(), one.denominator());
 }
 
-std::optional<Value> try_closed_form(
+namespace {
+
+/// A value in the arm of the loop's term at n. A sine is in its angle's, and is not computed.
+Value term_arm(const ClosedTerm &t, const BigInt &n) {
+    const Value x = tcalc::to_value(n);
+    Value v{Rational(0)};
+    for (std::size_t i = t.poly.size(); i-- > 0;)
+        v = real_op(OpId::Add, real_op(OpId::Mul, v, x), scalar_eval(t.poly.at(i)));
+    switch (t.kind) {
+    case ClosedTerm::Kind::Const:
+        return scalar_eval(t.c);
+    case ClosedTerm::Kind::Poly:
+        return v;
+    case ClosedTerm::Kind::Geo:
+        v = real_op(
+            OpId::Mul,
+            real_op(OpId::Pow, scalar_eval(t.r), x),
+            real_op(OpId::Exp, real_op(OpId::Mul, v, x)));
+        break;
+    case ClosedTerm::Kind::Trig:
+        v = past_exact_int(v) ? Value{exact_big(v)} : real_op(OpId::Add, v, Value{0.0});
+        break;
+    }
+    return real_op(OpId::Mul, scalar_eval(t.c), v);
+}
+
+std::optional<Value> closed_value(
     LatexKind kind,
-    std::span<const Token> rpn,
-    char var,
+    const std::optional<ClosedTerm> &term,
     const BigInt &first,
     const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    std::set<BigInt> suspects;
-    const Loop loop{kind, var, &calc, unit, &first, &last, &suspects};
-    bool reads = false;
-    const auto term = classify_walk(rpn, &loop, reads, false);
     if (!term)
-        return std::nullopt;           // the caller brute-forces
-    for (const BigInt &n : suspects) { // a zero there is the loop's own error
-        session_vars().set(std::string(1, var), tcalc::to_value(n));
-        eval_rpn(rpn, calc, unit);
-    }
+        return std::nullopt;
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric
         // formula for c*r^n.
@@ -1345,6 +1379,48 @@ std::optional<Value> try_closed_form(
     // power of a long constant (1e4000) would run for minutes.
     return apply(
         calc, OpId::Pow, {value_from_big_rational(term->c.coeff), tcalc::to_value(count)}, unit);
+}
+
+} // namespace
+
+std::optional<Value> try_closed_form(
+    LatexKind kind,
+    std::span<const Token> rpn,
+    char var,
+    const BigInt &first,
+    const BigInt &last,
+    const Calculator &calc,
+    Calculator::AngleUnit unit) {
+    std::set<BigInt> suspects;
+    const Loop loop{kind, var, &calc, unit, &first, &last, &suspects};
+    const auto walk = [&](Reals how) {
+        const SlotScope scope(reals(), how);
+        bool reads = false;
+        return classify_walk(rpn, &loop, reads, false);
+    };
+    const auto term = walk(Reals::InLoop);
+    if (!term)
+        return std::nullopt;           // the caller brute-forces
+    for (const BigInt &n : suspects) { // a zero there is the loop's own error
+        session_vars().set(std::string(1, var), tcalc::to_value(n));
+        eval_rpn(rpn, calc, unit);
+    }
+    if (reals() == Reals::InLoop)
+        return closed_value(kind, term, first, last, calc, unit);
+    std::optional<Value> value;
+    {
+        const SlotScope scope(reals(), Reals::Wide);
+        value = closed_value(kind, walk(Reals::Wide), first, last, calc, unit);
+    }
+    const auto *big = value ? std::get_if<BigReal>(&*value) : nullptr;
+    if (big == nullptr || reals() == Reals::Wide)
+        return value; // inside another closed form it is that one's to round
+    // The arm is the loop's last term's: a sum of doubles is a double where one holds it.
+    const SlotScope scope(reals(), Reals::InLoop);
+    const double d = to_double(*big);
+    if (std::isfinite(d) && std::holds_alternative<double>(term_arm(*term, last)))
+        return Value{d};
+    return value;
 }
 
 } // namespace tcalc::eval
