@@ -1889,6 +1889,48 @@ def _eval(expr: str) -> object:
             "\\sum_{n=1}^{10^{13}} ln(1)*n/sqrt(3)", "float", 0.0, id="closed-sum-zero-double-over"
         ),
         param(
+            "\\sum_{n=10^{20}}^{10^{20}+2} sin(√(2)/10^{15}*n)",
+            "BigReal",
+            "-1.6406994386",
+            id="closed-trig-small-double-slope-past-int64",
+        ),
+        param(
+            "\\sum_{n=10^{309}}^{10^{309}+2} sin(√(2)*1e-305*n)",
+            "BigReal",
+            "-2.902008547087",
+            id="closed-trig-limit-past-a-double",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=1}^{n} 1))",
+            "float",
+            3.7837768393868907,
+            id="closed-trig-inner-sum-up-to-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=n}^{5} 1))",
+            "float",
+            -3.149213523822399,
+            id="closed-trig-inner-sum-from-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=1}^{3} tan(n)))",
+            "float",
+            -3.3650255024512545,
+            id="closed-trig-inner-sum-of-a-tangent-of-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(max(tan(n),0)))",
+            "float",
+            1.9998207480104073,
+            id="closed-trig-inner-call-of-a-tangent-of-the-outer-variable",
+        ),
+        param(
+            "cos(π*sin(√(2)))",
+            "float",
+            -0.9992614888205259,
+            id="half-turns-of-a-sine-of-a-root",
+        ),
+        param(
             "\\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)",
             "float",
             0.0,
@@ -1930,6 +1972,12 @@ def _eval(expr: str) -> object:
         ),
         param(
             "\\prod_{n=1}^{3} ln(2))", "float", 0.33302465198892944, id="closed-prod-stray-close"
+        ),
+        param(
+            "\\sum_{n=1}^{3} sin(\\sum_{m=1}^{3} n^{m})",
+            "float",
+            2.0955227500388256,
+            id="trig-angle-an-inner-sum-of-powers",
         ),
     ],
 )
@@ -2102,11 +2150,18 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
             "undefined variable u",
             id="closed-sum-first-error-in-a-call",
         ),
+        param("\\sum_{n=1}^{3} (ln(0)+u)", "Math error", id="closed-sum-first-error-in-a-row"),
+        param("\\sum_{n=1}^{3} (ln(0)+u*n)", "Math error", id="closed-sum-first-error-of-two"),
         param("sin(ln(0) + 1e99999999999999999999)", "Math error", id="trig-argument-first-error"),
         param(
             "\\sum_{n=1}^{3} sin(ln(0) + €)",
             "Math error",
             id="trig-argument-error-before-a-stray-sign",
+        ),
+        param(
+            "\\sum_{n=1}^{3} ln(0)^{€}",
+            "Math error",
+            id="closed-sum-base-error-before-a-stray-sign",
         ),
         param(
             "sin(() + 1e99999999999999999999)", "empty Point", id="trig-argument-empty-point-first"
@@ -2215,6 +2270,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
         param("\\sum_{n=5}^{9} ln(1)^{n-3}*2^{n}", "0", id="closed-geo-zero-double-base"),
         param("\\sum_{n=1}^{3} (1e200*1e-200)^{n}", "3", id="closed-geo-bigreal-ratio-of-one"),
+        param("\\sum_{n=1}^{3} (0*1e-400)*2^{n}", "0", id="closed-geo-zero-bigreal-coefficient"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -2317,6 +2373,11 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             "\\sum_{n=1}^{3} sqrt(2)*sin(sqrt(2)*1e20*n)",
             "0.291089960380826680544",
             id="trig-slope-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=10^{20}}^{10^{20}+2} sin(√(3+10^{-40})*n+10^{10})",
+            "-0.677282914043722016403",
+            id="trig-bigreal-slope-past-int64",
         ),
     ],
 )
@@ -3350,6 +3411,14 @@ class TestRational:
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
             param("\\sum_{n=1}^{10^{20}} sin(√(2)*n)", id="closed-trig-double-slope-past-int64"),
+            param(
+                "\\sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n)", id="closed-trig-double-slope-past-2-53"
+            ),
+            param(
+                "\\sum_{n=-10^{16}}^{1} sin(√(2)*n)",
+                id="closed-trig-double-slope-from-below-minus-2-53",
+            ),
+            param("\\sum_{n=1}^{3} sin(n+√(2)*10^{16})", id="closed-trig-double-phase-past-2-53"),
             param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
             param("mod(2^{150}*2^{150},100e-1)", id="mod-power-product-by-a-double-ten"),
         ],
@@ -3452,6 +3521,12 @@ def _ev_multi(lines, *, assert_env_key=None, unit=None):
             "A",
             lambda v: isinstance(v, calc_native.Rational),
             id="type-preserved-rational",
+        ),
+        param(
+            ["a = √(2)", "\\sum_{n=1}^{40} sin(a*n)"],
+            None,
+            lambda v: v == pytest.approx(0.010052271826532996),
+            id="variable-as-the-slope-of-a-sine",
         ),
     ],
 )
@@ -3726,6 +3801,8 @@ def test_iterated_real_values(expr: str, expected: float) -> None:
     [
         param("\\sum_{n=1}^{3} n/0", id="sum-zero-divisor"),
         param("\\sum_{n=1}^{3} \\frac{n}{0}", id="sum-zero-divisor-frac"),
+        param("\\sum_{n=1}^{3} ln(1)/(n-2)", id="sum-zero-double-over-a-zero-divisor"),
+        param("\\prod_{n=1}^{3} ln(1)/(n-2)", id="prod-zero-double-over-a-zero-divisor"),
     ],
 )
 def test_iterated_zero_divisor_raises(expr: str) -> None:

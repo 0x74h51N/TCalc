@@ -179,6 +179,7 @@ Value trig_at(
     const Scalar &phi,
     const Calculator &calc,
     Calculator::AngleUnit unit);
+void require_angle_digits(const Value &angle, const BigInt &times);
 
 // Drop trailing (highest-degree) zero coefficients so the degree stays exact.
 void trim(Poly &p) {
@@ -221,9 +222,8 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
     trim(a);
     const std::size_t db = b.size() - 1; // divisor degree
     if (a.size() <= db)                  // deg(a) < deg(b): exact only if a is the zero polynomial
-        return (a.size() == 1 && scalar_is_zero(a.front()))
-                   ? std::optional<Poly>(Poly{scalar_zero()})
-                   : std::nullopt;
+        return (a.size() == 1 && scalar_is_zero(a.front())) ? std::optional<Poly>(std::move(a))
+                                                            : std::nullopt;
     Poly q(a.size() - db, scalar_zero());
     for (std::size_t k = q.size(); k-- > 0;) {
         q[k] = scalar_div(a[k + db], b[db]);    // cancel the current leading term of a
@@ -307,7 +307,7 @@ std::optional<ClosedTerm> ct_geo(const Scalar &c, const Scalar &r) {
     if (scalar_is_zero(r))
         return std::nullopt;
     if (scalar_is_zero(c))
-        return ct_const(scalar_zero());
+        return ct_const(c);
     if (scalar_is_rational(r) && r.coeff == 1)
         return ct_const(c);
     return ClosedTerm{ClosedTerm::Kind::Geo, {}, c, r};
@@ -472,7 +472,61 @@ struct Loop {
     char var;
     const Calculator *calc;
     Calculator::AngleUnit unit;
+    BigInt first;
+    BigInt last;
+    bool *divides_by_zero; // raised once the whole body is read, so an earlier error comes first
+    bool in_angle = false;
 };
+
+int sign_at(const Poly &p, const BigInt &n) {
+    Scalar v = scalar_zero();
+    for (std::size_t i = p.size(); i-- > 0;)
+        v = scalar_add(scalar_mul(v, scalar_rational(CppRat(n))), p[i], 1);
+    if (scalar_is_rational(v))
+        return v.coeff.sign();
+    return std::get<BigReal>(real_op(OpId::Mul, scalar_eval(v), Value{BigReal(1)})).sign();
+}
+
+// The n of [a, b] at which p takes another sign, a included. Where p(n+1) - p(n) keeps its sign p
+// only rises or only falls, so halving finds the change.
+std::vector<BigInt> sign_changes(const Poly &p, const BigInt &a, const BigInt &b) {
+    std::vector<BigInt> out{a};
+    if (p.size() == 1)
+        return out;
+    Poly step(p.size() - 1, scalar_zero());
+    for (std::size_t k = 1; k < p.size(); ++k)
+        for (std::size_t j = 0; j < k; ++j)
+            step[j] = scalar_add(
+                step[j],
+                scalar_mul(
+                    p[k],
+                    scalar_rational(CppRat(
+                        calc_detail::binom(static_cast<long long>(k), static_cast<long long>(j))))),
+                1);
+    std::vector<BigInt> turns = sign_changes(step, a, b);
+    turns.push_back(b);
+    for (std::size_t i = 1; i < turns.size(); ++i) {
+        BigInt same = turns[i - 1];
+        BigInt other = turns[i];
+        const int sign = sign_at(p, same);
+        if (sign_at(p, other) == sign)
+            continue;
+        while (other - same > 1) {
+            const BigInt mid = (same + other) / 2;
+            (sign_at(p, mid) == sign ? same : other) = mid;
+        }
+        out.push_back(other);
+    }
+    return out;
+}
+
+// Whether a divisor is zero at an n of the range, which its quotient would hide.
+bool hides_zero(const Poly &b, const Loop &loop) {
+    for (const BigInt &n : sign_changes(b, loop.first, loop.last))
+        if (sign_at(b, n) == 0)
+            return true;
+    return false;
+}
 
 bool is_loop_var(const Token &tok, const Loop *loop) {
     return loop != nullptr && std::get<parser::CharToken>(tok.data).value == loop->var;
@@ -600,6 +654,13 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
             return only_look ? classify_walk(row, loop, part_reads, true)
                              : classify_walk(rpn_of(row, scratch), loop, part_reads, false);
         };
+        const auto divide = [&](const ClosedTerm &a, const ClosedTerm &b) {
+            auto q = ct_div(a, b);
+            if (q && b.kind == ClosedTerm::Kind::Poly && (loop->in_angle || a.c.real) &&
+                hides_zero(b.poly, *loop))
+                *loop->divides_by_zero = true;
+            return q;
+        };
         const auto look_into = [&](const std::vector<parser::ParenElement> &elements) {
             for (const auto &element : elements)
                 walk(parser::element_tokens(element), true);
@@ -633,7 +694,7 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
             const auto left = walk(lx.left, look || !has_rule);
             const auto right = walk(lx.right, !left);
             if (left && right)
-                t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop) : ct_div(*left, *right);
+                t = lx.kind == LatexKind::Pow ? ct_pow(*left, *right, loop) : divide(*left, *right);
             break;
         }
         // Operators pop their operand terms and combine them.
@@ -669,7 +730,7 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
                 else if (id == OpId::Mul)
                     t = ct_mul(a, b);
                 else if (id == OpId::Div)
-                    t = ct_div(a, b);
+                    t = divide(a, b);
             }
             break;
         }
@@ -681,7 +742,13 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
             if (look || !part_reads || (!is_sin && call.op_id != OpId::Cos) ||
                 call.args.size() != 1)
                 break;
-            const auto arg = walk(parser::element_tokens(call.args.front()), false);
+            Loop angle = *loop;
+            angle.in_angle = true;
+            const auto arg = classify_walk(
+                rpn_of(parser::element_tokens(call.args.front()), scratch),
+                &angle,
+                part_reads,
+                false);
             if (auto poly = arg ? ct_poly_view(*arg) : std::nullopt)
                 t = ct_trig(is_sin, std::move(*poly));
             break;
@@ -767,7 +834,8 @@ Value geometric_sum(
     const Value first = op(OpId::Pow, r, tcalc::to_value(a));
     const Value last = op(OpId::Pow, r, tcalc::to_value(b));
     const Value span = op(OpId::Sub, op(OpId::Mul, r, last), first);
-    return op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
+    const Value sum = op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
+    return op(OpId::Add, Value{Rational(0)}, sum); // the loop's own start, so its arm
 }
 
 bool whole_turns(const CppRat &half_turns) {
@@ -1029,6 +1097,7 @@ Value trig_at(
     if (scalar_is_rational(phi))
         return exact_angle_trig(is_sin, q + phi.coeff, calc, unit);
     const Value p = scalar_eval(phi);
+    require_angle_digits(p, 1);
     return angle_sum(
         is_sin,
         exact_angle_trig(true, q, calc, unit),
@@ -1037,6 +1106,14 @@ Value trig_at(
         apply(calc, OpId::Cos, {p}, unit),
         calc,
         unit);
+}
+
+// Past 2^53 a double has no digit after the point, so it does not say where on the circle it is.
+void require_angle_digits(const Value &angle, const BigInt &times) {
+    if (std::holds_alternative<double>(angle) &&
+        real_size(real_op(OpId::Mul, angle, tcalc::to_value(times))) >=
+            static_cast<double>(kExactIntLimit))
+        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
 }
 
 /// The Dirichlet product of trig_sum below with every angle exact, so a limit of any size gives it.
@@ -1095,9 +1172,6 @@ std::optional<Value> trig_sum(
         return std::nullopt; // sin(n^2) has no closed form
     if (scalar_is_rational(arg.back()))
         return exact_slope_trig_sum(t, arg.back().coeff, arg.front(), a, b, calc, unit);
-    // A double slope rounds k*n as the limits grow; past int64 that is the multiprecision mode's.
-    if (!tcalc::int64_of(a) || !tcalc::int64_of(b))
-        throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
     const auto op = [&](OpId id, const Value &x, const Value &y) {
         return apply(calc, id, {x, y}, unit);
     };
@@ -1105,6 +1179,7 @@ std::optional<Value> trig_sum(
     const Value two{Rational(2)};
     const Value c = scalar_eval(t.c);
     const Value k = scalar_eval(arg.back());
+    require_angle_digits(k, std::max(BigInt(abs(a)), BigInt(abs(b))));
     const Scalar &phi = arg.front();
     const Value count = tcalc::to_value(BigInt(b - a + 1));
     const Value half = sine(op(OpId::Div, k, two)); // sin(k/2)
@@ -1168,9 +1243,12 @@ std::optional<Value> try_closed_form(
     const BigInt &last,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const Loop loop{kind, var, &calc, unit};
+    bool divides_by_zero = false;
+    const Loop loop{kind, var, &calc, unit, first, last, &divides_by_zero};
     bool reads = false;
     const auto term = classify_walk(rpn, &loop, reads, false);
+    if (term && divides_by_zero)
+        calc_detail::math_error();
     if (kind == LatexKind::Sum) {
         // A single closed term: Faulhaber for a polynomial (constant included), the geometric
         // formula for c*r^n. Anything else declines, and the caller brute-forces.

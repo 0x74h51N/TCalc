@@ -2826,6 +2826,33 @@ void unit_eval(TestContext &ctx) {
             EXPECT_EQ(ctx, after != nullptr && *after == Value{std::int64_t{9}}, true);
         });
 
+    test_detail::with_case(ctx, "iterated :: an angle does not read the caller's variable", [&] {
+        session_vars().clear();
+        session_vars().set("n", Value{std::int64_t{9}});
+        tcalc::eval::reset_closed_form_taken();
+        const Value v = eval_text(c, "\\sum_{n=1}^{3} sin(floor(n))", kRad);
+        EXPECT_EQ(ctx, std::abs(std::get<double>(v) - 1.8918884196934453) < 1e-12, true);
+        EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
+    });
+
+    test_detail::with_case(ctx, "iterated :: a closed form restores the variable", [&] {
+        session_vars().clear();
+        session_vars().set("n", Value{std::int64_t{9}});
+        tcalc::eval::reset_closed_form_taken();
+        eval_text(c, "\\sum_{n=1}^{3} sin(√(2)*n)", kRad);
+        EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
+        const Value *after = session_vars().get("n");
+        EXPECT_EQ(ctx, after != nullptr && *after == Value{std::int64_t{9}}, true);
+    });
+
+    test_detail::with_case(ctx, "iterated :: a closed form that raises restores the variable", [&] {
+        session_vars().clear();
+        session_vars().set("n", Value{std::int64_t{9}});
+        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n)", kRad));
+        const Value *after = session_vars().get("n");
+        EXPECT_EQ(ctx, after != nullptr && *after == Value{std::int64_t{9}}, true);
+    });
+
     test_detail::with_case(
         ctx, "iterated :: a nested sum reusing the caller's name leaves it untouched", [&] {
             session_vars().clear();
@@ -3211,6 +3238,27 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
+    // The sum lands in the arm its terms add up to, whichever path computes it.
+    const std::vector<ArmCase> iterated_sum_arm_cases = {
+        {.id = "a zero double over the variable",
+         .input = "\\sum_{n=1}^{3} ln(1)/n",
+         .expected = Arm::Double},
+        {.id = "a zero double times a power",
+         .input = "\\sum_{n=1}^{3} ln(1)*2^{n}",
+         .expected = Arm::Double},
+        {.id = "a double times powers that add up past int64",
+         .input = "\\sum_{n=1}^{400} 1e-15*n^{7}",
+         .expected = Arm::Big},
+        {.id = "whole powers whose last ratio step passes int64",
+         .input = "\\sum_{n=1}^{12} 30^{n}",
+         .expected = Arm::Rat},
+    };
+    for (const auto &tc : iterated_sum_arm_cases) {
+        test_detail::with_case(ctx, std::string("sum arm :: ") + tc.id, [&] {
+            EXPECT_EQ(ctx, arm_of(eval_text(c, tc.input)), tc.expected);
+        });
+    }
+
     // The message text is the contract: it is asserted verbatim, and only after confirming
     // the body actually threw (a bare try/catch with no throw would otherwise let the message
     // assertion silently pass).
@@ -3317,6 +3365,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "G2 closes a negative literal power on a geo base, not a loop",
          .input = "\\sum_{n=1}^{54000000} (2^{n})^{-1}",
          .expected = Arm::Big},
+        {.id = "a zero double over the variable, past the budget",
+         .input = "\\sum_{n=1}^{100000000} ln(1)/n",
+         .expected = Arm::Double},
+        {.id = "a quotient under its divisor's root",
+         .input = "\\sum_{n=-100000000}^{-1} sin((n^{2}+n)/n)",
+         .expected = Arm::Double},
     };
 
     for (const auto &tc : iterated_closed_budget_cases) {
@@ -3834,12 +3888,49 @@ void unit_eval(TestContext &ctx) {
         {.id = "polynomial that n cancels in", .input = "sin(mod(n-n+7,5)*n)", .expected = false},
         {.id = "BigReal constant", .input = "sin(√(10^{60}+1)*n)", .expected = true},
         {.id = "complex constant", .input = "sin(√(-2)*n)", .expected = false},
+        {.id = "a complex angle", .input = "sin(√(-2))", .expected = false},
+        {.id = "floor of half n", .input = "sin(floor(n/2))", .expected = false},
+        {.id = "square root that turns", .input = "sin(√((n-20)²))", .expected = false},
+        {.id = "square root of no square", .input = "sin(√(n²+1))", .expected = false},
+        {.id = "maximum that turns", .input = "sin(max(n,20))", .expected = false},
+        {.id = "gcd that turns", .input = "sin(gcd(n,6))", .expected = false},
+        {.id = "sum in n", .input = "sin(\\sum_{m=1}^{3} n*tan(m))", .expected = false},
+        {.id = "product in n", .input = "sin(\\prod_{m=1}^{1} (n+m))", .expected = false},
+        {.id = "median", .input = "sin(median(n,n+1,n+2))", .expected = false},
+        {.id = "standard deviation", .input = "sin(std(n,3*n))", .expected = false},
+        {.id = "variance that n cancels in", .input = "sin(var(n,n+2))", .expected = false},
+        {.id = "reciprocal of a reciprocal", .input = "sin((n+1)⁻¹⁻¹)", .expected = false},
+        {.id = "root times itself", .input = "sin(√(n)*√(n))", .expected = false},
         {.id = "more constants than a scalar's slots",
          .input = "sin(n*π*e*φ*τ*c*h*G*10^{35})",
          .expected = true},
         {.id = "more constants than a scalar's slots, on the left",
          .input = "sin((π*e*φ*τ)*(c*h*G*n)*10^{35})",
          .expected = true},
+        {.id = "a constant root", .input = "sin(√(2))", .expected = true},
+        {.id = "a root and a number", .input = "sin(√(2)+1)", .expected = true},
+        {.id = "a subscripted constant", .input = "sin(b_{W}*n)", .expected = true},
+        {.id = "a long literal", .input = "sin(0.1234567890123456789012345*n)", .expected = true},
+        {.id = "a root with no degree", .input = "sin(\\root{2}{}*n)", .expected = true},
+        {.id = "a quotient with no numerator", .input = "sin(\\frac{}{2}*n)", .expected = true},
+        {.id = "a list as an argument", .input = "sin(max([1,2])*n)", .expected = true},
+        {.id = "a quotient by a power", .input = "sin(n^{2}/n^{2}*n)", .expected = true},
+        {.id = "a divisor zero between two whole numbers",
+         .input = "sin((2*n-3)/(2*n-3)*n)",
+         .expected = true},
+        {.id = "a divisor with a BigReal root",
+         .input = "sin((n-√(10^{40}+1))/(n-√(10^{40}+1))*n)",
+         .expected = true},
+        {.id = "a divisor with no whole root",
+         .input = "sin((n^{3}+2*n^{2}-4*n)/(n^{2}+2*n-4))",
+         .expected = true},
+        {.id = "a quotient over its divisor's root", .input = "sin((n^{2}+n)/n)", .expected = true},
+    };
+    const auto real = [](const Value &v) {
+        if (const auto *b = std::get_if<BigReal>(&v))
+            return tcalc::to_double(*b);
+        const auto *q = std::get_if<Rational>(&v);
+        return q != nullptr ? q->to_double() : std::get<double>(v);
     };
     for (const auto &tc : constant_part_cases) {
         test_detail::with_case(ctx, std::string("constant part :: ") + tc.id, [&] {
@@ -3850,16 +3941,80 @@ void unit_eval(TestContext &ctx) {
             tcalc::eval::reset_closed_form_taken();
             const Value closed = eval_text(c, row.c_str(), tc.unit);
             EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), tc.expected);
-            const auto real = [](const Value &v) {
-                const auto *b = std::get_if<BigReal>(&v);
-                return b != nullptr ? tcalc::to_double(*b) : std::get<double>(v);
-            };
-            if (tc.expected)
-                EXPECT_EQ(ctx, near_rel(real(closed), real(brute)), true);
-            else
+            if (!tc.expected) {
                 EXPECT_EQ(ctx, closed == brute, true);
+                return;
+            }
+            EXPECT_EQ(ctx, near_rel(real(closed), real(brute)), true);
+            // The loop would take a minute over this range.
+            tcalc::eval::set_eval_time_budget_ms(20);
+            tcalc::eval::reset_closed_form_taken();
+            bool threw = false;
+            try {
+                eval_text(c, ("\\sum_{n=1}^{100000000} " + std::string(tc.input)).c_str(), tc.unit);
+            } catch (const CalculatorError &) {
+                threw = true;
+            }
+            tcalc::eval::set_eval_time_budget_ms(0);
+            EXPECT_EQ(ctx, threw, false);
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), true);
         });
     }
+
+    // Angles the closed form leaves to the loop, which gives its own value or its own error.
+    struct AngleDeclineCase {
+        std::string id;
+        std::string input;
+        Calculator::AngleUnit unit = kRad;
+    };
+    const std::vector<AngleDeclineCase> angle_declines = {
+        {.id = "zero over a line that meets zero", .input = "\\sum_{n=1}^{3} sin(ln(1)/(n-2))"},
+        {.id = "a line over itself from zero", .input = "\\sum_{n=0}^{3} sin(n/n)"},
+        {.id = "a divisor that is no line",
+         .input = "\\sum_{n=1}^{3} sin((n^{2}+n-6)/(n^{2}+n-6))"},
+        {.id = "a divisor that touches zero", .input = "\\sum_{n=1}^{3} sin((n-2)^{2}/(n-2)^{2})"},
+        {.id = "a cubic divisor",
+         .input = "\\sum_{n=0}^{9} sin((n^{3}-12*n^{2}+41*n-42)/(n^{3}-12*n^{2}+41*n-42))"},
+        {.id = "a zero divisor before an undefined variable",
+         .input = "\\sum_{n=1}^{3} sin((n-2)/(n-2)+u)"},
+        {.id = "a zero divisor before a part with no term",
+         .input = "\\sum_{n=1}^{3} sin((n-2)/(n-2)*tan(n)+u)"},
+        {.id = "a divisor with a double slope",
+         .input = "\\sum_{n=2}^{3} sin((5e-1*n-1)/(5e-1*n-1))"},
+        {.id = "zero over a divisor with a double start",
+         .input = "\\sum_{n=2}^{3} sin(0/(n-4*5e-1))"},
+        {.id = "a list in an angle", .input = "\\sum_{n=1}^{3} sin([1,2]*n)"},
+        {.id = "an undefined variable in an angle", .input = "\\sum_{n=1}^{3} sin(floor(b)+n)"},
+        {.id = "an undefined variable as a body", .input = "\\sum_{n=1}^{3} b"},
+        {.id = "a log with no value in an angle", .input = "\\sum_{n=1}^{3} sin(n*(log_{2} ))"},
+        {.id = "an operator with no operand in an angle", .input = "\\sum_{n=1}^{3} sin(n*)"},
+        {.id = "a sum with no body around a sine", .input = "\\sum_{m=1}^{4} sin"},
+        {.id = "a sine of two arguments", .input = "\\sum_{n=1}^{3} sin(n,2)"},
+    };
+    const auto outcome = [&](const AngleDeclineCase &tc) -> std::pair<double, std::string> {
+        try {
+            return {real(eval_text(c, tc.input.c_str(), tc.unit)), ""};
+        } catch (const std::exception &e) {
+            return {0.0, e.what()};
+        }
+    };
+    for (const auto &tc : angle_declines) {
+        test_detail::with_case(ctx, std::string("angle declines :: ") + tc.id, [&] {
+            tcalc::eval::set_closed_forms_enabled(false);
+            const auto brute = outcome(tc);
+            tcalc::eval::set_closed_forms_enabled(true);
+            tcalc::eval::reset_closed_form_taken();
+            const auto got = outcome(tc);
+            EXPECT_EQ(ctx, got.second, brute.second);
+            EXPECT_EQ(ctx, near_rel(got.first, brute.first), true);
+            EXPECT_EQ(ctx, tcalc::eval::closed_form_taken(), false);
+        });
+    }
+
+    // The line is on the angle in the unit it is read in.
+    test_detail::with_case(ctx, "angle digits :: a double slope past 2^{53} in degrees", [&] {
+        EXPECT_THROWS(ctx, eval_text(c, "\\sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n)", kDeg));
+    });
 
     // Same full-decline contract as above, but the result itself is Complex.
     test_detail::with_case(ctx, "periodic arg declines :: argument is Complex (Root of -n)", [&] {
@@ -3910,6 +4065,15 @@ void unit_eval(TestContext &ctx) {
         {.id = "sum: a fraction base past kMaxDegree",
          .input = "\\sum_{n=4}^{6} (3/2)^{25}",
          .expected = Value{Rational(2541865828329, 33554432)}},
+        {.id = "pi times a root in an angle",
+         .input = "\\sum_{n=1}^{40} sin(π*√(4)*n)",
+         .expected = Value{Rational(0)}},
+        {.id = "pi times a power of e in an angle",
+         .input = "\\sum_{n=1}^{40} sin(π*e^{ln(5)}*n)",
+         .expected = Value{Rational(0)}},
+        {.id = "pi over a root in an angle",
+         .input = "\\sum_{n=1}^{40} sin(\\frac{π}{√(4)}*n)",
+         .expected = Value{Rational(0)}},
         {.id = "sum of squares, term rule",
          .input = "\\sum_{n=1}^{4} n^{2}",
          .expected = Value{Rational(30)}},
@@ -3934,6 +4098,9 @@ void unit_eval(TestContext &ctx) {
         {.id = "exact division n^2/n reduces to n",
          .input = "\\sum_{n=1}^{4} n^{2}/n", // = sum of n = 10
          .expected = Value{Rational(10)}},
+        {.id = "zero over the variable",
+         .input = "\\sum_{n=1}^{4} 0/n",
+         .expected = Value{Rational(0)}},
         {.id = "exact division fills the hole (brute would 0/0 at n=1, so a value proves closed)",
          .input = "\\sum_{n=1}^{4} \\frac{n^{3}-1}{n-1}", // = sum of n^2+n+1 = 3+7+13+21
          .expected = Value{Rational(44)}},
