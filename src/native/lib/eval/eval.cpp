@@ -961,9 +961,13 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 BigInt require_integer(const Value &v, std::string_view op_name) {
     if (const auto *n = std::get_if<BigInt>(&v))
         return *n;
-    if (const auto *b = std::get_if<BigReal>(&v))
-        if (const auto i = calc_detail::whole_int64(*b))
-            return BigInt(*i);
+    if (const auto *b = std::get_if<BigReal>(&v)) {
+        // Past the digits a BigReal holds, whether it is whole is not known (10^{100}/3).
+        if (calc_detail::past_exact_digits(*b))
+            throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
+        if (const BigReal n = calc_detail::snap_integer(*b); calc_detail::whole(n))
+            return n < 0 ? BigInt(-calc_detail::whole_of(n)) : calc_detail::whole_of(n);
+    }
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));
