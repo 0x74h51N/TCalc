@@ -210,7 +210,7 @@ Poly poly_mul(const Poly &a, const Poly &b) {
     for (std::size_t ia = 0; ia < a.size(); ++ia)       // every term of a
         for (std::size_t ib = 0; ib < b.size(); ++ib) { // times every term of b
             Scalar &sum = r.at(ia + ib);                // accumulate at degree ia+ib
-            sum = scalar_add(sum, scalar_mul(a[ia], b[ib]), 1);
+            sum = scalar_add(sum, scalar_mul(a.at(ia), b.at(ib)), 1);
         }
     trim(r);
     return r;
@@ -228,10 +228,10 @@ std::optional<Poly> poly_div_exact(Poly a, const Poly &b) {
                                                             : std::nullopt;
     Poly q(a.size() - db, scalar_zero());
     for (std::size_t k = q.size(); k-- > 0;) {
-        q[k] = scalar_div(a[k + db], b[db]);    // cancel the current leading term of a
-        for (std::size_t j = 0; j <= db; ++j) { // subtract q[k] * x^k * b
+        q.at(k) = scalar_div(a.at(k + db), b.at(db)); // cancel the current leading term of a
+        for (std::size_t j = 0; j <= db; ++j) {       // subtract q[k] * x^k * b
             Scalar &rest = a.at(k + j);
-            rest = scalar_add(rest, scalar_mul(q[k], b[j]), -1);
+            rest = scalar_add(rest, scalar_mul(q.at(k), b.at(j)), -1);
         }
     }
     trim(a); // what remains below degree db is the remainder
@@ -488,7 +488,7 @@ int sign_at(const Poly &p, const BigInt &n) {
     const Scalar x = scalar_rational(CppRat(n));
     Scalar v = scalar_zero();
     for (std::size_t i = p.size(); i-- > 0;)
-        v = scalar_add(scalar_mul(v, x), p[i], 1);
+        v = scalar_add(scalar_mul(v, x), p.at(i), 1);
     if (scalar_is_rational(v))
         return v.coeff.sign();
     if (scalar_is_zero(v))
@@ -505,15 +505,15 @@ std::vector<BigInt> sign_changes(const Poly &p, const BigInt &a, const BigInt &b
     Poly step(p.size() - 1, scalar_zero());
     for (std::size_t k = 1; k < p.size(); ++k)
         for (std::size_t j = 0; j < k; ++j) {
-            Scalar part = p[k];
+            Scalar part = p.at(k);
             part.coeff *= calc_detail::binom(static_cast<long long>(k), static_cast<long long>(j));
-            step[j] = scalar_add(step[j], part, 1);
+            step.at(j) = scalar_add(step.at(j), part, 1);
         }
     std::vector<BigInt> turns = sign_changes(step, a, b);
     turns.push_back(b);
     for (std::size_t i = 1; i < turns.size(); ++i) {
-        BigInt same = turns[i - 1];
-        BigInt other = turns[i];
+        BigInt same = turns.at(i - 1);
+        BigInt other = turns.at(i);
         const int sign = sign_at(p, same);
         if (sign_at(p, other) == sign)
             continue;
@@ -533,15 +533,19 @@ double real_size(const Value &v) {
     return std::abs(b != nullptr ? to_double(*b) : std::get<double>(v));
 }
 
-// Whether a divisor is zero at an n of the range, which its quotient would hide. A zero
-// is smaller than 1 + the largest coefficient over the leading one, so a huge range is not searched
-// whole; twice that quotient leaves room for the rounding of a double.
-// See: https://en.wikipedia.org/wiki/Geometrical_properties_of_polynomial_roots
+// A zero of a polynomial is smaller than 1 + its largest coefficient over the leading one. Twice
+// that quotient leaves room for the rounding of a double. See:
+// https://en.wikipedia.org/wiki/Geometrical_properties_of_polynomial_roots
+constexpr double kZeroReach = 2.0;
+
+// Whether a divisor is zero at an n of the range, which its quotient would hide. Only the part of
+// the range that can hold a zero is searched.
 bool hides_zero(const Poly &b, const Loop &loop) {
     double reach = 0;
     for (const Scalar &c : b)
         reach = std::max(
-            reach, real_size(real_op(OpId::Mul, scalar_eval(scalar_div(c, b.back())), Value{2.0})));
+            reach,
+            real_size(real_op(OpId::Mul, scalar_eval(scalar_div(c, b.back())), Value{kZeroReach})));
     BigInt first = *loop.first;
     BigInt last = *loop.last;
     if (std::isfinite(reach)) {
@@ -639,7 +643,8 @@ exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
         const Scalar k = scalar_rational(CppRat(base.syms.front().exp));
         const auto front = scalar_of_value(apply(
             Calculator{}, OpId::Exp, {scalar_eval(scalar_mul(k, b))}, Calculator::AngleUnit::RAD));
-        return ct_geo(*front, scalar_one(), {scalar_mul(k, a)});
+        return ct_geo(
+            unwrap(front, "exponential_term: exp of a real"), scalar_one(), {scalar_mul(k, a)});
     }
     const Value value = scalar_eval(base);
     const auto ratio = scalar_of_value(real_op(OpId::Pow, value, scalar_eval(a)));
@@ -879,7 +884,7 @@ Value real_geometric_sum(
     const bool has_k = k != Value{Rational(0)};
     const auto power = [&](const BigInt &n) {
         const Value m = tcalc::to_value(n);
-        const Value p = has_r ? real_op(OpId::Pow, r, m) : r;
+        Value p = has_r ? real_op(OpId::Pow, r, m) : r;
         if (!has_k)
             return p;
         const Value e = unary(OpId::Exp, real_op(OpId::Mul, k, m));
@@ -1005,7 +1010,7 @@ std::vector<std::int64_t> periodic_steps(
     for (std::uint64_t i = 0; i < count; ++i, n = (n + 1) % m) {
         __int128 at = 0;
         for (std::size_t k = coeffs.size(); k-- > 0;)
-            at = (at * n + coeffs[k]) % m;
+            at = (at * n + coeffs.at(k)) % m;
         out.push_back(static_cast<std::int64_t>(at));
     }
     return out;
