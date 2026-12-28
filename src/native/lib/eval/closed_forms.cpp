@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -927,8 +928,7 @@ bool whole_turns(const CppRat &half_turns) {
 // only shifts the phase. When it is exact too the whole sum can be; when it is not it stays 0 here
 // and periodic_trig_sum joins it to the finished sums.
 struct PeriodicArg {
-    std::vector<CppRat>
-        turns; // index 0 is the coefficient of n^1, in the form periodic_reduced uses
+    std::vector<CppRat> turns; // index 0 is the coefficient of n^1
     CppRat phase_turns = 0;
     std::int64_t period = 0; // 2Q, Q the common denominator of turns
 };
@@ -970,31 +970,37 @@ periodic_arg(const Poly &coeffs, const Calculator &calc, Calculator::AngleUnit u
     return out;
 }
 
-// T(n) reduced modulo two turns, so a lookup sees one period and the double conversion below
-// stays small however large n was. It fits int64: the period cap bounds the turns' denominators,
-// and periodic_trig_sum only sets a phase whose denominator fits beside them.
-Rational periodic_reduced(const PeriodicArg &arg, const BigInt &n) {
-    CppRat total = arg.phase_turns;
-    CppRat power = 1;
-    for (const CppRat &t : arg.turns) {
-        power *= CppRat(n);
-        total += t * power;
+// T(n) modulo two turns for n = start .. start+count-1, in steps of 1/half of a half turn. Each is
+// a polynomial over whole numbers modulo 2*half, so no fraction is reduced on the way.
+std::vector<std::int64_t> periodic_steps(
+    const PeriodicArg &arg, std::int64_t half, const BigInt &start, std::uint64_t count) {
+    const std::int64_t m = 2 * half;
+    const auto modulo = [m](const BigInt &x) {
+        const BigInt r = x % m;
+        return static_cast<std::int64_t>(r < 0 ? BigInt(r + m) : r);
+    };
+    const auto steps_of = [&](const CppRat &t) {
+        return modulo(boost::multiprecision::numerator(CppRat(t * half)));
+    };
+    std::vector<std::int64_t> coeffs{steps_of(arg.phase_turns)};
+    for (const CppRat &t : arg.turns)
+        coeffs.push_back(steps_of(t));
+    std::vector<std::int64_t> out;
+    __int128 n = modulo(start);
+    for (std::uint64_t i = 0; i < count; ++i, n = (n + 1) % m) {
+        __int128 at = 0;
+        for (std::size_t k = coeffs.size(); k-- > 0;)
+            at = (at * n + coeffs[k]) % m;
+        out.push_back(static_cast<std::int64_t>(at));
     }
-    // cpp_rational has no floor, so shift into [0, two_den) with the standard (a % m + m) % m
-    // idiom instead.
-    const BigInt den = boost::multiprecision::denominator(total);
-    const BigInt two_den = 2 * den;
-    const BigInt rem = ((boost::multiprecision::numerator(total) % two_den) + two_den) % two_den;
-    return {rem.convert_to<std::int64_t>(), den.convert_to<std::int64_t>()};
+    return out;
 }
 
-// A reduced t as a sign and a key in [0, 1/2], where sine and cosine are both non-negative, so a
-// key names one magnitude and two terms are exact opposites exactly when they share a key and
-// differ in sign. Every intermediate stays inside the denominator the reduction already fitted
-// into int64, so none of this can overflow.
-std::pair<Rational, int> canonical_half_turn(bool is_sin, const Rational &t) {
-    const std::int64_t den = t.denominator();
-    std::int64_t num = t.numerator(); // the reduction leaves 0 <= num < 2*den
+// num/den in [0, 2) as a sign and a key num in [0, den/2], where sine and cosine are both
+// non-negative, so a key names one magnitude and two terms are exact opposites exactly when they
+// share a key and differ in sign. Every intermediate stays inside the denominator the reduction
+// already fitted into int64, so none of this can overflow.
+std::pair<std::int64_t, int> canonical_half_turn(bool is_sin, std::int64_t num, std::int64_t den) {
     int sign = 1;
     if (is_sin && num >= den) { // sin(pi(u+1)) = -sin(pi u)
         num -= den;
@@ -1007,56 +1013,79 @@ std::pair<Rational, int> canonical_half_turn(bool is_sin, const Rational &t) {
         if (!is_sin)
             sign = -sign;
     }
-    return {Rational(num, den), sign};
+    return {num, sign};
 }
 
-// A folded value that survived cancellation, and how many times it occurred.
-struct ResidualTerm {
-    Rational key;
-    std::int64_t count;
-};
-
-// Sum the term at n = start .. start+count-1. Shared by periodic_trig_sum's period loop (start = 0)
-// and its tail loop (start = a) below: same accumulation, different range.
+// Sum the terms, given in steps of 1/half of a half turn. Shared by periodic_trig_sum's period and
+// its tail.
 //
 // Exact terms add exactly. The rest are collected by canonical key rather than folded on sight,
 // so a pair like sin(60 deg) and sin(240 deg) cancels as a pair of integers. Folding first would
 // leave the rounding residue of two doubles instead, which is what made a period whose irrational
 // parts sum to zero come out at 1e-16.
 Value sum_periodic_terms(
-    const PeriodicArg &arg,
+    const std::vector<std::int64_t> &terms,
+    std::int64_t half,
     bool is_sin,
-    const BigInt &start,
-    std::uint64_t count,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
     const auto fn = is_sin ? Calculator::TrigFn::Sin : Calculator::TrigFn::Cos;
     Value total{Rational(0)};
-    std::vector<ResidualTerm> residual;
-    for (std::uint64_t i = 0; i < count; ++i) {
-        const Rational t = periodic_reduced(arg, start + i);
+    std::map<std::int64_t, std::int64_t> residual;
+    for (const std::int64_t step : terms) {
+        const Rational t(step, half);
         if (const auto exact = calc.exact_half_turns(fn, t)) {
             total = apply(calc, OpId::Add, {total, Value{*exact}}, unit);
             continue;
         }
-        const auto [key, sign] = canonical_half_turn(is_sin, t);
-        const auto at =
-            std::find_if(residual.begin(), residual.end(), [&key](const ResidualTerm &r) {
-                return r.key == key;
-            });
-        if (at == residual.end())
-            residual.push_back({key, sign});
-        else
-            at->count += sign;
+        const auto [key, sign] = canonical_half_turn(is_sin, step, half);
+        residual[key] += sign;
     }
     // Only what survived cancellation is folded, once per key and scaled by its multiplicity.
-    for (const ResidualTerm &r : residual) {
-        if (r.count == 0)
+    for (const auto &[key, n] : residual) {
+        if (n == 0)
             continue;
-        const double v = calc.real_half_turns(fn, r.key) * static_cast<double>(r.count);
+        const double v = calc.real_half_turns(fn, Rational(key, half)) * static_cast<double>(n);
         total = apply(calc, OpId::Add, {total, Value{v}}, unit);
     }
     return total;
+}
+
+// The rounding of a period of up to kMaxPeriod terms stays far below it.
+constexpr double kVanishingSum = 1e-6;
+
+// Whether a period's terms sum to exactly 0. With m = 2*half each term is a power of the m-th root
+// of unity z (sin and cos as z^j -+ z^{-j}). For a prime p of m the p powers m/p apart sum to 0,
+// and that is the only relation, so writing the last of each such p through the others leaves
+// independent powers: the sum is 0 if no count is left.
+//
+// See: https://en.wikipedia.org/wiki/Root_of_unity#Summation
+bool vanishes(const std::vector<std::int64_t> &terms, std::int64_t half, bool is_sin) {
+    // Unsigned: m fits int64, and a step past it does not.
+    const std::uint64_t m = 2 * static_cast<std::uint64_t>(half);
+    std::map<std::uint64_t, std::int64_t> counts;
+    for (const std::int64_t step : terms) {
+        const auto j = static_cast<std::uint64_t>(step);
+        counts[j] += 1;
+        counts[(m - j) % m] += is_sin ? -1 : 1;
+    }
+    // A prime past the number of terms has no full set among them.
+    std::uint64_t rest = m;
+    for (std::uint64_t p = 2; p <= 2 * terms.size() + 1; ++p) {
+        if (rest % p != 0)
+            continue;
+        std::uint64_t power = 1;
+        for (; rest % p == 0; rest /= p)
+            power *= p;
+        for (const auto [j, n] : std::map(counts)) {
+            if ((j % power) / (power / p) != p - 1)
+                continue;
+            for (std::uint64_t k = 0; k < p; ++k)
+                counts[(j + k * (m / p)) % m] -= n;
+        }
+    }
+    std::erase_if(counts, [](const auto &c) { return c.second == 0; });
+    return counts.empty();
 }
 
 // count = whole periods * one period + a tail. Every term of a whole period is the same set of
@@ -1078,27 +1107,33 @@ std::optional<Value> periodic_trig_sum(
     // 0 unless each step is whole turns; summed in double, sevenths left 1e-16 per period.
     // See: https://en.wikipedia.org/wiki/Root_of_unity#Summation
     const bool cancels = arg->turns.size() == 1 && !whole_turns(arg->turns.front());
-    const auto sum = [&](bool is_sin) {
-        Value total{Rational(0)};
-        // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
-        // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
-        // Skipped when whole == 0: the multiply would discard it anyway.
-        if (whole != 0 && !cancels)
-            total = apply(
-                calc,
-                OpId::Mul,
-                {sum_periodic_terms(*arg, is_sin, BigInt(0), period, calc, unit),
-                 tcalc::to_value(whole)},
-                unit);
-        return apply(
-            calc, OpId::Add, {total, sum_periodic_terms(*arg, is_sin, a, tail, calc, unit)}, unit);
-    };
     const Scalar &phi = t.poly.front();
     const auto phase = scalar_half_turns(phi, calc, unit);
-    Value total;
-    if (phase &&
-        tcalc::int64_of(BigInt(boost::multiprecision::denominator(*phase) * arg->period))) {
+    const bool exact_phase =
+        phase && tcalc::int64_of(BigInt(boost::multiprecision::denominator(*phase) * arg->period));
+    if (exact_phase)
         arg->phase_turns = *phase;
+    const std::int64_t half = std::lcm(
+        arg->period / 2,
+        boost::multiprecision::denominator(arg->phase_turns).convert_to<std::int64_t>());
+    // T(n+period) - T(n) is a whole number of turns (see periodic_arg above), so any `period`
+    // consecutive terms sum to the same value: start at 0, not a, so the indices stay small.
+    // Skipped when whole == 0: the multiply would discard it anyway.
+    const auto one_period =
+        periodic_steps(*arg, half, BigInt(0), whole != 0 && !cancels ? period : 0);
+    const auto rest = periodic_steps(*arg, half, a, tail);
+    const auto sum = [&](bool is_sin) {
+        Value total = sum_periodic_terms(one_period, half, is_sin, calc, unit);
+        // An exact sum is right as it is, and a rounded 0 comes out far under the bound.
+        if (!std::holds_alternative<Rational>(total) && real_size(total) < kVanishingSum &&
+            vanishes(one_period, half, is_sin))
+            total = Value{Rational(0)};
+        total = apply(calc, OpId::Mul, {total, tcalc::to_value(whole)}, unit);
+        return apply(
+            calc, OpId::Add, {total, sum_periodic_terms(rest, half, is_sin, calc, unit)}, unit);
+    };
+    Value total;
+    if (exact_phase) {
         total = sum(t.is_sin);
     } else {
         // Added to each term, an inexact phase would leave no two of them exact opposites.
