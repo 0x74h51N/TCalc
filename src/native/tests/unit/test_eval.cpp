@@ -3341,6 +3341,20 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
+    // Twelve sums around one loop: a second evaluation at each level would run the loop 2^{12}
+    // times.
+    std::string nested_roots = "\\sum_{m=1}^{1100} ln(m)";
+    std::string nested_tans = nested_roots;
+    std::string nested_angles = nested_roots;
+    std::string nested_parens = nested_roots;
+    for (const char v : std::string("abdflnopqrtu")) {
+        const std::string sum = std::string("\\sum_{") + v + "=1}^{1} ";
+        nested_roots = sum + "(" + nested_roots + ")^{1/2}";
+        nested_tans = sum + "(" + v + "*(" + nested_tans + ")+tan(" + v + "))";
+        nested_angles = sum + "sin((2+" + nested_angles + ")^{1/2}*" + v + ")";
+        nested_parens = sum + "(" + v + "*(√(" + nested_parens + "))+tan(" + v + "))";
+    }
+
     // Budget-gated proofs that a body closes instead of falling to brute: a huge range under a
     // 20 ms budget would blow straight through it if brute ran, so a returned value proves the
     // closed form short-circuited before the loop ever started (not a bare 54M call, so a
@@ -3365,6 +3379,18 @@ void unit_eval(TestContext &ctx) {
         {.id = "G2 closes a negative literal power on a geo base, not a loop",
          .input = "\\sum_{n=1}^{54000000} (2^{n})^{-1}",
          .expected = Arm::Big},
+        {.id = "a constant under a power is evaluated once",
+         .input = nested_roots.c_str(),
+         .expected = Arm::Double},
+        {.id = "a constant beside a part with no closed form is evaluated once",
+         .input = nested_tans.c_str(),
+         .expected = Arm::Double},
+        {.id = "a constant alone in a bracket is evaluated once",
+         .input = nested_parens.c_str(),
+         .expected = Arm::Double},
+        {.id = "a constant under a power in an angle is evaluated once",
+         .input = nested_angles.c_str(),
+         .expected = Arm::Double},
         {.id = "a zero double over the variable, past the budget",
          .input = "\\sum_{n=1}^{100000000} ln(1)/n",
          .expected = Arm::Double},

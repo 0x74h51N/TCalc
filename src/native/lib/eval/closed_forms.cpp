@@ -554,7 +554,10 @@ std::optional<Scalar> scalar_of_value(const Value &v) {
 std::optional<ClosedTerm> constant_part(std::span<const Token> rpn, const Loop *loop) {
     if (loop == nullptr)
         return std::nullopt;
-    const auto s = scalar_of_value(eval_rpn(rpn, *loop->calc, loop->unit));
+    // An op over constants has no token of its own to be remembered by.
+    const bool one = rpn.size() == (takes_next_term(rpn.front()) ? 2U : 1U);
+    const auto s = scalar_of_value(
+        one ? eval_constant(rpn, *loop->calc, loop->unit) : eval_rpn(rpn, *loop->calc, loop->unit));
     return s ? std::optional(ct_const(*s)) : std::nullopt;
 }
 
@@ -684,7 +687,9 @@ classify_walk(std::span<const Token> rpn, const Loop *loop, bool &reads, bool lo
             if (!std::get<parser::ParenToken>(tok.data).has_open)
                 continue; // the evaluator skips a stray close too
             if (const auto inner = paren_element(std::get<parser::ParenToken>(tok.data)))
-                t = walk(*inner, look);
+                // The evaluator reads a token alone in a bracket where it stands.
+                t = inner->size() == 1 ? classify_walk(*inner, loop, part_reads, look)
+                                       : walk(*inner, look);
             else
                 look_into(std::get<parser::ParenToken>(tok.data).elements);
             break;

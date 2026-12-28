@@ -990,7 +990,11 @@ using RowKey = std::pair<const Token *, std::size_t>;
 
 /// unordered_map never moves a stored row, so a span into one stays valid while the tables live.
 struct LoopTables {
-    std::unordered_map<RowKey, std::vector<Token>, boost::hash<RowKey>> rows;
+    using Rows = std::unordered_map<RowKey, std::vector<Token>, boost::hash<RowKey>>;
+    Rows own;
+    Rows *rows = &own; // a loop inside another keeps its rows in the outer one's
+    // The operands known not to read this loop's variable, by their first token.
+    std::unordered_map<const Token *, Value> constants;
 };
 
 /// static, not thread_local: a thread_local read in the module is a glibc call (spec).
@@ -1042,9 +1046,10 @@ Value iterate(
     // and shared by the closed-form matcher below.
     std::vector<Token> scratch;
     const std::span<const Token> rpn = rpn_of(body, scratch);
-    // A loop inside another keeps its rows in the outer one's tables, so each is shunted once.
     LoopTables tables;
-    const TablesScope on(loop_tables() != nullptr ? loop_tables() : &tables);
+    if (loop_tables() != nullptr)
+        tables.rows = loop_tables()->rows;
+    const TablesScope on(&tables);
     // The closed-form matcher is checked once here, before the loop (not per iteration).
     // A benchmark can force the brute path by turning it off; production leaves it on.
     if (closed_forms_enabled())
@@ -1132,6 +1137,7 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
     // The stack slots that still hold e itself: a flat root reads its base from the stack, where
     // e is already a double (#241). Never allocated on a row without e.
     std::vector<std::size_t> euler_slots;
+    const LoopTables *const tables = loop_tables();
 
     for (std::size_t i = 0; i < rpn.size(); ++i) {
         const Token &tok = rpn[i];
@@ -1148,6 +1154,13 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
                     continue;
                 }
         }
+
+        if (tables != nullptr && !tables->constants.empty())
+            if (const auto it = tables->constants.find(&tok); it != tables->constants.end()) {
+                stack.push_back(it->second);
+                i += takes_next_term(tok) ? 1U : 0U;
+                continue;
+            }
 
         switch (tok.kind) {
         case TokenKind::Number:
@@ -1249,6 +1262,12 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
 }
 
 } // namespace
+
+Value eval_constant(
+    std::span<const Token> operand, const Calculator &c, Calculator::AngleUnit unit) {
+    Value v = eval_rpn(operand, c, unit);
+    return loop_tables()->constants.emplace(operand.data(), std::move(v)).first->second;
+}
 
 Value eval_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit unit) {
     std::vector<Value> stack = walk_rpn(rpn, c, unit);
@@ -1388,9 +1407,9 @@ std::span<const Token> rpn_of(std::span<const Token> tokens, std::vector<Token> 
         return scratch;
     }
     const RowKey key{tokens.data(), tokens.size()};
-    if (const auto it = tables->rows.find(key); it != tables->rows.end())
+    if (const auto it = tables->rows->find(key); it != tables->rows->end())
         return it->second;
-    return tables->rows.emplace(key, shunting_yard(tokens)).first->second;
+    return tables->rows->emplace(key, shunting_yard(tokens)).first->second;
 }
 
 Value eval_row(std::span<const Token> tokens, const Calculator &c, Calculator::AngleUnit unit) {

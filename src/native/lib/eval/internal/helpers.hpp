@@ -44,6 +44,11 @@ constexpr std::string_view iterated_op_name(parser::LatexKind kind) {
 /// value.
 bool takes_next_term(const parser::Token &t);
 
+/// An operand that does not read the variable of the loop it is in: evaluated here, and not again
+/// while that loop runs.
+Value eval_constant(
+    std::span<const parser::Token> operand, const Calculator &c, Calculator::AngleUnit unit);
+
 /// Lets a brute loop shunt each row once instead of on every step.
 std::span<const parser::Token>
 rpn_of(std::span<const parser::Token> tokens, std::vector<parser::Token> &scratch);

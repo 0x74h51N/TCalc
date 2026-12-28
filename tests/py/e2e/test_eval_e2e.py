@@ -1955,6 +1955,18 @@ def _eval(expr: str) -> object:
             -15461.9878717550,
             id="geo-real-root-coefficient",
         ),
+        param(
+            "\\sum_{n=1}^{3} (n*(√(2)+√(3))%+tan(n))",
+            "float",
+            -0.5814028194843763,
+            id="loop-constant-under-a-percent",
+        ),
+        param(
+            "\\sum_{a=1}^{3} \\sum_{b=1}^{3} (b*√(a)+tan(b))",
+            "float",
+            22.56705017460915,
+            id="loop-constant-of-the-outer-variable",
+        ),
         param("\\sum_{n=1}^{3} n*ln(2", "float", 4.1588830833596715, id="closed-sum-unclosed-call"),
         param("\\sum_{n=1}^{3} (2+ln(3", "float", 9.29583686600433, id="closed-sum-unclosed-paren"),
         param("\\sum_{n=1}^{3} (n*2))", "Rational", "12", id="closed-sum-stray-close"),
