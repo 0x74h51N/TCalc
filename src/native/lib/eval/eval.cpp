@@ -968,8 +968,8 @@ BigInt require_integer(const Value &v, std::string_view op_name) {
         // Past the digits a BigReal holds, whether it is whole is not known (10^{100}/3).
         if (calc_detail::past_exact_digits(*b))
             throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
-        if (const BigReal n = calc_detail::snap_integer(*b); calc_detail::whole(n))
-            return n < 0 ? BigInt(-calc_detail::whole_of(n)) : calc_detail::whole_of(n);
+        if (const auto n = calc_detail::whole_magnitude(*b))
+            return *b < 0 ? BigInt(-*n) : *n;
     }
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)

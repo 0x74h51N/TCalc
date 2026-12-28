@@ -2437,11 +2437,6 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
             id="closed-geometric-ratio-that-rounds-to-one",
         ),
         param(
-            "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
-            "9999999999999999.75",
-            id="closed-geometric-ratio-that-nearly-cancels",
-        ),
-        param(
             "\\sum_{n=1}^{3} (sqrt(2)*1e308*sqrt(3)^{n}+sqrt(3)*1e308*sqrt(3)^{n})",
             "3.12367520809586294198e+309",
             id="geometric-terms-past-the-top",
@@ -2621,6 +2616,10 @@ def test_geometric_sum_past_double(expr: str, expected: str) -> None:
         param("10^{5000}", "1e5000", id="power-of-ten-past-the-bound-stays-bigreal"),
         param("1e5000", "1e5000", id="literal-past-the-bound-stays-bigreal"),
         param("mod(2^{300},2^{100}+1)", str(2**100), id="mod-power-by-bigint-sum"),
+        param("\\sum_{n=0}^{9} e^{-10^{19}*n}", "1", id="closed-geometric-exponent-past-int64"),
+        param(
+            "\\sum_{n=1}^{3} (√(2))^{n}*e^{-n*10^{19}}", "0", id="closed-geometric-double-by-a-tiny"
+        ),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -2885,6 +2884,24 @@ E_POWER_BIG_CASES = [
         "1e-47",
         "e-pow-minus-thousand-plus-i",
         "4.2712721323653460341974490179462537044941249772737052375410225345277082095176178e-435",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{3} 3^{n}*e^{n/10^{400}}",
+        "39",
+        "1e-47",
+        "closed-geometric-exact-by-nearly-one",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{20} 3^{n}*e^{n/10^{20}}",
+        "5230176600.0000000010198844373000000000996348642585000000065004557435900000003185831322",
+        "1e-45",
+        "closed-geometric-exact-by-e",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
+        "9999999999999999.7499999999999999958333333333333337673611",
+        "1e-16",
+        "closed-geometric-ratio-that-nearly-cancels",
     ),
     BigExpCase("e^{1e-400i}", "1", "1e-50", "e-pow-tiny-imaginary", "1e-400"),
     BigExpCase(
@@ -3983,6 +4000,13 @@ def test_iterated_real_values(expr: str, expected: float) -> None:
         param("\\sum_{n=1}^{3} \\frac{n}{0}", id="sum-zero-divisor-frac"),
         param("\\sum_{n=1}^{3} ln(1)/(n-2)", id="sum-zero-double-over-a-zero-divisor"),
         param("\\prod_{n=1}^{3} ln(1)/(n-2)", id="prod-zero-double-over-a-zero-divisor"),
+        param(
+            "\\sum_{n=10^{17}}^{10^{17}+2} ln(1)/(n-10^{17}-1)",
+            id="sum-zero-double-over-a-zero-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{30}} ln(1)/(n-10^{25})", id="sum-zero-double-over-a-zero-past-int64"
+        ),
     ],
 )
 def test_iterated_zero_divisor_raises(expr: str) -> None:

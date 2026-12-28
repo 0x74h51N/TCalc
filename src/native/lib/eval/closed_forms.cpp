@@ -478,19 +478,22 @@ struct Loop {
     char var;
     const Calculator *calc;
     Calculator::AngleUnit unit;
-    BigInt first;
-    BigInt last;
+    const BigInt *first;
+    const BigInt *last;
     bool *divides_by_zero; // raised once the whole body is read, so an earlier error comes first
     bool in_angle = false;
 };
 
 int sign_at(const Poly &p, const BigInt &n) {
+    const Scalar x = scalar_rational(CppRat(n));
     Scalar v = scalar_zero();
     for (std::size_t i = p.size(); i-- > 0;)
-        v = scalar_add(scalar_mul(v, scalar_rational(CppRat(n))), p[i], 1);
+        v = scalar_add(scalar_mul(v, x), p[i], 1);
     if (scalar_is_rational(v))
         return v.coeff.sign();
-    return std::get<BigReal>(real_op(OpId::Mul, scalar_eval(v), Value{BigReal(1)})).sign();
+    if (scalar_is_zero(v))
+        return 0;
+    return negative_real(scalar_eval(v)) ? -1 : 1;
 }
 
 // The n of [a, b] at which p takes another sign, a included. Where p(n+1) - p(n) keeps its sign p
@@ -501,14 +504,11 @@ std::vector<BigInt> sign_changes(const Poly &p, const BigInt &a, const BigInt &b
         return out;
     Poly step(p.size() - 1, scalar_zero());
     for (std::size_t k = 1; k < p.size(); ++k)
-        for (std::size_t j = 0; j < k; ++j)
-            step[j] = scalar_add(
-                step[j],
-                scalar_mul(
-                    p[k],
-                    scalar_rational(CppRat(
-                        calc_detail::binom(static_cast<long long>(k), static_cast<long long>(j))))),
-                1);
+        for (std::size_t j = 0; j < k; ++j) {
+            Scalar part = p[k];
+            part.coeff *= calc_detail::binom(static_cast<long long>(k), static_cast<long long>(j));
+            step[j] = scalar_add(step[j], part, 1);
+        }
     std::vector<BigInt> turns = sign_changes(step, a, b);
     turns.push_back(b);
     for (std::size_t i = 1; i < turns.size(); ++i) {
@@ -518,6 +518,7 @@ std::vector<BigInt> sign_changes(const Poly &p, const BigInt &a, const BigInt &b
         if (sign_at(p, other) == sign)
             continue;
         while (other - same > 1) {
+            check_deadline();
             const BigInt mid = (same + other) / 2;
             (sign_at(p, mid) == sign ? same : other) = mid;
         }
@@ -526,9 +527,29 @@ std::vector<BigInt> sign_changes(const Poly &p, const BigInt &a, const BigInt &b
     return out;
 }
 
-// Whether a divisor is zero at an n of the range, which its quotient would hide.
+// The magnitude of a double or a BigReal.
+double real_size(const Value &v) {
+    const auto *b = std::get_if<BigReal>(&v);
+    return std::abs(b != nullptr ? to_double(*b) : std::get<double>(v));
+}
+
+// Whether a divisor is zero at an n of the range, which its quotient would hide. A zero
+// is smaller than 1 + the largest coefficient over the leading one, so a huge range is not searched
+// whole; twice that quotient leaves room for the rounding of a double.
+// See: https://en.wikipedia.org/wiki/Geometrical_properties_of_polynomial_roots
 bool hides_zero(const Poly &b, const Loop &loop) {
-    for (const BigInt &n : sign_changes(b, loop.first, loop.last))
+    double reach = 0;
+    for (const Scalar &c : b)
+        reach = std::max(
+            reach, real_size(real_op(OpId::Mul, scalar_eval(scalar_div(c, b.back())), Value{2.0})));
+    BigInt first = *loop.first;
+    BigInt last = *loop.last;
+    if (std::isfinite(reach)) {
+        const BigInt edge(std::ceil(reach));
+        first = std::max(first, BigInt(-edge));
+        last = std::min(last, edge);
+    }
+    for (const BigInt &n : sign_changes(b, first, last))
         if (sign_at(b, n) == 0)
             return true;
     return false;
@@ -536,12 +557,6 @@ bool hides_zero(const Poly &b, const Loop &loop) {
 
 bool is_loop_var(const Token &tok, const Loop *loop) {
     return loop != nullptr && std::get<parser::CharToken>(tok.data).value == loop->var;
-}
-
-// The magnitude of a Scalar's real.
-double real_size(const Value &v) {
-    const auto *b = std::get_if<BigReal>(&v);
-    return std::abs(b != nullptr ? to_double(*b) : std::get<double>(v));
 }
 
 // A value the evaluator gave, exact where it is exact; a complex number or a collection has none.
@@ -609,7 +624,7 @@ exponential_term(const Scalar &base, const Poly &exponent, LatexKind kind) {
     const Scalar &b = exponent.front();
     const Scalar &a = exponent.back();
     // affine_pow needs an exact base and exponent; a symbol on either side takes the numeric path
-    // instead, which resolves it to a double.
+    // instead. A power of e alone keeps its exponent there, the rest go on by the value.
     if (scalar_is_rational(base) && scalar_is_rational(b) && scalar_is_rational(a)) {
         const auto ratio = affine_pow(base.coeff, a.coeff, kind);
         const auto coeff = affine_pow(base.coeff, b.coeff, kind);
@@ -836,22 +851,21 @@ Value with_symbols(
     return apply(calc, OpId::Mul, {exact, scalar_eval(scalar_symbols_of(c))}, unit);
 }
 
-// 1 + q + ... + q^{N-1} for q = e^{x} or -e^{x} with x <= 0. expm1 keeps the digits of 1 - q where
-// q is near 1.
-template <class T> T geometric_factor(const T &x, const BigInt &count, bool negative) {
+// 1 + q + ... + q^{count-1} for q = e^{x} or -e^{x} with x <= 0. expm1 keeps the digits of 1 - q
+// where q is near 1.
+template <class T> T geometric_factor(const T &x, const T &count, bool negative, bool odd) {
     using boost::math::expm1;
     using std::exp;
-    const bool odd = calc_detail::odd_integer(count);
     if (x == 0)
-        return negative ? T(odd ? 1 : 0) : count.convert_to<T>();
-    const T last = count.convert_to<T>() * x;
+        return negative ? T(odd ? 1 : 0) : count;
+    const T last = count * x;
     const T top = negative && odd ? T(1 + exp(last)) : T(-expm1(last));
     return top / (negative ? T(1 + exp(x)) : T(-expm1(x)));
 }
 
-// sum_{n=a}^{b} c r^n e^{kn} for a ratio that is no exact number. The largest term goes out front,
-// so no two huge powers are subtracted. The logarithm says which one it is: the ratio can round
-// to 1.
+// sum_{n=a}^{b} c r^n e^{kn}, where the ratio r e^{k} is no exact number. The largest term goes out
+// front, so no two huge powers are subtracted. The logarithm says which one it is: the ratio can
+// round to 1.
 Value real_geometric_sum(
     const Value &c,
     const Value &r,
@@ -860,63 +874,64 @@ Value real_geometric_sum(
     const BigInt &b,
     const Calculator &calc,
     Calculator::AngleUnit unit) {
-    const auto op = [&](OpId id, const Value &x, const Value &y) {
-        return apply(calc, id, args_of(x, y), unit);
-    };
+    const auto unary = [&](OpId id, const Value &x) { return apply(calc, id, args_of(x), unit); };
     const bool has_r = r != Value{Rational(1)};
     const bool has_k = k != Value{Rational(0)};
     const auto power = [&](const BigInt &n) {
         const Value m = tcalc::to_value(n);
-        const Value p = has_r ? op(OpId::Pow, r, m) : r;
+        const Value p = has_r ? real_op(OpId::Pow, r, m) : r;
         if (!has_k)
             return p;
-        const Value e = apply(calc, OpId::Exp, args_of(op(OpId::Mul, k, m)), unit);
-        return has_r ? op(OpId::Mul, p, e) : e;
+        const Value e = unary(OpId::Exp, real_op(OpId::Mul, k, m));
+        return has_r ? real_op(OpId::Mul, p, e) : e;
     };
-    const auto ln = [&](const Value &x) { return apply(calc, OpId::Ln, args_of(x), unit); };
     const bool negative = negative_real(r);
-    const Value size = negative ? op(OpId::Mul, r, Value{Rational(-1)}) : r;
-    const auto log_at = [&](const Value &one) {
-        const Value l = has_r ? ln(size) : r;
+    const Value size = negative ? unary(OpId::Negate, r) : r;
+    const auto log_of = [&](const Value &x, const Value &y) {
         if (!has_k)
-            return l;
-        const Value x = op(OpId::Mul, k, one);
-        return has_r ? op(OpId::Add, x, l) : x;
+            return unary(OpId::Ln, x);
+        return has_r ? real_op(OpId::Add, y, unary(OpId::Ln, x)) : y;
     };
-    const Value log = log_at(Value{1.0});
+    const auto big_log = [&] {
+        const Value one{BigReal(1)};
+        return log_of(real_op(OpId::Mul, size, one), real_op(OpId::Mul, k, one));
+    };
+    // A double would lose digits of a BigReal k, and each term takes e^{kn} with all of them.
+    const Value log = std::holds_alternative<BigReal>(k)
+                          ? big_log()
+                          : log_of(size, real_op(OpId::Mul, k, Value{1.0}));
     const bool grows = !negative_real(log);
     const BigInt count = b - a + 1;
-    const Value front = op(OpId::Mul, c, power(grows ? b : a));
+    const bool odd = calc_detail::odd_integer(count);
+    const Value front = real_op(OpId::Mul, c, power(grows ? b : a));
+    const auto *l = std::get_if<double>(&log);
     // A BigReal front has digits for a BigReal factor, unless the ratio itself is a double.
-    if (std::holds_alternative<double>(front) || std::holds_alternative<double>(r))
-        return op(
+    if (l != nullptr &&
+        (std::holds_alternative<double>(front) || std::holds_alternative<double>(r)))
+        return real_op(
             OpId::Mul,
             front,
-            Value{geometric_factor(-std::abs(std::get<double>(log)), count, negative)});
-    const auto x = std::get<BigReal>(log_at(Value{BigReal(1)}));
-    return op(OpId::Mul, front, Value{geometric_factor(BigReal(-abs(x)), count, negative)});
+            Value{geometric_factor(-std::abs(*l), count.convert_to<double>(), negative, odd)});
+    const auto x = std::get<BigReal>(l == nullptr ? log : big_log());
+    return real_op(
+        OpId::Mul,
+        front,
+        Value{geometric_factor(BigReal(-abs(x)), tcalc::to_big(count), negative, odd)});
 }
 
 // sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
 // whole exponent and each step lands in the arm term by term would: an integer stays one within its
 // bound, and past either end of double's range it is a BigReal.
-Value geometric_sum(
-    const Value &c,
-    const Value &r,
-    const BigInt &a,
-    const BigInt &b,
-    const Calculator &calc,
-    Calculator::AngleUnit unit) {
-    const auto op = [&](OpId id, const Value &x, const Value &y) {
-        return apply(calc, id, args_of(x, y), unit);
-    };
-    const Value first = op(OpId::Pow, r, tcalc::to_value(a));
-    const Value last = op(OpId::Pow, r, tcalc::to_value(b));
+Value geometric_sum(const Value &c, const Value &r, const BigInt &a, const BigInt &b) {
+    const Value first = real_op(OpId::Pow, r, tcalc::to_value(a));
+    const Value last = real_op(OpId::Pow, r, tcalc::to_value(b));
     if (const auto *big = std::get_if<BigReal>(&last); big != nullptr && isinf(*big))
-        return op(OpId::Mul, c, last); // first can be infinite too, and their difference is nan
-    const Value span = op(OpId::Sub, op(OpId::Mul, r, last), first);
-    const Value sum = op(OpId::Div, op(OpId::Mul, c, span), op(OpId::Sub, r, Value{Rational(1)}));
-    return op(OpId::Add, Value{Rational(0)}, sum); // the loop's own start, so its arm
+        return real_op(
+            OpId::Mul, c, last); // first can be infinite too, and their difference is nan
+    const Value span = real_op(OpId::Sub, real_op(OpId::Mul, r, last), first);
+    const Value sum =
+        real_op(OpId::Div, real_op(OpId::Mul, c, span), real_op(OpId::Sub, r, Value{Rational(1)}));
+    return real_op(OpId::Add, Value{Rational(0)}, sum); // the loop's own start, so its arm
 }
 
 bool whole_turns(const CppRat &half_turns) {
@@ -1359,7 +1374,7 @@ std::optional<Value> try_closed_form(
     const Calculator &calc,
     Calculator::AngleUnit unit) {
     bool divides_by_zero = false;
-    const Loop loop{kind, var, &calc, unit, first, last, &divides_by_zero};
+    const Loop loop{kind, var, &calc, unit, &first, &last, &divides_by_zero};
     bool reads = false;
     const auto term = classify_walk(rpn, &loop, reads, false);
     if (term && divides_by_zero)
@@ -1373,7 +1388,7 @@ std::optional<Value> try_closed_form(
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
             if (!scalar_is_rational(term->r) || !term->poly.empty()) {
                 const Value ratio = scalar_eval(term->r);
-                if (ratio == Value{1.0} || ratio == Value{BigReal(1)})
+                if (term->poly.empty() && (ratio == Value{1.0} || ratio == Value{BigReal(1)}))
                     return std::nullopt;
                 return real_geometric_sum(
                     scalar_eval(term->c),
@@ -1390,9 +1405,7 @@ std::optional<Value> try_closed_form(
                 value_from_big_rational(term->c.coeff),
                 value_from_big_rational(term->r.coeff),
                 first,
-                last,
-                calc,
-                unit);
+                last);
             return with_symbols(exact, term->c, calc, unit);
         }
         if (term->kind == ClosedTerm::Kind::Trig) {

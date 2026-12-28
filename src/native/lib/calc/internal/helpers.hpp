@@ -642,6 +642,8 @@ inline constexpr int kExactBigDigits = 72;
 
 /// |x| of a finite, whole x, read from the digits BigReal holds.
 boost::multiprecision::cpp_int whole_of(const BigReal &x);
+/// |x| of an x that is whole at the digits BigReal's arithmetic is right to, or nullopt.
+std::optional<boost::multiprecision::cpp_int> whole_magnitude(const BigReal &x);
 /// |x| at or past 10^kExactBigDigits (an infinity too): a BigReal there may be a rounded integer,
 /// an integer built exactly is one BigReal would round.
 template <class T> bool past_exact_digits(const T &x) {

@@ -106,6 +106,11 @@ BigInt whole_of(const BigReal &x) {
     return BigInt(text) * mp::pow(BigInt(kDecimalBase), static_cast<unsigned>(ten));
 }
 
+std::optional<BigInt> whole_magnitude(const BigReal &x) {
+    const BigReal n = snap_integer(x);
+    return whole(n) ? std::optional(whole_of(n)) : std::nullopt;
+}
+
 std::uint64_t magnitude(std::int64_t v) {
     return v < 0 ? 0 - static_cast<std::uint64_t>(v) : static_cast<std::uint64_t>(v);
 }
@@ -132,10 +137,10 @@ BigInt whole_operand(double d, const char *name) {
 BigInt whole_operand(const BigReal &b, const char *name) {
     if (past_exact_digits(b))
         throw CalculatorError(std::string(tcalc::errmsg::kNeedsMultiprecision));
-    const BigReal n = snap_integer(b);
-    if (!whole(n))
+    const auto n = whole_magnitude(b);
+    if (!n)
         throw CalculatorError(tcalc::errmsg::integers_only(name).c_str());
-    return whole_of(n);
+    return *n;
 }
 
 BigInt whole_operand(const Rational &r, const char *name) {

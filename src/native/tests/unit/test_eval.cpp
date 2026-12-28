@@ -2800,22 +2800,28 @@ void unit_eval(TestContext &ctx) {
         });
     }
 
-    test_detail::with_case(
-        ctx, "iterated :: a runaway brute loop early-exits on the time budget", [&] {
-            // A body the closed-form matcher declines (2n grows, no polynomial sum for a
-            // product) over a range under the iteration cap would run for seconds. With a tiny
-            // budget the deadline fires inside the loop and reports "Undefined" instead of
-            // freezing. The whole suite otherwise runs unlimited, so this is the only timed case.
-            tcalc::eval::set_eval_time_budget_ms(20);
-            EXPECT_THROWS(ctx, eval_text(c, "\\prod_{n=1}^{999999} 2n"));
-            try {
-                eval_text(c, "\\prod_{n=1}^{999999} 2n");
-            } catch (const CalculatorError &e) {
-                EXPECT_EQ(ctx, std::string(e.what()), std::string(tcalc::errmsg::kEvalTimedOut));
-                EXPECT_EQ(ctx, e.kind(), ErrorKind::MathErr);
-            }
-            tcalc::eval::set_eval_time_budget_ms(0); // restore the unlimited default for the rest
-        });
+    // A body the closed-form matcher declines (2n grows, no polynomial sum for a product), and a
+    // divisor whose zeros are searched for over 10^{4900}. With a tiny budget the deadline fires
+    // inside and reports "Undefined" instead of freezing. The whole suite otherwise runs unlimited.
+    for (const char *input :
+         {"\\prod_{n=1}^{999999} 2n",
+          "\\sum_{n=1}^{10^{4900}} sin((2*n-10^{4899})^{3}/(2*n-10^{4899})^{3})"}) {
+        test_detail::with_case(
+            ctx, std::string("iterated :: early-exits on the time budget :: ") + input, [&] {
+                tcalc::eval::set_eval_time_budget_ms(20);
+                bool threw = false;
+                try {
+                    eval_text(c, input);
+                } catch (const CalculatorError &e) {
+                    threw = true;
+                    EXPECT_EQ(
+                        ctx, std::string(e.what()), std::string(tcalc::errmsg::kEvalTimedOut));
+                    EXPECT_EQ(ctx, e.kind(), ErrorKind::MathErr);
+                }
+                tcalc::eval::set_eval_time_budget_ms(0); // restore the unlimited default
+                EXPECT_EQ(ctx, threw, true);
+            });
+    }
 
     test_detail::with_case(
         ctx, "iterated :: the loop variable is restored when the body throws", [&] {
@@ -3397,6 +3403,12 @@ void unit_eval(TestContext &ctx) {
         {.id = "a quotient under its divisor's root",
          .input = "\\sum_{n=-100000000}^{-1} sin((n^{2}+n)/n)",
          .expected = Arm::Double},
+        {.id = "a double ratio of one beside a power of e",
+         .input = "\\sum_{n=1}^{1000000000} (2*5e-1)^{n}*e^{-n}",
+         .expected = Arm::Double},
+        {.id = "a divisor's zeros over a huge range",
+         .input = "\\sum_{n=-10^{1000}}^{10^{1000}} sin((2*n-3)^{8}/(2*n-3)^{8})",
+         .expected = Arm::Big},
     };
 
     for (const auto &tc : iterated_closed_budget_cases) {

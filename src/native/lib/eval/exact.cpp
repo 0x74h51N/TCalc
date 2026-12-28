@@ -491,10 +491,8 @@ std::optional<CppRat> exact_divisor(const Value &d) {
     const auto *b = std::get_if<BigReal>(&d);
     if (b == nullptr || calc_detail::past_exact_digits(*b))
         return std::nullopt;
-    const BigReal n = calc_detail::snap_integer(*b);
-    if (!calc_detail::whole(n))
-        return std::nullopt;
-    return CppRat(calc_detail::whole_of(n));
+    const auto n = calc_detail::whole_magnitude(*b);
+    return n ? std::optional(CppRat(*n)) : std::nullopt;
 }
 
 /// m^e mod p/q, truncated toward zero and signed as m^e, without building m^e.

@@ -51,8 +51,8 @@ inline constexpr int kMinSymExp = -128;
 inline constexpr std::size_t kMaxScalarBytes = 256;
 
 /// A product term: coeff * PRODUCT(sym^exp) * real. `real` is there only once the symbolic form
-/// was lost, which happens when two unlike products are added; it is then a double or a BigReal,
-/// as the evaluator has it.
+/// was lost, which happens when two unlike products are added or a product needs more symbols than
+/// fit; it is then a double or a BigReal, as the evaluator has it.
 struct Scalar {
     CppRat coeff{1};
     std::array<Sym, kMaxSyms> syms{};
@@ -160,7 +160,7 @@ inline Scalar scalar_symbols_of(const Scalar &s) {
 }
 
 /// Insert or merge a symbol at `exp`, keeping the list sorted by id so comparison is structural.
-/// Returns false when the slots are full, which makes the caller decline.
+/// Returns false when the slots are full or the exponent does not fit: the caller goes on by value.
 inline bool scalar_push(Scalar &s, std::int16_t id, int exp) {
     for (std::size_t i = 0; i < s.n_syms; ++i) {
         if (s.syms[i].id != id)
