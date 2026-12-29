@@ -34,7 +34,7 @@ Today one function serves exact ratios and rounded ones. The exact ones keep it:
 
 - The largest term goes out front, so two huge powers are never subtracted. Which term that is comes from the logarithm of the ratio: `e^{1/10^{18}}` rounds to 1 and still grows.
 - What is left is `1 + q + ... + q^{N-1}` with `|q|` at most 1, `(1 - q^{N})/(1 - q)`. `expm1` of the logarithm keeps the digits of both differences when q is near 1. A logarithm of 0 is N terms of 1, or 0 or 1 for a ratio of -1.
-- It is computed in BigReal (section 5). An exact ratio nearer than `1/2^{53}` to 1 or -1 comes here too, as `e^{n ln r}`: its logarithm is `log1p` of the exact distance, which `r - 1` in BigReal would lose (`(1+1/10^{65})^{n}` gave -1 over 5 terms). The sign of the ratio is read from the same BigReal, so a negative whole ratio past int64 is negative too (`(-10^{20})^{n}*e^{n}`).
+- It is computed in BigReal (section 5), and in double inside a loop, by the same formula: 50 digits of a logarithm for each inner sum took 1000 of them from 10 to 78 ms. An exact ratio nearer than `1/2^{53}` to 1 or -1 comes here too, as `e^{n ln r}`: its logarithm is `log1p` of the exact distance, which `r - 1` in BigReal would lose (`(1+1/10^{65})^{n}` gave -1 over 5 terms). The sign of the ratio is read from the same BigReal, so a negative whole ratio past int64 is negative too (`(-10^{20})^{n}*e^{n}`).
 
 A power of e keeps its exponent: the ratio of a geometric term is `r*e^{k}`, and `k` is kept in `ClosedTerm::poly`, which a geometric term leaves empty today and a sine already uses for its argument. Products and quotients of two such terms add and subtract it, and each power goes through `exp`, as in the loop.
 
@@ -45,6 +45,8 @@ An exact ratio whose last power is infinite gives that power times the coefficie
 ### 3. A whole limit in BigReal (#363)
 
 For a BigReal limit `require_integer` asks `whole_magnitude`. Past the 72 digits a BigReal holds (`past_exact_digits`) nothing says whether it is whole, `10^{100}/3` for one, and `whole_magnitude` raises "needs multiprecision mode", as gcd and the others do; `10^{4933}`, past the integers' bound, is such a value too. A whole one becomes an integer through `whole_of`. A limit that is not whole keeps its message. There is no check of how large a limit is: a loop that cannot finish ends at the deadline.
+
+A limit is evaluated in BigReal (section 5). In double `π*10^{20}` is the whole number 314159265358979300000, and the first version of this section summed up to it; it is not whole. From `10^{50}` on a BigReal that looks whole says "needs multiprecision mode" too: the noise `whole_magnitude` reads over is no longer far below a fraction, and `10^{70}/3` came out whole. A limit such as `floor(√(10))` or `(√2)^{2}`, refused before because its value was a double, is whole now.
 
 ### 4. A period that sums to exactly 0 (#366)
 
@@ -105,7 +107,7 @@ Times are for the whole sum, Release, in ms:
 
 ## Measured at the end (2026-12-29)
 
-- Tests: 14171 native and 1594 end to end, all green.
+- Tests: 14173 native and 1598 end to end, all green.
 - Against python-flint: none of 112 closed sums and 60 periodic sums is more than 1 ulp off, 70 and 38 on master. The worst of 5175 random sums is 0.97 ulp off.
 - Against the loop, 211120 sums: the same 58 with another value. 19225 sums around zero divisors: no zero missed and none too many.
 - Each new check was taken out by itself, and a row went red or a time grew.
@@ -122,7 +124,8 @@ Times are for the whole sum, Release, in ms. A closed form costs more than on ma
 | \sum_{n=1}^{3} ln(1)/(2*n-3)^{20} | 0.106 | 0.914 |
 | \sum_{n=1}^{100000} sin(π*n^{2}/2039+1) | 9.8 | 2.6 |
 | \sum_{n=1}^{4094000000} cos(2*π/2047*n^{5}) | 6.4 | 2.6 |
-| \sum_{a=1}^{1000} \sum_{b=1}^{3} a*e^{b} | 4.5 | 21.9 |
+| \sum_{a=1}^{1000} \sum_{b=1}^{3} a*e^{b} | 4.5 | 11.0 |
+| \sum_{a=1}^{1000} \sum_{n=1}^{50} (√(a+1))^{n} | 9.9 | 16.8 |
 | \sum_{a=1}^{1000} \sum_{b=1}^{3} a*2^{b} | 5.8 | 7.1 |
 | \sum_{n=1}^{1000} (\sum_{m=1}^{10} sin((√3)*m+n)+max(n,2)) | 11.5 | 12.9 |
 | \sum_{n=1}^{1000} tan(n)*(\sum_{m=1}^{1000} tan(m)) | 325 | 0.94 |
