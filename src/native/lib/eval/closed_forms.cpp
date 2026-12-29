@@ -863,7 +863,12 @@ bool near_one(const Scalar &r) {
 // sum_{n=a}^{b} c r^n e^{kn}, where the ratio r e^{k} is no exact number: its largest term times
 // 1 + q + ... + q^{count-1}, q the ratio or its reciprocal, whichever is below 1 in size. So no two
 // huge powers are subtracted, and expm1 keeps the digits of 1 - q where q is near 1.
+// Real is double inside a loop, where the terms are too, and BigReal outside one.
+template <class Real>
 Value real_geometric_sum(const ClosedTerm &t, const BigInt &a, const BigInt &b) {
+    using std::abs;
+    using std::exp;
+    using std::log;
     Value r = scalar_eval(t.r);
     Value k = t.poly.empty() ? Value{Rational(0)} : scalar_eval(t.poly.front());
     if (near_one(t.r)) { // |r|^n is e^{n ln|r|}, whose logarithm reads the exact distance
@@ -871,9 +876,9 @@ Value real_geometric_sum(const ClosedTerm &t, const BigInt &a, const BigInt &b) 
         k = real_op(OpId::Add, k, Value{BigReal(boost::math::log1p(off))});
         r = Value{Rational(t.r.coeff < 0 ? -1 : 1)};
     }
-    const BigReal base = exact_big(r);
+    const Real base = exact_big(r).convert_to<Real>();
     const bool negative = base < 0;
-    const BigReal ln_ratio = exact_big(k) + log(abs(base));
+    const Real ln_ratio = exact_big(k).convert_to<Real>() + log(abs(base));
     const Value n = tcalc::to_value(ln_ratio < 0 ? a : b);
     const Value exponential = real_op(OpId::Exp, real_op(OpId::Mul, k, n));
     const Value power = real_op(OpId::Mul, real_op(OpId::Pow, r, n), exponential);
@@ -882,16 +887,14 @@ Value real_geometric_sum(const ClosedTerm &t, const BigInt &a, const BigInt &b) 
     if (ln_ratio == 0 && !negative) // the ratio rounds to 1
         return real_op(OpId::Mul, largest, tcalc::to_value(count));
     // 1 - q^m, where q^m is e^{x} or, for an odd power of a negative ratio, -e^{x}
-    const auto one_minus = [](const BigReal &x, bool below_zero) {
-        return below_zero ? BigReal(1 + exp(x)) : BigReal(-boost::math::expm1(x));
+    const auto one_minus = [](const Real &x, bool below_zero) {
+        return below_zero ? Real(1 + exp(x)) : Real(-boost::math::expm1(x));
     };
-    const BigReal ln_q = -abs(ln_ratio);
-    const BigReal ln_last = ln_q * tcalc::to_big(count);
-    const BigReal factor =
+    const Real ln_q = -abs(ln_ratio);
+    const Real ln_last = ln_q * tcalc::to_big(count).convert_to<Real>();
+    const Real factor =
         one_minus(ln_last, negative && calc_detail::odd_integer(count)) / one_minus(ln_q, negative);
-    // A term in double has no digits for the rest of the factor's.
-    const bool in_double = std::holds_alternative<double>(largest);
-    return real_op(OpId::Mul, largest, in_double ? Value{to_double(factor)} : Value{factor});
+    return real_op(OpId::Mul, largest, Value{factor});
 }
 
 // sum_{n=a}^{b} c*r^n = c (r r^b - r^a) / (r - 1), for r != 1. Through apply, so the powers read a
@@ -1294,7 +1297,8 @@ std::optional<Value> closed_value(
         if (term->kind == ClosedTerm::Kind::Geo) {
             // A symbol in the ratio cannot factor out of the sum, so the whole term goes numeric.
             if (!scalar_is_rational(term->r) || !term->poly.empty() || near_one(term->r))
-                return real_geometric_sum(*term, first, last);
+                return reals() == Reals::InLoop ? real_geometric_sum<double>(*term, first, last)
+                                                : real_geometric_sum<BigReal>(*term, first, last);
             // The ratio drives the exact formula; the coefficient's symbols factor out of the
             // sum, so they are resolved once and applied to the finished value.
             const Value exact = geometric_sum(
