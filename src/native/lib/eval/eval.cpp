@@ -7,6 +7,7 @@
 #include "eval/pub/eval.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <iterator>
@@ -61,13 +62,16 @@ double as_double(const Value &v) {
     return std::get<double>(v);
 }
 
-/// Whether v is a real operand below zero; a complex or a collection is neither.
+} // namespace
+
 bool negative_real(const Value &v) {
     if (const auto *b = std::get_if<BigReal>(&v))
         return *b < 0;
     const Arm a = arm_of(v);
     return (a == Arm::Int64 || a == Arm::Rat || a == Arm::Double) && as_double(v) < 0.0;
 }
+
+namespace {
 
 // Each lift names its to_X overload set directly inside the `requires`. Forwarding
 // through a generic lambda instead would move the failing call out of the immediate
@@ -451,7 +455,11 @@ std::vector<Value> coerce(OpId id, std::vector<Value> args) {
     throw_math(errmsg::unsupported_operand(op_name(id)));
 }
 
-Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::AngleUnit unit) {
+namespace {
+
+/// One op in the arm its operands give it.
+Value apply_in_arm(
+    const Calculator &c, OpId id, std::vector<Value> args, Calculator::AngleUnit unit) {
     // An OpId the syntax table knows but the kernel table has no row for (`==`). The RPN
     // walk hands over whatever op a token stream names, so this is reachable input, not a
     // lattice bug: it takes no operands at all.
@@ -613,8 +621,54 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     return promote_range(id, c, dispatch_args, result, unit);
 }
 
+} // namespace
+
+/// static, not thread_local, as loop_tables is.
+Reals &reals() {
+    static Reals now = Reals::Unset;
+    return now;
+}
+
+Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::AngleUnit unit) {
+    if (reals() != Reals::Wide)
+        return apply_in_arm(c, id, std::move(args), unit);
+    Value result = apply_in_arm(c, id, args, unit);
+    if (!std::holds_alternative<double>(result))
+        return result;
+    for (auto &a : args)
+        a = lift_to_big(a);
+    return apply_in_arm(c, id, std::move(args), unit);
+}
+
+Value nearest_double(const Value &v) {
+    const auto *b = std::get_if<BigReal>(&v);
+    if (b == nullptr)
+        return v;
+    const double d = to_double(*b);
+    return std::isfinite(d) && (d != 0.0 || *b == 0) ? Value{d} : v;
+}
+
+/// The constants whose double is a rounded one. In their own table: the tokenizer scans the rows of
+/// kConstants, and a longer row costs it 11 % on a long list.
+const BigReal *big_const(consts::ConstId id) {
+    using consts::ConstId;
+    namespace constants = boost::math::constants;
+    static const auto kBig = std::to_array<std::pair<ConstId, BigReal>>({
+        {ConstId::Pi, constants::pi<BigReal>()},
+        {ConstId::EulerNumber, constants::e<BigReal>()},
+        {ConstId::GoldenRatio, constants::phi<BigReal>()},
+        {ConstId::Tau, constants::two_pi<BigReal>()},
+        {ConstId::PlanckHbar, BigReal("6.62607015e-34") / constants::two_pi<BigReal>()},
+    });
+    const auto at = std::ranges::find(kBig, id, &std::pair<ConstId, BigReal>::first);
+    return at == kBig.end() ? nullptr : &at->second;
+}
+
 /// A constant's value, which is a double for all but the imaginary unit.
 Value const_value(consts::ConstId id) {
+    if (reals() == Reals::Wide)
+        if (const BigReal *big = big_const(id))
+            return Value{*big};
     return std::visit(
         [](const auto &x) -> Value { return Value{x}; }, consts::const_spec(id)->value);
 }
@@ -878,20 +932,12 @@ Value eval_op(OpId id, std::vector<Value> &stack, const Calculator &c, Calculato
     return apply(c, id, std::move(args), unit);
 }
 
-} // namespace
-
 /// A token that completes an operand: a following +/- is binary, and an implicit
 /// multiplication may be inserted after it. Shared by the implicit-mult rule and the
 /// iterated-body terminator.
 bool ends_operand(const Token &t) {
-    if (t.kind == TokenKind::Latex) {
-        // An iterated op takes the term after it, and so does a logarithm carrying its base,
-        // so neither closes an operand no implicit multiplication may follow.
-        if (parser::is_iterated(std::get<parser::LatexToken>(t.data).kind))
-            return false;
-        const auto scripted = parser::scripted_op(t);
-        return !scripted || scripted->id != OpId::Log;
-    }
+    if (t.kind == TokenKind::Latex)
+        return !takes_next_term(t); // no implicit multiplication before the term it takes
     if (t.kind == TokenKind::Number || t.kind == TokenKind::Char || t.kind == TokenKind::Const)
         return true;
     if (t.kind == TokenKind::Paren)
@@ -902,8 +948,6 @@ bool ends_operand(const Token &t) {
         return ops::op_spec(std::get<parser::OpToken>(t.data).op_id)->arity == ops::Arity::Postfix;
     return false;
 }
-
-namespace {
 
 /// Add's precedence: an iterated body keeps everything that binds tighter than this.
 inline constexpr ops::Precedence kIteratedBodyPrecedence = ops::op_spec(OpId::Add)->precedence;
@@ -921,6 +965,15 @@ bool opens_iterated_body(const Token &t) {
     return t.kind == TokenKind::Latex &&
            parser::is_iterated(std::get<parser::LatexToken>(t.data).kind);
 }
+
+} // namespace
+
+bool takes_next_term(const Token &t) {
+    const auto scripted = parser::scripted_op(t);
+    return opens_iterated_body(t) || (scripted && scripted->id == OpId::Log);
+}
+
+namespace {
 
 /// Finish the innermost open body: the tokens from its start index to the end of the row
 /// collapse into one operand, in place. A single token is already a complete operand (a
@@ -958,9 +1011,17 @@ peel_lower(const std::vector<Token> &left, std::string_view op_name) {
 BigInt require_integer(const Value &v, std::string_view op_name) {
     if (const auto *n = std::get_if<BigInt>(&v))
         return *n;
-    if (const auto *b = std::get_if<BigReal>(&v))
-        if (const auto i = calc_detail::whole_int64(*b))
-            return BigInt(*i);
+    if (const auto *b = std::get_if<BigReal>(&v)) {
+        if (const auto n = calc_detail::whole_magnitude(*b)) {
+            // From 10^50 on a fraction can be lost in the noise it reads over (10^{70}/3).
+            constexpr unsigned kSureDigits = 50;
+            static const BigInt kUnsure =
+                boost::multiprecision::pow(BigInt(kDecimalBase), kSureDigits);
+            if (*n >= kUnsure)
+                throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
+            return *b < 0 ? BigInt(-*n) : *n;
+        }
+    }
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
         throw_invalid(errmsg::iterated_non_integer_bound(op_name));
@@ -988,6 +1049,10 @@ using RowKey = std::pair<const Token *, std::size_t>;
 /// unordered_map never moves a stored row, so a span into one stays valid while the tables live.
 struct LoopTables {
     std::unordered_map<RowKey, std::vector<Token>, boost::hash<RowKey>> rows;
+    // The operands known not to read this loop's variable, by their first token, each with its
+    // value once it has been evaluated.
+    std::unordered_map<const Token *, std::optional<Value>> constants;
+    Reals outside = Reals::Unset; // how a constant is computed: once, so as outside the loop
 };
 
 /// static, not thread_local: a thread_local read in the module is a glibc call (spec).
@@ -996,20 +1061,11 @@ LoopTables *&loop_tables() {
     return tables;
 }
 
-/// Puts the prior tables back on exit, a throw included, for nested loops and try_closed_form.
-class TablesScope {
-  public:
-    explicit TablesScope(LoopTables *tables)
-        : prior_(std::exchange(loop_tables(), tables)) {}
-    ~TablesScope() { loop_tables() = prior_; }
-    TablesScope(const TablesScope &) = delete;
-    TablesScope &operator=(const TablesScope &) = delete;
-    TablesScope(TablesScope &&) = delete;
-    TablesScope &operator=(TablesScope &&) = delete;
-
-  private:
-    LoopTables *prior_;
-};
+/// How many brute loops have run.
+std::uint64_t &loops_run() {
+    static std::uint64_t count = 0;
+    return count;
+}
 
 // Check the deadline once every this many brute iterations, so the clock read is amortized away.
 constexpr std::int64_t kDeadlineCheckStride = 1024;
@@ -1026,32 +1082,22 @@ Value iterate(
         throw_invalid(errmsg::iterated_missing_upper(op_name));
 
     const auto [var, start_tokens] = peel_lower(tok.left, op_name);
-    const BigInt first = require_integer(eval_row(start_tokens, c, unit), op_name);
-    const BigInt last = require_integer(eval_row(tok.right, c, unit), op_name);
+    const auto limit = [&](std::span<const Token> row) {
+        const SlotScope wide(reals(), Reals::Wide); // in double π*10^{20} is a whole number
+        return require_integer(eval_row(row, c, unit), op_name);
+    };
+    const BigInt first = limit(start_tokens);
+    const BigInt last = limit(tok.right);
 
     const bool is_sum = tok.kind == LatexKind::Sum;
     Value acc{Rational(is_sum ? 0 : 1)};
     if (first > last)
         return acc; // empty range yields the identity
 
-    // body is always one token (a user paren, a single char, whatever normalize left in
-    // place); shunting_yard runs its own normalize + shunt over it. Hoisted out of the loop,
-    // and shared by the closed-form matcher below.
-    std::vector<Token> scratch;
-    const std::span<const Token> rpn = rpn_of(body, scratch);
-    // The closed-form matcher is checked once here, before the loop (not per iteration).
-    // A benchmark can force the brute path by turning it off; production leaves it on.
-    {
-        // try_closed_form evaluates rows it frees, whose addresses a later row can take.
-        const TablesScope off(nullptr);
-        if (closed_forms_enabled())
-            if (auto closed = try_closed_form(tok.kind, rpn, var.front(), first, last, c, unit)) {
-                closed_form_taken_flag() = true;
-                return *closed; // O(1) for a polynomial sum, exempt from any range limit
-            }
-    }
     LoopTables tables;
-    const TablesScope on(&tables);
+    if (reals() == Reals::InLoop)
+        tables.outside = Reals::InLoop;
+    const SlotScope tables_on(loop_tables(), &tables);
 
     // The loop variable is a transient local bind: remember the caller's binding and put
     // it back on every exit, so a sum never leaks its index.
@@ -1066,6 +1112,18 @@ Value iterate(
     };
 
     try {
+        // body is always one token (normalize brackets a longer one), so it is its own RPN.
+        // The closed-form matcher is checked once here, before the loop (not per iteration).
+        // A benchmark can force the brute path by turning it off; production leaves it on.
+        if (closed_forms_enabled())
+            if (auto closed = try_closed_form(tok.kind, body, var.front(), first, last, c, unit)) {
+                closed_form_taken_flag() = true;
+                restore();
+                return *closed; // O(1) for a polynomial sum, exempt from any range limit
+            }
+        constants_for_loop();
+        ++loops_run();
+        const SlotScope in_loop(reals(), Reals::InLoop);
         const OpId op = is_sum ? OpId::Add : OpId::Mul;
         std::int64_t steps = 0;
         // A BigInt counter counts a limit past int64 exactly.
@@ -1073,7 +1131,7 @@ Value iterate(
             if ((++steps & (kDeadlineCheckStride - 1)) == 0)
                 check_deadline(); // early-exit a runaway loop; amortized ~free
             session_vars().set(var, tcalc::to_value(m));
-            acc = apply(c, op, args_of(std::move(acc), eval_rpn(rpn, c, unit)), unit);
+            acc = apply(c, op, args_of(std::move(acc), eval_rpn(body, c, unit)), unit);
         }
     } catch (...) {
         restore();
@@ -1132,6 +1190,7 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
     // The stack slots that still hold e itself: a flat root reads its base from the stack, where
     // e is already a double (#241). Never allocated on a row without e.
     std::vector<std::size_t> euler_slots;
+    LoopTables *const tables = loop_tables();
 
     for (std::size_t i = 0; i < rpn.size(); ++i) {
         const Token &tok = rpn[i];
@@ -1148,6 +1207,20 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
                     continue;
                 }
         }
+
+        if (tables != nullptr && !tables->constants.empty())
+            if (const auto it = tables->constants.find(&tok); it != tables->constants.end()) {
+                const auto operand = rpn.subspan(i, takes_next_term(tok) ? 2 : 1);
+                if (it->second) {
+                    stack.push_back(*it->second);
+                } else {
+                    tables->constants.erase(it); // its own evaluation meets the same token
+                    const SlotScope outside(reals(), tables->outside);
+                    stack.push_back(eval_constant(operand, c, unit));
+                }
+                i += operand.size() - 1;
+                continue;
+            }
 
         switch (tok.kind) {
         case TokenKind::Number:
@@ -1249,6 +1322,29 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
 }
 
 } // namespace
+
+Value eval_constant(
+    std::span<const Token> operand, const Calculator &c, Calculator::AngleUnit unit) {
+    const std::uint64_t before = loops_run();
+    Value v = eval_rpn(operand, c, unit);
+    if (reals() == Reals::Wide && loops_run() != before)
+        v = nearest_double(v); // a loop is long, so it does not run again for its double
+    loop_tables()->constants.insert_or_assign(operand.data(), v);
+    return v;
+}
+
+void keep_constant(std::span<const Token> operand) {
+    loop_tables()->constants.emplace(operand.data(), std::nullopt);
+}
+
+void constants_for_loop() {
+    if (reals() == Reals::InLoop)
+        return;
+    for (auto &[token, value] : loop_tables()->constants)
+        if (value && !std::holds_alternative<double>(*value) &&
+            !std::holds_alternative<BigInt>(*value) && !to_rational(*value))
+            value.reset();
+}
 
 Value eval_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit unit) {
     std::vector<Value> stack = walk_rpn(rpn, c, unit);
@@ -1382,6 +1478,8 @@ std::vector<Token> shunting_yard(std::span<const Token> tokens) {
 }
 
 std::span<const Token> rpn_of(std::span<const Token> tokens, std::vector<Token> &scratch) {
+    if (tokens.size() == 1)
+        return tokens; // already in order, and read where it stands
     LoopTables *const tables = loop_tables();
     if (tables == nullptr) {
         scratch = shunting_yard(tokens);

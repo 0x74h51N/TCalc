@@ -334,6 +334,30 @@ def _eval(expr: str) -> object:
         param("1e16!", "BigReal", "e+155657055180967490", id="factorial-bigreal-huge"),
         param("1e17!", "BigReal", "inf", id="factorial-overflows-to-inf"),
         param("e^{10^{20}}", "BigReal", "inf", id="e-pow-overflows-to-inf"),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} 2^{n}",
+            "BigReal",
+            "inf",
+            id="closed-geometric-two-infinite-powers",
+        ),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} (-2)^{n}",
+            "BigReal",
+            "-inf",
+            id="closed-geometric-infinite-powers-of-two-signs",
+        ),
+        param(
+            "\\sum_{n=-9223372036854775807}^{-9223372036854775806} (1/2)^{n}",
+            "BigReal",
+            "inf",
+            id="closed-geometric-infinite-powers-of-a-fraction",
+        ),
+        param(
+            "\\sum_{n=9223372036854775806}^{9223372036854775807} -3*2^{n}",
+            "BigReal",
+            "-inf",
+            id="closed-geometric-infinite-powers-below-zero",
+        ),
         param("10^309 + e", "BigReal", "e+309", id="bigreal-promotes-e"),
         # A whole literal is the integer it writes (#352), so its mod is exact.
         param("mod(93e0,3)", "Rational", "0", id="mod-exact-division-of-scientific-integer"),
@@ -1063,23 +1087,22 @@ def _eval(expr: str) -> object:
             3 * (2 * math.pi) ** 30,
             id="brute-sum-symbolic-power-past-the-degree-cap",
         ),
-        # π factors out as a double, so the last digit shown is that double's.
         param(
             "\\sum_{n=1}^{10^{400}} π*n",
             "BigReal",
-            "1.570796326794896e+800",
+            "1.570796326794897e+800",
             id="closed-symbolic-poly-past-double",
         ),
         param(
             "\\sum_{n=1}^{10^{400}} (π*n+10^{400})",
             "BigReal",
-            "2.570796326794896e+800",
+            "2.570796326794897e+800",
             id="closed-symbolic-poly-plus-rational-past-double",
         ),
         param(
             "\\sum_{n=1}^{10^{400}} (π*n-10^{400})",
             "BigReal",
-            "5.707963267948965e+799",
+            "5.707963267948966e+799",
             id="closed-symbolic-poly-minus-rational-past-double",
         ),
         param(
@@ -1883,16 +1906,174 @@ def _eval(expr: str) -> object:
         ),
         param("1.5e3", "Rational", "1500", id="literal-dotted-within-int64-stays-rational"),
         param("1e-1", "float", 0.1, id="literal-negative-exponent-is-a-double"),
+        param(
+            "\\sum_{n=0}^{9} e^{-10^{19}*n}",
+            "BigReal",
+            "1",
+            id="closed-geometric-exponent-past-int64",
+        ),
         param("\\sum_{n=1}^{10^{13}} ln(1)*n", "float", 0.0, id="closed-sum-zero-double-first"),
         param("\\sum_{n=1}^{10^{13}} n*ln(1)", "float", 0.0, id="closed-sum-zero-double-last"),
         param(
             "\\sum_{n=1}^{10^{13}} ln(1)*n/sqrt(3)", "float", 0.0, id="closed-sum-zero-double-over"
         ),
         param(
-            "\\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)",
+            "\\sum_{n=1}^{3} ln(1)/((1e-1*n-3e-1)*(1e-1*n-4*1e-1)*(1e-1*n-7e-1))",
             "float",
             0.0,
+            id="closed-sum-zero-double-over-a-divisor-rounded-to-zero",
+        ),
+        param(
+            "\\sum_{n=10^{20}}^{10^{20}+2} sin(√(2)/10^{15}*n)",
+            "BigReal",
+            "-1.6406994386",
+            id="closed-trig-small-double-slope-past-int64",
+        ),
+        param(
+            "\\sum_{n=10^{309}}^{10^{309}+2} sin((√2)*1e-305*n)",
+            "BigReal",
+            "-2.902008547088813",
+            id="closed-trig-limit-past-a-double",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=1}^{n} 1))",
+            "float",
+            3.7837768393868907,
+            id="closed-trig-inner-sum-up-to-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=n}^{5} 1))",
+            "float",
+            -3.149213523822399,
+            id="closed-trig-inner-sum-from-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(\\sum_{m=1}^{3} tan(n)))",
+            "float",
+            -3.3650255024512545,
+            id="closed-trig-inner-sum-of-a-tangent-of-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{2} (\\sum_{n=1}^{3} sin(max(tan(n),0)))",
+            "float",
+            1.9998207480104073,
+            id="closed-trig-inner-call-of-a-tangent-of-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5})",
+            "Rational",
+            "0",
+            id="closed-periodic-fifth-powers-are-zero",
+        ),
+        param(
+            "\\sum_{n=1}^{14000000000000} cos(2*π/7*n^{5}+1)",
+            "BigReal",
+            "0",
+            id="closed-periodic-zero-with-a-rounded-phase",
+        ),
+        param(
+            "\\sum_{n=1}^{7000000} cos(2*π/7*n^{5}+π/180)",
+            "Rational",
+            "0",
+            id="closed-periodic-zero-with-an-exact-phase",
+        ),
+        param(
+            "\\sum_{n=1}^{7000000} cos(2*π/7*n^{5}+π/658812288346769700)",
+            "BigReal",
+            "0",
+            id="closed-periodic-zero-of-an-order-near-int64",
+        ),
+        param(
+            "\\sum_{n=1}^{18000000} sin(2*π/9*n^{4}+2*π/9*n)",
+            "Rational",
+            "0",
+            id="closed-periodic-zero-of-a-prime-power",
+        ),
+        param(
+            "\\sum_{n=1}^{15000000} cos(2*π/15*n^{7})",
+            "Rational",
+            "0",
+            id="closed-periodic-zero-of-two-primes",
+        ),
+        param(
+            "\\sum_{n=1}^{9000000} cos(2*π/9*n^{3})",
+            "BigReal",
+            "7596266.658713868",
+            id="closed-periodic-not-zero",
+        ),
+        param(
+            "\\sum_{n=1}^{9000000} cos(2*π/9*n^{3}+500000001*π/1000000000)",
+            "BigReal",
+            "-0.02386437552972457",
+            id="closed-periodic-tiny-and-not-zero",
+        ),
+        param(
+            "\\sum_{n=1}^{14000000} cos(-2*π/7*n^{5})",
+            "Rational",
+            "0",
+            id="closed-periodic-zero-of-a-falling-angle",
+        ),
+        param(
+            "\\sum_{n=1}^{2} cos(3*π*n/5-2*π/5)",
+            "Rational",
+            "0",
+            id="closed-periodic-opposites-in-the-tail",
+        ),
+        param(
+            "cos(π*sin(√(2)))",
+            "float",
+            -0.9992614888205259,
+            id="half-turns-of-a-sine-of-a-root",
+        ),
+        param(
+            "\\sum_{n=10^{400}}^{10^{400}+3} sin(π*n+1)",
+            "BigReal",
+            "0",
             id="closed-trig-limits-past-double",
+        ),
+        param("\\sum_{n=1}^{3} (tan(n)*2))", "float", -1.5403573633617889, id="loop-stray-close"),
+        param("\\sum_{n=1}^{5} (-1)^{n}", "Rational", "-1", id="closed-geometric-ratio-minus-one"),
+        param(
+            "\\sum_{n=1}^{5} (1+1/10^{65})^{n}",
+            "BigReal",
+            "5",
+            id="closed-geometric-ratio-65-digits-from-one",
+        ),
+        param(
+            "\\sum_{n=1}^{5} (1+1/10^{80})^{n}",
+            "BigReal",
+            "5",
+            id="closed-geometric-ratio-80-digits-from-one",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (1+3^{-130})^{n}",
+            "BigReal",
+            "3",
+            id="closed-geometric-ratio-a-power-from-one",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{65}} (1+1/10^{65})^{n}",
+            "BigReal",
+            "1.718281828459045e+65",
+            id="closed-geometric-ratio-from-one-to-its-inverse",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{65}} (-1-1/10^{65})^{n}",
+            "BigReal",
+            "0.8591409142295226",
+            id="closed-geometric-ratio-from-minus-one-to-its-inverse",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{20}} sin((√2)*n)",
+            "BigReal",
+            "-0.1836802780966876",
+            id="closed-trig-irrational-slope-past-int64",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{16}} (1+1/10^{16})^{n}*e^{-n/10^{16}}",
+            "BigReal",
+            "1e+16",
+            id="closed-geometric-ratio-that-nearly-cancels",
         ),
         param(
             "\\sum_{n=1}^{4} (√(-2)+n)^{2}",
@@ -1912,6 +2093,75 @@ def _eval(expr: str) -> object:
             "float",
             -15461.9878717550,
             id="geo-real-root-coefficient",
+        ),
+        param(
+            "\\sum_{n=1}^{3} (n*(√(2)+√(3))%+tan(n))",
+            "float",
+            -0.5814028194843763,
+            id="loop-constant-under-a-percent",
+        ),
+        param(
+            "\\sum_{a=1}^{3} \\sum_{b=1}^{3} (b*√(a)+tan(b))",
+            "float",
+            22.56705017460915,
+            id="loop-constant-of-the-outer-variable",
+        ),
+        param(
+            "\\sum_{n=1}^{1e20*1.5} 1",
+            "BigInt",
+            "150000000000000000000",
+            id="sum-limit-a-whole-bigreal",
+        ),
+        param(
+            "\\sum_{n=1}^{(√(10^{25}))^{2}} 1",
+            "BigInt",
+            "10000000000000000000000000",
+            id="sum-limit-a-squared-root",
+        ),
+        param(
+            "\\sum_{n=-(√(10^{25}))^{2}}^{-(√(10^{25}))^{2}+1} n",
+            "BigInt",
+            "-19999999999999999999999999",
+            id="sum-limit-a-whole-bigreal-below-zero",
+        ),
+        param("\\sum_{n=1}^{(√2)^{2}} 1", "Rational", "2", id="sum-limit-a-small-squared-root"),
+        param("\\sum_{n=1}^{floor(√(10))} n", "Rational", "6", id="sum-limit-the-floor-of-a-root"),
+        param(
+            "\\sum_{n=1}^{(√(1e401))^{2}/1e400} 1",
+            "Rational",
+            "10",
+            id="sum-limit-whole-once-rounded",
+        ),
+        param("\\sum_{n=1}^{5} e^{n}/e^{n}", "float", 5.0, id="closed-geometric-of-e-over-itself"),
+        param(
+            "\\sum_{n=1}^{10} 2^{n}*e^{-n*ln(2)}",
+            "float",
+            10.0,
+            id="closed-geometric-powers-that-cancel",
+        ),
+        param("\\sum_{n=1}^{3} n*ln(2", "float", 4.1588830833596715, id="closed-sum-unclosed-call"),
+        param("\\sum_{n=1}^{3} (2+ln(3", "float", 9.29583686600433, id="closed-sum-unclosed-paren"),
+        param("\\sum_{n=1}^{3} (n*2))", "Rational", "12", id="closed-sum-stray-close"),
+        param(
+            "\\sum_{n=1}^{3} sin(n*√(2", "float", 0.4041554338768442, id="closed-trig-unclosed-root"
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*√(2))",
+            "float",
+            8.485281374238571,
+            id="closed-sum-stray-close-after-a-constant",
+        ),
+        param(
+            "\\prod_{n=1}^{3} n*ln(2", "float", 1.9981479119335765, id="closed-prod-unclosed-call"
+        ),
+        param(
+            "\\prod_{n=1}^{3} ln(2))", "float", 0.33302465198892944, id="closed-prod-stray-close"
+        ),
+        param(
+            "\\sum_{n=1}^{3} sin(\\sum_{m=1}^{3} n^{m})",
+            "float",
+            2.0955227500388256,
+            id="trig-angle-an-inner-sum-of-powers",
         ),
     ],
 )
@@ -2079,6 +2329,37 @@ def test_native_eval_golden(expr: str, expected_type: str, expected_value: objec
         param("e^{[1, 2]}", "unsupported operand type for exp", id="e-pow-list-names-exp"),
         param("(e)⌄([1, 2])", "unsupported operand type for exp", id="e-root-list-names-exp"),
         param("\\sum_{n=1}^{3} !", "Pop operand", id="closed-sum-factorial-of-nothing"),
+        param(
+            "\\sum_{n=1}^{3} max(u, 1e99999999999999999999)",
+            "undefined variable u",
+            id="closed-sum-first-error-in-a-call",
+        ),
+        param("\\sum_{n=1}^{3} (ln(0)+u)", "Math error", id="closed-sum-first-error-in-a-row"),
+        param(
+            "(\\sum_{n=1}^{3} ln(1)/(n-5))+n",
+            "undefined variable n",
+            id="closed-sum-leaves-its-variable-unset",
+        ),
+        param("\\sum_{n=1}^{3} (ln(0)+u*n)", "Math error", id="closed-sum-first-error-of-two"),
+        param("sin(ln(0) + 1e99999999999999999999)", "Math error", id="trig-argument-first-error"),
+        param(
+            "\\sum_{n=1}^{3} sin(ln(0) + €)",
+            "Math error",
+            id="trig-argument-error-before-a-stray-sign",
+        ),
+        param(
+            "\\sum_{n=1}^{3} ln(0)^{€}",
+            "Math error",
+            id="closed-sum-base-error-before-a-stray-sign",
+        ),
+        param(
+            "sin(() + 1e99999999999999999999)", "empty Point", id="trig-argument-empty-point-first"
+        ),
+        param(
+            "\\sum_{n=1}^{3} n*[1,2",
+            "unsupported operand type for mul",
+            id="closed-sum-unclosed-list",
+        ),
         param("(e)⌄(0)", "Math error", id="e-root-zero-degree-math-error"),
         param("(e)⌄(0i)", "Math error", id="e-root-complex-zero-degree-math-error"),
         # A paren of other than one element matches no log base, so the base reports its own error.
@@ -2178,6 +2459,7 @@ def test_collection_eval_errors(expr: str, expected_msg_substr: str | None) -> N
         param("mod(1e-400,7)", "1e-400", id="mod-literal-under-one-keeps-bigreal"),
         param("\\sum_{n=5}^{9} ln(1)^{n-3}*2^{n}", "0", id="closed-geo-zero-double-base"),
         param("\\sum_{n=1}^{3} (1e200*1e-200)^{n}", "3", id="closed-geo-bigreal-ratio-of-one"),
+        param("\\sum_{n=1}^{3} (0*1e-400)*2^{n}", "0", id="closed-geo-zero-bigreal-coefficient"),
     ],
 )
 def test_bigreal_exact_results(expr: str, expected: str) -> None:
@@ -2208,8 +2490,13 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         ),
         param(
             "\\sum_{n=1}^{3} π^{n}/3.141592653589793^{n}",
-            "3.000000000000000182158523114881",
+            "3.000000000000000455430101",
             id="closed-geo-double-ratio-of-one",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{21}} e^{n/10^{18}}",
+            "1.970071114017046994873914909251846622e+452",
+            id="closed-geometric-ratio-that-rounds-to-one",
         ),
         param(
             "\\sum_{n=1}^{3} (sqrt(2)*1e308*sqrt(3)^{n}+sqrt(3)*1e308*sqrt(3)^{n})",
@@ -2278,8 +2565,13 @@ def test_bigreal_exact_results(expr: str, expected: str) -> None:
         ),
         param(
             "\\sum_{n=1}^{3} sqrt(2)*sin(sqrt(2)*1e20*n)",
-            "0.291089960380826680544",
+            "-3.468998795013589987883",
             id="trig-slope-past-double-digits",
+        ),
+        param(
+            "\\sum_{n=10^{20}}^{10^{20}+2} sin(√(3+10^{-40})*n+10^{10})",
+            "-0.677282914043722016403",
+            id="trig-bigreal-slope-past-int64",
         ),
     ],
 )
@@ -2386,6 +2678,9 @@ def test_geometric_sum_past_double(expr: str, expected: str) -> None:
         param("10^{5000}", "1e5000", id="power-of-ten-past-the-bound-stays-bigreal"),
         param("1e5000", "1e5000", id="literal-past-the-bound-stays-bigreal"),
         param("mod(2^{300},2^{100}+1)", str(2**100), id="mod-power-by-bigint-sum"),
+        param(
+            "\\sum_{n=1}^{3} (√(2))^{n}*e^{-n*10^{19}}", "0", id="closed-geometric-double-by-a-tiny"
+        ),
     ],
 )
 def test_bigreal_exact_held_digits(expr: str, expected: str) -> None:
@@ -2650,6 +2945,27 @@ E_POWER_BIG_CASES = [
         "1e-47",
         "e-pow-minus-thousand-plus-i",
         "4.2712721323653460341974490179462537044941249772737052375410225345277082095176178e-435",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{3} 3^{n}*e^{n/10^{400}}",
+        "39",
+        "1e-47",
+        "closed-geometric-exact-by-nearly-one",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{3} e^{n/10^{400}}", "3", "1e-50", "closed-geometric-ratio-of-nearly-one"
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{3} (-10^{20})^{n}*e^{n}",
+        "-20085536923187667740854639093592411394715875392131245970770667.1027404626711008781776886",
+        "1e-15",
+        "closed-geometric-negative-ratio-past-int64",
+    ),
+    BigExpCase(
+        "\\sum_{n=1}^{20} 3^{n}*e^{n/10^{20}}",
+        "5230176600.0000000010198844373000000000996348642585000000065004557435900000003185831322",
+        "1e-45",
+        "closed-geometric-exact-by-e",
     ),
     BigExpCase("e^{1e-400i}", "1", "1e-50", "e-pow-tiny-imaginary", "1e-400"),
     BigExpCase(
@@ -3070,6 +3386,184 @@ ROOT_CASES = [
     RootCase("e⌄e", 1.444667861009766, 0, "e-flat-root-self-degree"),
     RootCase("(e)⌄(10^{6})", 1.0000010000005, 0, "e-flat-root-million"),
     RootCase("(e)⌄(i)", complex(0.5403023058681398, -0.8414709848078965), 0, "e-flat-root-i"),
+    # A sum of powers of a rounded ratio, against python-flint on the ratio the double holds.
+    RootCase("\\sum_{n=1}^{100} e^{n}", 4.252538703689276e43, 1, "closed-geometric-of-e"),
+    RootCase(
+        "\\sum_{n=1}^{100} e^{n/2}", 1.3176898420599868e22, 1, "closed-geometric-of-a-root-of-e"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{100} (e^{2})^{n}", 8.356966148883711e86, 1, "closed-geometric-of-a-power-of-e"
+    ),
+    RootCase("\\sum_{n=1}^{5} (e^{n})^{2}", 25472.839781473256, 1, "closed-geometric-of-e-squared"),
+    RootCase(
+        "\\sum_{n=1}^{300} sin((√2)*n)", 1.0895176948083445, 1, "closed-trig-irrational-slope"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{300} cos((√3)*n+1)",
+        -0.6431463341493157,
+        1,
+        "closed-trig-irrational-slope-and-phase",
+    ),
+    RootCase("\\sum_{n=1}^{300} sin(e^{3}*n)", 0.04575166039618791, 1, "closed-trig-slope-of-e"),
+    RootCase(
+        "\\sum_{n=1}^{300} e*sin((√2)*n+π/5)",
+        0.6682492496846637,
+        1,
+        "closed-trig-symbol-coefficient",
+    ),
+    RootCase("\\sum_{n=1}^{300} cos(n/7+1/2)", -7.473211685257669, 1, "closed-trig-fraction-slope"),
+    RootCase(
+        "\\sum_{n=1}^{300} sin((2*π+1e-10)*n)",
+        4.515e-06,
+        1,
+        "closed-trig-slope-just-past-a-full-turn",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{10^{12}} sin((√2)*n)",
+        1.1752466578626346,
+        1,
+        "closed-trig-irrational-slope-to-1e12",
+    ),
+    RootCase(
+        "\\sum_{n=10^{16}}^{10^{16}+2} sin((√2)*n)",
+        0.7779799128551437,
+        1,
+        "closed-trig-irrational-slope-past-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=-10^{16}}^{1} sin((√2)*n)",
+        0.2280089531012242,
+        1,
+        "closed-trig-irrational-slope-from-below-minus-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin(n+(√2)*10^{16})",
+        0.10195484247624706,
+        1,
+        "closed-trig-irrational-phase-past-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{10} ((√2)*n+1)^{3}",
+        11109.337290148786,
+        1,
+        "closed-poly-irrational-coefficients",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{300} (√2)^{n}", 4.8729284293023956e45, 1, "closed-geometric-irrational-ratio"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{300} e^{(√2)*n}",
+        2.379660534887207e184,
+        1,
+        "closed-geometric-irrational-exponent",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin(10^{6}*sin(π/7)*n)",
+        0.09219039674161535,
+        1,
+        "closed-trig-slope-of-a-sine",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin((\\sum_{m=1}^{10000} (√2)*m)*n)",
+        0.13968847529698375,
+        1,
+        "closed-trig-slope-of-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin((\\sum_{m=1}^{3} floor(m/2))*n+√(2+1)*10^{6})",
+        0.08476163609398511,
+        1,
+        "closed-trig-phase-beside-a-loop",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} n*(\\sum_{m=1}^{10^{16}} sin((√2)*m))",
+        4.5585419573490675,
+        1,
+        "closed-poly-of-a-closed-sum-past-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} (\\sum_{m=1}^{10^{16}} sin((√2)*m))*2^{n}",
+        10.636597900481158,
+        1,
+        "closed-geometric-of-a-closed-sum-past-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} n*(3+\\sum_{m=1}^{10^{16}} cos((√3)*m))",
+        17.597184923003027,
+        1,
+        "closed-poly-of-a-sum-and-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{2} ((\\sum_{m=1}^{10^{12}} sin((√2)*m))+max(n,2))",
+        6.350493315725269,
+        1,
+        "loop-over-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{2} (max(n,2)+\\sum_{m=10^{16}}^{10^{16}+2} sin((√2)*m))",
+        5.555959825710287,
+        1,
+        "loop-over-a-closed-sum-past-2-53",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} (tan(n)+\\sum_{m=1}^{10^{8}} sin((√2)*m))",
+        -1.311421442441518,
+        1,
+        "loop-over-a-tangent-and-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} tan(n)*(\\sum_{m=1}^{10^{8}} sin((√2)*m))",
+        0.13895121198398158,
+        1,
+        "loop-over-a-tangent-times-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} tan(n)*ln(2+\\sum_{m=1}^{10^{8}} sin((√2)*m))",
+        -0.46103578519450666,
+        2,
+        "loop-over-a-tangent-times-a-log-of-a-closed-sum",
+    ),
+    RootCase(
+        "\\prod_{n=1}^{2} (\\sum_{m=1}^{10^{8}} sin((√2)*m))",
+        0.03254930289730905,
+        1,
+        "product-over-a-closed-sum",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{2} sum[ln(5),5]*gcd(n)",
+        19.828313737302302,
+        1,
+        "loop-over-a-list-constant",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} (-1/2)!*n",
+        10.634723105433096,
+        1,
+        "closed-poly-factorial-of-minus-half",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{2} (max(n,2)+\\sum_{m=1}^{7} sin(ln(e^{2*π})*m+1))",
+        15.78059378731055,
+        1,
+        "closed-trig-whole-turn-slope-in-a-loop",
+    ),
+    RootCase("\\sum_{n=1}^{300} π^{n}", 2.0482115580591107e149, 1, "closed-geometric-ratio-of-pi"),
+    RootCase("\\sum_{n=1}^{300} ((√2)^{2}/2)^{n}", 300.0, 1, "closed-geometric-ratio-that-is-one"),
+    RootCase(
+        "\\sum_{n=1}^{1000} (1+1e-10)^{n}",
+        1000.0000500500016,
+        1,
+        "closed-geometric-ratio-near-one",
+    ),
+    RootCase(
+        "\\sum_{n=1}^{3} sin(n+353)", -6.271848061755967e-05, 2, "closed-trig-middle-near-a-zero"
+    ),
+    RootCase(
+        "\\sum_{n=1}^{1000} e^{n/10^{10}}",
+        1000.0000500500016,
+        1,
+        "closed-geometric-exponent-near-zero",
+    ),
 ]
 
 
@@ -3312,7 +3806,27 @@ class TestRational:
             param("mod(2^{300},1" + "0" * 80 + ".5)", id="mod-power-by-fractional-literal"),
             param("mod(1,3e-400)", id="mod-quotient-past-bigreal-digits"),
             param("sin(10^{1000000})", id="sin-power-past-bit-bound"),
-            param("\\sum_{n=1}^{10^{20}} sin(√(2)*n)", id="closed-trig-double-slope-past-int64"),
+            param("\\sum_{n=1}^{10^{40}} sin(ln(3)*n)", id="closed-trig-slope-past-bigreal-digits"),
+            param(
+                "\\sum_{n=10^{40}}^{10^{40}+2} sin(ln(3)*n)",
+                id="closed-trig-limits-past-bigreal-digits",
+            ),
+            param(
+                "\\sum_{n=-10^{40}}^{1} sin(ln(3)*n)",
+                id="closed-trig-lower-limit-past-bigreal-digits",
+            ),
+            param(
+                "\\sum_{n=1}^{3} sin(n+ln(3)*10^{40})", id="closed-trig-phase-past-bigreal-digits"
+            ),
+            param(
+                "\\sum_{n=1}^{2} (max(n,2)+\\sum_{m=10^{16}}^{10^{16}+n} sin((√2)*m))",
+                id="closed-trig-limits-past-2-53-in-a-loop",
+            ),
+            param("\\sum_{n=1}^{10^{100}/3} 1", id="sum-limit-past-bigreal-digits"),
+            param("\\sum_{n=1}^{10^{70}/3} 1", id="sum-limit-under-bigreal-noise"),
+            param("\\sum_{n=1}^{π*10^{61}} 1", id="sum-limit-near-a-whole-under-the-noise"),
+            param("\\sum_{n=1}^{10^{4933}} n", id="sum-limit-past-the-integers-bound"),
+            param("\\prod_{n=1}^{10^{4933}} 2", id="prod-limit-past-the-integers-bound"),
             param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
             param("mod(2^{150}*2^{150},100e-1)", id="mod-power-product-by-a-double-ten"),
         ],
@@ -3415,6 +3929,12 @@ def _ev_multi(lines, *, assert_env_key=None, unit=None):
             "A",
             lambda v: isinstance(v, calc_native.Rational),
             id="type-preserved-rational",
+        ),
+        param(
+            ["a = √(2)", "\\sum_{n=1}^{40} sin(a*n)"],
+            None,
+            lambda v: v == pytest.approx(0.010052271826532996),
+            id="variable-as-the-slope-of-a-sine",
         ),
     ],
 )
@@ -3674,6 +4194,24 @@ def test_iterated_stays_rational(expr: str, num: int, den: int) -> None:
             0.009949835803665583,
             id="sum-trig-of-a-small-reciprocal-364",
         ),
+        param("\\sum_{n=1}^{5} (e^{n}-e^{-n})", 232.62612860763446, id="sum-of-two-powers-of-e"),
+        param("\\sum_{n=1}^{5} (2*e)^{n}", 5818.468575250899, id="sum-of-powers-of-twice-e"),
+        param(
+            "\\sum_{n=1}^{5} (e*φ)^{n}", 2128.975216004506, id="sum-of-powers-of-e-times-a-constant"
+        ),
+        param(
+            "\\sum_{n=1}^{5} (e*√(2))^{n}", 1133.3770305572318, id="sum-of-powers-of-e-times-a-root"
+        ),
+        param(
+            "\\sum_{n=1}^{4} (1e-9-1)^{n}",
+            -1.999999943436137e-09,
+            id="sum-of-an-even-count-near-minus-one",
+        ),
+        param(
+            "\\sum_{n=1}^{5} (1e-9-1)^{n}",
+            -0.9999999970000001,
+            id="sum-of-an-odd-count-near-minus-one",
+        ),
     ],
 )
 def test_iterated_real_values(expr: str, expected: float) -> None:
@@ -3689,6 +4227,36 @@ def test_iterated_real_values(expr: str, expected: float) -> None:
     [
         param("\\sum_{n=1}^{3} n/0", id="sum-zero-divisor"),
         param("\\sum_{n=1}^{3} \\frac{n}{0}", id="sum-zero-divisor-frac"),
+        param("\\sum_{n=1}^{3} ln(1)/(n-2)", id="sum-zero-double-over-a-zero-divisor"),
+        param("\\prod_{n=1}^{3} ln(1)/(n-2)", id="prod-zero-double-over-a-zero-divisor"),
+        param(
+            "\\sum_{n=3}^{12} ln(1)/((1e-1*n-6e-1)*(1e-1*n-7e-1)*(1e-1*n-8e-1))",
+            id="sum-zero-double-over-three-zeros-in-a-row",
+        ),
+        param(
+            "\\sum_{n=10^{17}}^{10^{17}+2} ln(1)/(n-10^{17}-1)",
+            id="sum-zero-double-over-a-zero-past-double",
+        ),
+        param(
+            "\\sum_{n=1}^{10^{30}} ln(1)/(n-10^{25})", id="sum-zero-double-over-a-zero-past-int64"
+        ),
+        param(
+            "\\sum_{n=1}^{3} ln(1)/((n-√(2))*(n-2))", id="sum-zero-double-over-a-rounded-divisor"
+        ),
+        param(
+            "\\sum_{n=1}^{4} sin((n-√(3))*(n-3)/((n-√(3))*(n-3)))",
+            id="sum-rounded-divisor-in-an-angle",
+        ),
+        param("\\sum_{n=1}^{9} ln(1)/(n-5)^{2}", id="sum-zero-divisor-that-keeps-its-sign"),
+        param(
+            "\\sum_{n=10^{17}+3}^{10^{17}+6} ln(1)/(1e-1*n-1e16)",
+            id="sum-divisor-that-rounds-to-zero",
+        ),
+        param("\\sum_{n=-4}^{2} ln(1)/((n+2)*(n-5))", id="sum-zero-divisor-as-its-sign-falls"),
+        param(
+            "\\sum_{n=0}^{9} ln(1)/((1e-1*n-3e-1)*(n-4)*(n-5))",
+            id="sum-zero-divisor-beside-a-rounded-zero",
+        ),
     ],
 )
 def test_iterated_zero_divisor_raises(expr: str) -> None:
@@ -3793,20 +4361,8 @@ def test_trig_exact_at_rational_turns(
         param(
             "\\sum_{n=1}^{3} 2*sin(sqrt(2)*1e-10*n)",
             calc_native.AngleUnit.RAD,
-            1.6970562748477144e-09,
+            1.697056274847714e-09,
             id="closed-sum-small-double-slope",
-        ),
-        param(
-            "\\sum_{n=1}^{3} sin(ln(1)*√(10^{60}+1)*n+1)",
-            calc_native.AngleUnit.RAD,
-            2.5244129544236893,
-            id="closed-sum-zero-bigreal-slope",
-        ),
-        param(
-            "\\sum_{n=1}^{3} sin(n+10^{19})",
-            calc_native.AngleUnit.DEG,
-            -2.934144848966705,
-            id="closed-sum-deg-phase-past-int64",
         ),
         param(
             "\\sum_{n=1}^{3} cos(180*√(2)*√(2)*n)",
@@ -3837,18 +4393,6 @@ def test_trig_exact_at_rational_turns(
             calc_native.AngleUnit.RAD,
             0.0,
             id="sum-of-cos-quarter-turns-phase-1-362",
-        ),
-        param(
-            "\\sum_{n=1}^{9223372036854775806} sin(180*n+e)",
-            calc_native.AngleUnit.DEG,
-            0.0,
-            id="sum-of-sin-half-turns-deg-phase-e-362",
-        ),
-        param(
-            "\\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)",
-            calc_native.AngleUnit.RAD,
-            0.0,
-            id="sum-of-sin-square-phase-1-362",
         ),
     ],
 )
@@ -3984,8 +4528,32 @@ TRIG_BIG_CASES = [
     TrigBigCase(
         "\\sum_{n=1}^{3} sqrt(3)*sin((10^{20}+π*10^{20})*n)",
         _GRAD,
+        "-0.85098148603190424512906820974",
+        "closed-sum-bigreal-slope",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{1000000000000} sin(π*n^{2}+1)",
+        _RAD,
         "0",
-        "closed-sum-bigreal-whole-turn-slope",
+        "sum-of-sin-square-phase-1-362",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{3} sin(ln(1)*√(10^{60}+1)*n+1)",
+        _RAD,
+        "2.524412954423689519957507",
+        "closed-sum-zero-bigreal-slope",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{3} sin(n+10^{19})",
+        _DEG,
+        "-2.934144848966704819964766",
+        "closed-sum-deg-phase-past-int64",
+    ),
+    TrigBigCase(
+        "\\sum_{n=1}^{9223372036854775806} sin(180*n+e)",
+        _DEG,
+        "0",
+        "sum-of-sin-half-turns-deg-phase-e-362",
     ),
     TrigBigCase("sin(360*2e0^{250})", _DEG, "0", "sin-deg-whole-turns-past-boost-line"),
     TrigBigCase("sin(360*2e0^{100})", _DEG, "0", "sin-deg-whole-turns"),

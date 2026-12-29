@@ -51,8 +51,8 @@ inline constexpr int kMinSymExp = -128;
 inline constexpr std::size_t kMaxScalarBytes = 256;
 
 /// A product term: coeff * PRODUCT(sym^exp) * real. `real` is there only once the symbolic form
-/// was lost, which happens when two unlike products are added; it is then a double or a BigReal,
-/// as the evaluator has it.
+/// was lost, which happens when two unlike products are added or a product needs more symbols than
+/// fit; it is then a double or a BigReal, as the evaluator has it.
 struct Scalar {
     CppRat coeff{1};
     std::array<Sym, kMaxSyms> syms{};
@@ -68,8 +68,11 @@ inline Scalar scalar_rational(const CppRat &c) {
 
 Value value_from_big_rational(const CppRat &r);
 
-/// One step on two reals as the evaluator takes it, so a real leaves double where it does. These
-/// ops read no angle unit.
+/// One step on reals as the evaluator takes it, so a real leaves double where it does. These ops
+/// read no angle unit.
+inline Value real_op(ops::OpId id, const Value &a) {
+    return apply(Calculator{}, id, {a}, Calculator::AngleUnit::RAD);
+}
 inline Value real_op(ops::OpId id, const Value &a, const Value &b) {
     return apply(Calculator{}, id, {a, b}, Calculator::AngleUnit::RAD);
 }
@@ -126,12 +129,11 @@ inline bool scalar_equal(const Scalar &a, const Scalar &b) {
 }
 
 /// Resolve a symbol to its numeric value. A constant comes from the table; a variable from the
-/// session store. Only a double-valued one is ever made a symbol, and nothing rebinds a variable
-/// inside one evaluation, so any other value is a broken walk and std::get raises on it.
-inline double sym_value(const Sym &s) {
+/// session store, and nothing rebinds a variable inside one evaluation.
+inline Value sym_value(const Sym &s) {
     if (is_const_sym(s.id))
-        return std::get<double>(const_value(static_cast<consts::ConstId>(s.id)));
-    return std::get<double>(resolve_name(std::string(1, sym_var_name(s.id))));
+        return const_value(static_cast<consts::ConstId>(s.id));
+    return resolve_name(std::string(1, sym_var_name(s.id)));
 }
 
 /// The whole term in the arm the evaluator gives it.
@@ -140,7 +142,7 @@ inline Value scalar_eval(const Scalar &s) {
     if (s.real)
         acc = real_op(ops::OpId::Mul, acc, *s.real);
     for (std::size_t i = 0; i < s.n_syms; ++i) {
-        const Value v{sym_value(s.syms[i])};
+        const Value v = sym_value(s.syms[i]);
         // Repeated multiply or divide, not a power: exponents here are small integers, and a
         // reciprocal built by division lands on the same value the expression it came from does.
         for (int k = 0; k < s.syms[i].exp; ++k)
@@ -160,7 +162,7 @@ inline Scalar scalar_symbols_of(const Scalar &s) {
 }
 
 /// Insert or merge a symbol at `exp`, keeping the list sorted by id so comparison is structural.
-/// Returns false when the slots are full, which makes the caller decline.
+/// Returns false when the slots are full or the exponent does not fit: the caller goes on by value.
 inline bool scalar_push(Scalar &s, std::int16_t id, int exp) {
     for (std::size_t i = 0; i < s.n_syms; ++i) {
         if (s.syms[i].id != id)
@@ -188,27 +190,33 @@ inline bool scalar_push(Scalar &s, std::int16_t id, int exp) {
     return true;
 }
 
-inline std::optional<Scalar> scalar_mul(const Scalar &a, const Scalar &b) {
+/// A step that leaves the symbolic world: only its value goes on.
+inline Scalar scalar_by_value(ops::OpId id, const Scalar &a, const Scalar &b) {
+    Scalar r;
+    r.real = real_op(id, scalar_eval(a), scalar_eval(b));
+    return r;
+}
+
+inline Scalar scalar_mul(const Scalar &a, const Scalar &b) {
     Scalar r = a;
     r.coeff *= b.coeff;
     if (b.real)
         r.real = real_op(ops::OpId::Mul, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, b.syms[i].exp))
-            return std::nullopt;
+            return scalar_by_value(ops::OpId::Mul, a, b);
     return r;
 }
 
-inline std::optional<Scalar> scalar_div(const Scalar &a, const Scalar &b) {
-    if (scalar_is_zero(b))
-        return std::nullopt; // the caller raises the calc's own division error
+/// b is not zero: the caller raises the calc's own division error.
+inline Scalar scalar_div(const Scalar &a, const Scalar &b) {
     Scalar r = a;
     r.coeff /= b.coeff;
     if (b.real)
         r.real = real_op(ops::OpId::Div, a.real.value_or(Value{1.0}), *b.real);
     for (std::size_t i = 0; i < b.n_syms; ++i)
         if (!scalar_push(r, b.syms[i].id, -b.syms[i].exp))
-            return std::nullopt;
+            return scalar_by_value(ops::OpId::Div, a, b);
     return r;
 }
 
@@ -230,9 +238,7 @@ inline Scalar scalar_add(const Scalar &a, const Scalar &b, int sign) {
         r.coeff = a.coeff + sign * b.coeff;
         return r;
     }
-    Scalar r;
-    r.real = real_op(sign < 0 ? ops::OpId::Sub : ops::OpId::Add, scalar_eval(a), scalar_eval(b));
-    return r;
+    return scalar_by_value(sign < 0 ? ops::OpId::Sub : ops::OpId::Add, a, b);
 }
 
 } // namespace tcalc::eval

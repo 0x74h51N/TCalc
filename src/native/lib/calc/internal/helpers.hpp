@@ -346,8 +346,10 @@ template <class T> HalfTurns<T> fold_half_turns(const Rational &t) {
         half_turn_fold_overflows(t.denominator())
             ? fold_to_quarter<T, int256_t>(int256_t(t.numerator()), int256_t(t.denominator()))
             : fold_to_quarter<T, std::int64_t>(t.numerator(), t.denominator());
-    const T s0 = std::sin(eps);
-    const T c0 = std::cos(eps);
+    using std::cos;
+    using std::sin;
+    const T s0 = sin(eps);
+    const T c0 = cos(eps);
     // Within a quadrant, sine and cosine are these swapped and sign-changed at the edges; the
     // upper_half swap is the same identity applied a second time, at the finer pi/4 boundary.
     const T s = upper_half ? c0 : s0;
@@ -642,6 +644,8 @@ inline constexpr int kExactBigDigits = 72;
 
 /// |x| of a finite, whole x, read from the digits BigReal holds.
 boost::multiprecision::cpp_int whole_of(const BigReal &x);
+/// |x| of an x that is whole at the digits BigReal's arithmetic is right to, or nullopt.
+std::optional<boost::multiprecision::cpp_int> whole_magnitude(const BigReal &x);
 /// |x| at or past 10^kExactBigDigits (an infinity too): a BigReal there may be a rounded integer,
 /// an integer built exactly is one BigReal would round.
 template <class T> bool past_exact_digits(const T &x) {

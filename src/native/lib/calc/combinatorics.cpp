@@ -57,10 +57,11 @@ std::int64_t Calculator::gamma(const Rational &a) const {
 }
 
 BigReal Calculator::fact(const BigReal &a) const {
-    calc_detail::require(a >= 0);
+    const BigReal n = calc_detail::snap_integer(a);
+    const bool whole = calc_detail::whole(n);
+    calc_detail::require(a >= 0 || !whole);
     // Boost's BigReal table is exact to 50 digits and far cheaper than its tgamma.
-    if (const BigReal n = calc_detail::snap_integer(a);
-        calc_detail::whole(n) && n <= boost::math::max_factorial<BigReal>::value)
+    if (whole && n <= boost::math::max_factorial<BigReal>::value)
         return boost::math::factorial<BigReal>(n.convert_to<unsigned>());
 
     using boost::math::tgamma;

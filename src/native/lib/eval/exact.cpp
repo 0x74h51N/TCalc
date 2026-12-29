@@ -52,8 +52,11 @@ std::optional<Calculator::TrigFn> trig_fn_of(OpId id) {
 
 /// sin or cos of pi*t: exact where the table has it, the folded numeric value otherwise.
 Value at_half_turns(const Calculator &c, Calculator::TrigFn fn, const Rational &t) {
-    const auto exact = c.exact_half_turns(fn, t);
-    return exact ? Value{*exact} : Value{c.real_half_turns(fn, t)};
+    if (const auto exact = c.exact_half_turns(fn, t))
+        return Value{*exact};
+    if (reals() == Reals::Wide)
+        return Value{calc_detail::trig_of(fn, calc_detail::fold_half_turns<BigReal>(t))};
+    return Value{c.real_half_turns(fn, t)};
 }
 
 /// Degrees and grads, read from the already-evaluated operand: no token walk needed.
@@ -489,12 +492,10 @@ std::optional<CppRat> exact_divisor(const Value &d) {
         std::fabs(*x) < static_cast<double>(kExactIntLimit))
         return CppRat(static_cast<std::int64_t>(*x));
     const auto *b = std::get_if<BigReal>(&d);
-    if (b == nullptr || calc_detail::past_exact_digits(*b))
+    if (b == nullptr)
         return std::nullopt;
-    const BigReal n = calc_detail::snap_integer(*b);
-    if (!calc_detail::whole(n))
-        return std::nullopt;
-    return CppRat(calc_detail::whole_of(n));
+    const auto n = calc_detail::whole_magnitude(*b);
+    return n ? std::optional(CppRat(*n)) : std::nullopt;
 }
 
 /// m^e mod p/q, truncated toward zero and signed as m^e, without building m^e.
