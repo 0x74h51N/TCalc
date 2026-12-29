@@ -639,6 +639,14 @@ Value apply(const Calculator &c, OpId id, std::vector<Value> args, Calculator::A
     return apply_in_arm(c, id, std::move(args), unit);
 }
 
+Value nearest_double(const Value &v) {
+    const auto *b = std::get_if<BigReal>(&v);
+    if (b == nullptr)
+        return v;
+    const double d = to_double(*b);
+    return std::isfinite(d) && (d != 0.0 || *b == 0) ? Value{d} : v;
+}
+
 /// A constant's value, which is a double for all but the imaginary unit.
 Value const_value(consts::ConstId id) {
     const consts::ConstSpec &spec = *consts::const_spec(id);
@@ -1016,16 +1024,22 @@ using RowKey = std::pair<const Token *, std::size_t>;
 /// unordered_map never moves a stored row, so a span into one stays valid while the tables live.
 struct LoopTables {
     std::unordered_map<RowKey, std::vector<Token>, boost::hash<RowKey>> rows;
-    // The operands known not to read this loop's variable, by their first token, and whether a loop
-    // ran for the value: a wide pass takes that one as it is, and evaluates the others again.
-    std::unordered_map<const Token *, std::pair<Value, bool>> constants;
-    bool looped = false;
+    // The operands known not to read this loop's variable, by their first token, each with its
+    // value once it has been evaluated.
+    std::unordered_map<const Token *, std::optional<Value>> constants;
+    Reals outside = Reals::Unset; // how a constant is computed: once, so as outside the loop
 };
 
 /// static, not thread_local: a thread_local read in the module is a glibc call (spec).
 LoopTables *&loop_tables() {
     static LoopTables *tables = nullptr;
     return tables;
+}
+
+/// How many brute loops have run.
+std::uint64_t &loops_run() {
+    static std::uint64_t count = 0;
+    return count;
 }
 
 // Check the deadline once every this many brute iterations, so the clock read is amortized away.
@@ -1051,8 +1065,9 @@ Value iterate(
     if (first > last)
         return acc; // empty range yields the identity
 
-    LoopTables *const around = loop_tables();
     LoopTables tables;
+    if (reals() == Reals::InLoop)
+        tables.outside = Reals::InLoop;
     const SlotScope tables_on(loop_tables(), &tables);
 
     // The loop variable is a transient local bind: remember the caller's binding and put
@@ -1075,12 +1090,10 @@ Value iterate(
             if (auto closed = try_closed_form(tok.kind, body, var.front(), first, last, c, unit)) {
                 closed_form_taken_flag() = true;
                 restore();
-                if (around != nullptr)
-                    around->looped |= tables.looped;
                 return *closed; // O(1) for a polynomial sum, exempt from any range limit
             }
-        if (around != nullptr)
-            around->looped = true;
+        constants_for_loop();
+        ++loops_run();
         const SlotScope in_loop(reals(), Reals::InLoop);
         const OpId op = is_sum ? OpId::Add : OpId::Mul;
         std::int64_t steps = 0;
@@ -1148,7 +1161,7 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
     // The stack slots that still hold e itself: a flat root reads its base from the stack, where
     // e is already a double (#241). Never allocated on a row without e.
     std::vector<std::size_t> euler_slots;
-    const LoopTables *const tables = loop_tables();
+    LoopTables *const tables = loop_tables();
 
     for (std::size_t i = 0; i < rpn.size(); ++i) {
         const Token &tok = rpn[i];
@@ -1167,10 +1180,16 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
         }
 
         if (tables != nullptr && !tables->constants.empty())
-            if (const auto it = tables->constants.find(&tok);
-                it != tables->constants.end() && (reals() != Reals::Wide || it->second.second)) {
-                stack.push_back(it->second.first);
-                i += takes_next_term(tok) ? 1U : 0U;
+            if (const auto it = tables->constants.find(&tok); it != tables->constants.end()) {
+                const auto operand = rpn.subspan(i, takes_next_term(tok) ? 2 : 1);
+                if (it->second) {
+                    stack.push_back(*it->second);
+                } else {
+                    tables->constants.erase(it); // its own evaluation meets the same token
+                    const SlotScope outside(reals(), tables->outside);
+                    stack.push_back(eval_constant(operand, c, unit));
+                }
+                i += operand.size() - 1;
                 continue;
             }
 
@@ -1277,14 +1296,25 @@ walk_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit 
 
 Value eval_constant(
     std::span<const Token> operand, const Calculator &c, Calculator::AngleUnit unit) {
-    if (reals() == Reals::Wide)
-        return eval_rpn(operand, c, unit);
-    LoopTables &tables = *loop_tables();
-    const bool before = std::exchange(tables.looped, false);
+    const std::uint64_t before = loops_run();
     Value v = eval_rpn(operand, c, unit);
-    tables.constants.emplace(operand.data(), std::pair{v, tables.looped});
-    tables.looped |= before;
+    if (reals() == Reals::Wide && loops_run() != before)
+        v = nearest_double(v); // a loop is long, so it does not run again for its double
+    loop_tables()->constants.insert_or_assign(operand.data(), v);
     return v;
+}
+
+void keep_constant(std::span<const Token> operand) {
+    loop_tables()->constants.emplace(operand.data(), std::nullopt);
+}
+
+void constants_for_loop() {
+    if (reals() == Reals::InLoop)
+        return;
+    for (auto &[token, value] : loop_tables()->constants)
+        if (value && !std::holds_alternative<double>(*value) &&
+            !std::holds_alternative<BigInt>(*value) && !to_rational(*value))
+            value.reset();
 }
 
 Value eval_rpn(std::span<const Token> rpn, const Calculator &c, Calculator::AngleUnit unit) {

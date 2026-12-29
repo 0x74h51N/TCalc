@@ -2970,7 +2970,7 @@ void unit_eval(TestContext &ctx) {
          .input =
              {"\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(0.5m)+\\sum_{m=1}^{4} cos(1.5m))",
               kRad},
-         .expected = Value{16.173424387386035}},
+         .expected = Value{16.17342438738604}},
         {.id = "closed-form inner sums with paren arguments",
          .input =
              {"\\sum_{n=1}^{3} (\\sum_{m=1}^{4} sin((m+1)/2)+\\sum_{m=1}^{4} cos((m+2)/3))", kRad},
@@ -2980,7 +2980,7 @@ void unit_eval(TestContext &ctx) {
              {"\\sum_{n=1}^{3} (max(n,2)+\\sum_{m=1}^{4} sin(√(2+1)*m)+"
               "\\sum_{m=1}^{4} sin(√(3+4)*m))",
               kRad},
-         .expected = Value{7.3159190802141225}},
+         .expected = Value{7.315919080214124}},
     };
     for (const auto &tc : iterated_closed_inner_cases)
         test_detail::with_case(ctx, std::string("iterated body :: ") + tc.id, [&] {

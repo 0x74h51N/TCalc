@@ -70,10 +70,19 @@ template <class T> class SlotScope {
 enum class Reals : std::uint8_t { Unset, InLoop, Wide };
 Reals &reals();
 
+/// The double nearest to a BigReal, where one holds it; any other value as it is.
+Value nearest_double(const Value &v);
+
 /// An operand that does not read the variable of the loop it is in: evaluated here, and not again
 /// while that loop runs.
 Value eval_constant(
     std::span<const parser::Token> operand, const Calculator &c, Calculator::AngleUnit unit);
+
+/// The same for an operand the loop meets later: evaluated there, the first time.
+void keep_constant(std::span<const parser::Token> operand);
+
+/// Forgets the constants a closed form took in BigReal, for the loop to evaluate as its own.
+void constants_for_loop();
 
 /// Lets a brute loop shunt each row once instead of on every step.
 std::span<const parser::Token>
