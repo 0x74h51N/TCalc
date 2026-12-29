@@ -9,7 +9,7 @@ Issue #368, milestone "First release", on the branch `fix/closed-form-sums`, whi
 1. `iterate` reads the limits and asks `rpn_of` for the body. `rpn_of` calls `shunting_yard`, which runs `normalize` (implicit multiplication, runs of signs, the body's boundary) and then the shunt. The body is flat RPN from here on.
 2. `try_closed_form` hands that RPN to `classify_walk`, which folds it into one term in n: a constant, a polynomial, `c*r^{n}` or a sine or cosine of a polynomial. A row nested in a token (a bracket, a side of a fraction, an argument) is still infix, so it is shunted there.
 3. A constant the walk has no rule for (`√(2)`, `ln(5)`) goes to `eval_rpn`, the evaluator, on its own tokens.
-4. The formula runs on values, not on tokens. The power sum is exact rational arithmetic in `faulhaber_sum`. The geometric, trigonometric and product formulas call `apply` for their steps, the function `eval_rpn` itself calls for an op; a product that stays within the integers' bound is one exact fraction, and a periodic sine is read from the calculator's table of exact half turns. No token is built, so nothing goes through `normalize`, the shunt or the RPN walk a second time.
+4. The formula runs on values, not on tokens. The power sum is exact rational arithmetic in `faulhaber_sum`. The geometric, trigonometric and product formulas call `apply` for their steps, the function `eval_rpn` itself calls for an op; a product that stays within the integers' bound is one exact fraction, and a periodic sine is read from the calculator's table of exact half turns. Outside a loop the ops run in BigReal and the finished value is rounded (section 5 of `2026-12-28-sum-bugs-design.md`). No token is built, so nothing goes through `normalize`, the shunt or the RPN walk a second time.
 5. With no term, `iterate` evaluates the same RPN once for each n.
 
 So the ops of a formula are the evaluator's own, and the choice of the formula and the exact sums are the closed forms' work. What is repeated is in steps 2 and 3.
@@ -40,7 +40,7 @@ All rows are in the tree. On master 31 of them are red: 15 native, 16 end to end
 | zero loses its type | \sum_{n=1}^{3} ln(1)*2^{n} | double 0.0 | Rational 0 | a zero double over the variable, a zero double times a power, closed-geo-zero-bigreal-coefficient |
 | division by zero hidden in an angle | \sum_{n=0}^{3} sin(n/n) | Math error | a number | five rows of angle declines |
 | type of a power sum | \sum_{n=1}^{12} 30^{n} | Rational | int | whole powers whose last ratio step passes int64 |
-| angle past 2^{53} | \sum_{n=10^{16}}^{10^{16}+2} sin(√(2)*n) | needs multiprecision mode | a wrong number | a double slope past 2^{53} in degrees, a closed form that raises restores the variable, three closed-trig-double rows |
+| angle past 2^{53} | \sum_{n=10^{16}}^{10^{16}+2} sin((√2)*n) | 0.7779799128551437, and needs multiprecision mode until 2026-12-28 | a wrong number | closed-trig-irrational-slope-past-2-53, -slope-from-below-minus-2-53, -phase-past-2-53; past 2.2e33 the four closed-trig rows -past-bigreal-digits, and inside a loop closed-trig-limits-past-2-53-in-a-loop |
 | small slope past int64 | \sum_{n=10^{20}}^{10^{20}+2} sin(√(2)/10^{15}*n) | a value | needs multiprecision mode | closed-trig-small-double-slope-past-int64, closed-trig-limit-past-a-double, trig-bigreal-slope-past-int64 |
 | more than six symbols | sin(n*π*e*φ*τ*c*h*G*10^{35}) | closes | term by term | two rows of constant part |
 | constant evaluated twice | six sums, each in the next under ^{1/2} | about 0.3 ms | 16 ms | three rows "is evaluated once" |
@@ -74,13 +74,13 @@ With `look` set, a number and a constant are not read. The evaluator meets their
 - `ct_geo` keeps the zero it was given, with its type.
 - `poly_div_exact` keeps the zero it was given too.
 - `note_zeros` notes every n of the range at which a divisor can be zero, for a divisor of any degree and a range of any size. Between two n where `p(n+1) - p(n)` changes sign a polynomial only rises or only falls, so the n where it changes sign itself are found by halving, degree by degree (`sign_changes`). The search stays within the bound of the zeros, 1 + the largest coefficient over the leading one, and stops at the time limit.
-- The polynomial does not say whether such an n is a zero: `√(2)` and `1e-1` leave its coefficients rounded. The evaluator does. Where a quotient that divides evenly can hide one, in an angle or under an inexact zero, the body is evaluated at the noted n and the n beside them, and a division by zero there is the loop's own Math error. This happens after the whole body is read, so an error the loop meets first still comes first: `sin((n-2)/(n-2)+u)` says "undefined variable u".
+- The polynomial does not say whether such an n is a zero: `√(2)` and `1e-1` leave its coefficients rounded. The evaluator does. Where a quotient that divides evenly can hide one, in an angle or under an inexact zero, the body is evaluated at the noted n and as many n on each side as the degree, since zeros can be in a row, and a division by zero there is the loop's own Math error. This happens after the whole body is read, so an error the loop meets first still comes first: `sin((n-2)/(n-2)+u)` says "undefined variable u".
 - A body with exact terms keeps its removable singularities, which the roadmap lists: `(n-2)/(n-2)` is 1 at 2 and `0/(n-2)` is 0.
 
 ### 6. Angles and types
 
-- A double slope or phase raises "needs multiprecision mode" where the angle reaches $2^{53}$ (`require_angle_digits`). The limit is on the angle, not on n, so a small slope past int64 has an answer. A sum with no sine or cosine and a slope that is exact have no such limit.
-- `trig_sum` has one formula for every slope. `trig_at` adds two exact angles exactly and joins any other pair by the angle-sum identity.
+- A double slope or phase raises "needs multiprecision mode" where the angle reaches $2^{53}$ (`require_angle_digits`). Since 2026-12-28 a closed form computes in BigReal and its limit is 2.2e33; $2^{53}$ is left for one inside a loop (section 5 of `2026-12-28-sum-bugs-design.md`). The limit is on the angle, not on n, so a small slope past int64 has an answer. A sum with no sine or cosine and a slope that is exact have no such limit.
+- `trig_sum` has one formula for every slope. `trig_at` adds two exact angles exactly, takes the other one alone where one is 0, and joins any other pair by the angle-sum identity.
 - `geometric_sum` adds its result to the loop's own Rational `0`.
 
 ### 7. Products past six symbols
@@ -93,6 +93,7 @@ With `look` set, a number and a constant are not read. The evaluator meets their
 
 - The values belong to one run of one loop. In `\sum_{a=1}^{3} \sum_{b=1}^{3} (b*√(a)+tan(b))` the constant of the inner sum changes with `a`, so an inner loop has its own values and shares only the shunted rows.
 - Only one operand is kept, not an op over constants: `(√(2)+√(3))%` has no token of its own.
+- A constant after the first part with no closed form is kept too, without its value: the loop evaluates it where it meets it, the first time, so errors keep their order. Until 2026-12-29 it was evaluated for each term, and `tan(n)*(\sum_{m=1}^{1000} tan(m))` took 346 ms over 1000 terms where the same product the other way round took 1.
 
 The first plan kept the tokens and evaluated later. That was turned down before it was built: `max(u,1)+n/0` would say "Math error" for "undefined variable u".
 
@@ -102,12 +103,12 @@ The first plan kept the tokens and evaluated later. That was turned down before 
 - A constant evaluated twice is the last task, by itself.
 - The four rows "symbol slot overflow declines" change: those sums close now, with the same values.
 - `sin((n^{2}+n-6)/(n^{2}+n-6))` over 1 to 3 is a Math error: it is 0/0 at 2.
-- The row of `1e-15*n^{7}` stays and asks for the type the closed form gives.
+- The row of `1e-15*n^{7}` stays and asks for the type the closed form gives. Since 2026-12-28 that is a double, the loop's own type.
 - `0/(n-2)` stays an exact `0`, as on master. It is the same family as `(n-2)/(n-2)`, which gives 3.
 
 ## Not a bug
 
-`\sum_{n=1}^{400} 1e-15*n^{7}` is a BigReal `82741.58932586668` from the closed form and a double `82741.58932586669` from the loop. The closed form's is the exact value: the powers add up to `82741589325866680000`. The row "a double times powers that add up past int64" asked for the type double and nothing else. It asks for a BigReal now. Nothing is changed in the code for it.
+`\sum_{n=1}^{400} 1e-15*n^{7}` is a BigReal `82741.58932586668` from the closed form and a double `82741.58932586669` from the loop. The closed form's is the exact value: the powers add up to `82741589325866680000`. The row "a double times powers that add up past int64" asked for the type double and nothing else. It asked for a BigReal then. Since the closed form rounds its finished value (2026-12-28) both are doubles, and the row asks for a double again.
 
 ## Out of scope
 
@@ -117,7 +118,7 @@ The first plan kept the tokens and evaluated later. That was turned down before 
 
 ## Measured
 
-Measured on the branch against master `2a3f2d2`.
+Measured on the branch against master `2a3f2d2`, before the closed forms went to BigReal. The numbers of the branch as it is now are in `2026-12-28-sum-bugs-design.md`.
 
 - Tests: every row is green, 14168 native and 1500 end to end. The four "symbol slot overflow" rows are red until they are changed. No other row changed.
 - Sweeps against the loop, 211120 sums: 58 with another value, 102 on master. 56 of the 58 have n around $10^{16}$; in the other two the angle is past $2^{53}$.

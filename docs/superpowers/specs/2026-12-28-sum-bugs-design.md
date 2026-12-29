@@ -34,7 +34,7 @@ Today one function serves exact ratios and rounded ones. The exact ones keep it:
 
 - The largest term goes out front, so two huge powers are never subtracted. Which term that is comes from the logarithm of the ratio: `e^{1/10^{18}}` rounds to 1 and still grows.
 - What is left is `1 + q + ... + q^{N-1}` with `|q|` at most 1, `(1 - q^{N})/(1 - q)`. `expm1` of the logarithm keeps the digits of both differences when q is near 1. A logarithm of 0 is N terms of 1, or 0 or 1 for a ratio of -1.
-- It is computed in BigReal, from the number a double ratio holds and not from the decimal it prints as (`(1+1e-10)^{n}`). A front that is a double takes it as a double, so the sum shows no digits its terms do not have. The sign of the ratio is read from the same BigReal, so a negative whole ratio past int64 is negative too (`(-10^{20})^{n}*e^{n}`).
+- It is computed in BigReal (section 5). An exact ratio nearer than `1/2^{53}` to 1 or -1 comes here too, as `e^{n ln r}`: its logarithm is `log1p` of the exact distance, which `r - 1` in BigReal would lose (`(1+1/10^{65})^{n}` gave -1 over 5 terms). The sign of the ratio is read from the same BigReal, so a negative whole ratio past int64 is negative too (`(-10^{20})^{n}*e^{n}`).
 
 A power of e keeps its exponent: the ratio of a geometric term is `r*e^{k}`, and `k` is kept in `ClosedTerm::poly`, which a geometric term leaves empty today and a sine already uses for its argument. Products and quotients of two such terms add and subtract it, and each power goes through `exp`, as in the loop.
 
@@ -50,24 +50,37 @@ For a BigReal limit `require_integer` asks `whole_magnitude`. Past the 72 digits
 
 `vanishes` answers without rounding. The terms of a period are powers of one root of unity. For each prime p of its order the p powers that are evenly spaced add up to 0, and there is no other relation between them. Writing one of each such p through the others leaves powers that are independent, so the period is 0 exactly when no term is left.
 
-It is asked only when the period comes out inexact and under `1e-6`. The rounding of a period of up to 4096 terms is far below that, so no zero is missed, and other sums pay nothing. The size alone is no answer: `cos(2*π/9*n^{3}+500000001*π/1000000000)` has a period of about `-2.4e-8`. The powers are counted unsigned: the order fits int64, and a step past it does not.
+It is asked only when the period comes out inexact and under `1e-6`. The rounding of a period of up to 4096 terms is far below that, so no zero is missed, and other sums pay nothing. The size alone is no answer: `cos(2*π/9*n^{3}+500000001*π/1000000000)` has a period of about `-2.4e-8`.
 
 The terms of a period are prepared once and handed to the sine sum, the cosine sum and the test. They are whole numbers, steps of a common fraction of a turn, modulo two turns. Until now each term was a fraction of big integers, reduced at every step, and that was most of the time of a periodic sum.
+
+### 5. A closed form computes in BigReal
+
+A closed form multiplies the rounding of `√2`, `e`, `π` or a fraction by n. `\sum_{n=1}^{10^{12}} sin((√2)*n)` was right to 4 digits. A default result is at most 1 ulp off, so every step of a closed form is in BigReal and only the finished value is rounded.
+
+- `reals()` says how a real that no exact arm holds is computed. While it is `Wide`, `apply` runs an op again on BigReal operands where the result would be a double, and a named constant is its BigReal.
+- The body is walked once, in `Wide`. The result has the type of the loop's last term, which is evaluated for it: a sum of doubles is a double.
+- A brute loop, and a closed form inside one, stays in double (`InLoop`). In BigReal 1000 inner sums took 150 ms instead of 15.
+- A constant of a loop is evaluated once, when the loop first meets it, as it would be outside the loop. So a closed sum beside `tan(n)` has all its digits, wherever it stands in the row.
+- An angle needs "multiprecision mode" past 2.2e33 in a closed form, where BigReal's logarithm has no more digits for a double, and past 2^53 inside a loop.
+- A period's sines are added by Clenshaw's recurrence, from one sine and cosine.
 
 ## Decisions for the human agent
 
 1. The message of #363 is "needs multiprecision mode" where a BigReal has no digits left to say whether the limit is whole. A check of the limit's size was turned down by the human agent: the deadline does that.
 2. The ratios near 1 are fixed here with #315, since they are the same formula. They have no issue yet.
 3. All four on this branch.
+4. At most 1 ulp off by default, so the closed forms are in BigReal. The brute loop keeps its types.
+5. The type handling stays: without it the file is 3 % shorter and a sine inside a loop 5 to 16 times slower. One walk in place of two, since it costs no time.
 
 ## Out of scope
 
 - #338, a multiple of `π` past int64, and #302, the rounding of a sum added term by term.
 - A tail of a period, whose rounding is not multiplied by anything.
-- The 1 to 2 ulp differences of #275, and the rounding of a double ratio itself: `√(2)` is `1.4142135623730951`, and its powers carry that.
+- A closed form inside a brute loop that reads the loop's variable, which stays in double, and a single expression (#371).
 - The sign of a power of a negative base with a huge exponent (#337), which a sum of such powers shows too.
 
-## Measured on a copy
+## Measured on a copy, before section 5
 
 - Tests: 14168 native and 1500 end to end, all green, with no row changed.
 - `vanishes` against sums of the same periods at 60 digits: 1500 random periods, 735 of them exactly 0, no wrong answer.
@@ -90,8 +103,32 @@ Times are for the whole sum, Release, in ms:
 
 `cos(2*π/2047*n^{5})` is exactly 0 and master gives a rounding residue.
 
+## Measured at the end (2026-12-29)
+
+- Tests: 14171 native and 1594 end to end, all green.
+- Against python-flint: none of 112 closed sums and 60 periodic sums is more than 1 ulp off, 70 and 38 on master. The worst of 5175 random sums is 0.97 ulp off.
+- Against the loop, 211120 sums: the same 58 with another value. 19225 sums around zero divisors: no zero missed and none too many.
+- Each new check was taken out by itself, and a row went red or a time grew.
+
+Times are for the whole sum, Release, in ms. A closed form costs more than on master because its sines, powers and logarithms have 50 digits:
+
+| Input | master | now |
+| --- | --- | --- |
+| \sum_{n=1}^{300} sin((√2)*n) | 0.012 | 0.081 |
+| \sum_{n=1}^{300} sin(n) | 0.002 | 0.045 |
+| \sum_{n=1}^{2000} π^{n} | 0.0085 | 0.081 |
+| \sum_{n=1}^{2000} e^{n} | 0.0086 | 0.025 |
+| \sum_{n=1}^{1000} 3*2^{n} | 0.0098 | 0.012 |
+| \sum_{n=1}^{3} ln(1)/(2*n-3)^{20} | 0.106 | 0.914 |
+| \sum_{n=1}^{100000} sin(π*n^{2}/2039+1) | 9.8 | 2.6 |
+| \sum_{n=1}^{4094000000} cos(2*π/2047*n^{5}) | 6.4 | 2.6 |
+| \sum_{a=1}^{1000} \sum_{b=1}^{3} a*e^{b} | 4.5 | 21.9 |
+| \sum_{a=1}^{1000} \sum_{b=1}^{3} a*2^{b} | 5.8 | 7.1 |
+| \sum_{n=1}^{1000} (\sum_{m=1}^{10} sin((√3)*m+n)+max(n,2)) | 11.5 | 12.9 |
+| \sum_{n=1}^{1000} tan(n)*(\sum_{m=1}^{1000} tan(m)) | 325 | 0.94 |
+
 ## Turned down
 
 - Choosing the largest term by the ratio itself. It rounds to 1 for a ratio near 1, and the sum came out infinite.
 - A field of its own for the exponent of e in `ClosedTerm`. It made every term larger, and 1000 inner sums took 0.5 ms more.
-- A factor in BigReal for a ratio that is a double. Its logarithm costs 50 us, for digits the ratio does not have.
+- The closed forms always in BigReal, and the closed forms with no type handling. Both are measured in `docs/superpowers/findings/closed-form-precision.md`.
