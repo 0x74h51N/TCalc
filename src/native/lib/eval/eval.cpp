@@ -1012,8 +1012,15 @@ BigInt require_integer(const Value &v, std::string_view op_name) {
     if (const auto *n = std::get_if<BigInt>(&v))
         return *n;
     if (const auto *b = std::get_if<BigReal>(&v)) {
-        if (const auto n = calc_detail::whole_magnitude(*b))
+        if (const auto n = calc_detail::whole_magnitude(*b)) {
+            // From 10^50 on a fraction can be lost in the noise it reads over (10^{70}/3).
+            constexpr unsigned kSureDigits = 50;
+            static const BigInt kUnsure =
+                boost::multiprecision::pow(BigInt(kDecimalBase), kSureDigits);
+            if (*n >= kUnsure)
+                throw CalculatorError(std::string(errmsg::kNeedsMultiprecision));
             return *b < 0 ? BigInt(-*n) : *n;
+        }
     }
     const std::optional<Rational> r = to_rational(v);
     if (!r || r->denominator() != 1)
@@ -1075,8 +1082,12 @@ Value iterate(
         throw_invalid(errmsg::iterated_missing_upper(op_name));
 
     const auto [var, start_tokens] = peel_lower(tok.left, op_name);
-    const BigInt first = require_integer(eval_row(start_tokens, c, unit), op_name);
-    const BigInt last = require_integer(eval_row(tok.right, c, unit), op_name);
+    const auto limit = [&](std::span<const Token> row) {
+        const SlotScope wide(reals(), Reals::Wide); // in double π*10^{20} is a whole number
+        return require_integer(eval_row(row, c, unit), op_name);
+    };
+    const BigInt first = limit(start_tokens);
+    const BigInt last = limit(tok.right);
 
     const bool is_sum = tok.kind == LatexKind::Sum;
     Value acc{Rational(is_sum ? 0 : 1)};

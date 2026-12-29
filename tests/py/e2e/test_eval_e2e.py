@@ -2124,6 +2124,8 @@ def _eval(expr: str) -> object:
             "-19999999999999999999999999",
             id="sum-limit-a-whole-bigreal-below-zero",
         ),
+        param("\\sum_{n=1}^{(√2)^{2}} 1", "Rational", "2", id="sum-limit-a-small-squared-root"),
+        param("\\sum_{n=1}^{floor(√(10))} n", "Rational", "6", id="sum-limit-the-floor-of-a-root"),
         param(
             "\\sum_{n=1}^{(√(1e401))^{2}/1e400} 1",
             "Rational",
@@ -3821,6 +3823,8 @@ class TestRational:
                 id="closed-trig-limits-past-2-53-in-a-loop",
             ),
             param("\\sum_{n=1}^{10^{100}/3} 1", id="sum-limit-past-bigreal-digits"),
+            param("\\sum_{n=1}^{10^{70}/3} 1", id="sum-limit-under-bigreal-noise"),
+            param("\\sum_{n=1}^{π*10^{61}} 1", id="sum-limit-near-a-whole-under-the-noise"),
             param("\\sum_{n=1}^{10^{4933}} n", id="sum-limit-past-the-integers-bound"),
             param("\\prod_{n=1}^{10^{4933}} 2", id="prod-limit-past-the-integers-bound"),
             param("mod(1e100,3e-308)", id="mod-wide-quotient-past-the-line"),
