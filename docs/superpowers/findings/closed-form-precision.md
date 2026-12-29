@@ -47,6 +47,12 @@ A constant was kept only when it stood before the first part with no closed form
 
 A constant inside a call that reads the variable (`max(n,\sum_{m=1}^{1000} tan(m))`) is still evaluated for each term.
 
+## A field in the constant table slows the tokenizer (2026-12-29)
+
+`ConstSpec` had a BigReal beside the double of `π`, `e`, `φ`, `τ` and `ℏ`. The tokenizer scans the rows of that table, and longer rows cost it 11 to 28 % on a list of numbers: 1.86 to 2.08 ms and more for 188891 characters. The five values are in `eval.cpp` now, and the time is master's again.
+
+A benchmark that changes with the order of the tests is not always noise in the code. `mean` over a list past 2^53 took 57 ms on master and 91 on the branch in a whole run, and 91 on both in a process of its own: the vector it lifts is mapped anew each time until malloc raises its threshold. With `MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` set high both take 57.
+
 ## Boost in place of code by hand (Boost 1.90, 2026-12-29)
 
 - `boost::math::bernoulli_b2n` does not compile for `cpp_rational`, and in BigReal it is rounded. The table of exact values stays.
