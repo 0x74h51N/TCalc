@@ -7,6 +7,7 @@
 #include "eval/pub/eval.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <iterator>
@@ -647,12 +648,29 @@ Value nearest_double(const Value &v) {
     return std::isfinite(d) && (d != 0.0 || *b == 0) ? Value{d} : v;
 }
 
+/// The constants whose double is a rounded one. In their own table: the tokenizer scans the rows of
+/// kConstants, and a longer row costs it 11 % on a long list.
+const BigReal *big_const(consts::ConstId id) {
+    using consts::ConstId;
+    namespace constants = boost::math::constants;
+    static const auto kBig = std::to_array<std::pair<ConstId, BigReal>>({
+        {ConstId::Pi, constants::pi<BigReal>()},
+        {ConstId::EulerNumber, constants::e<BigReal>()},
+        {ConstId::GoldenRatio, constants::phi<BigReal>()},
+        {ConstId::Tau, constants::two_pi<BigReal>()},
+        {ConstId::PlanckHbar, BigReal("6.62607015e-34") / constants::two_pi<BigReal>()},
+    });
+    const auto at = std::ranges::find(kBig, id, &std::pair<ConstId, BigReal>::first);
+    return at == kBig.end() ? nullptr : &at->second;
+}
+
 /// A constant's value, which is a double for all but the imaginary unit.
 Value const_value(consts::ConstId id) {
-    const consts::ConstSpec &spec = *consts::const_spec(id);
-    if (reals() == Reals::Wide && spec.big != nullptr)
-        return Value{spec.big()};
-    return std::visit([](const auto &x) -> Value { return Value{x}; }, spec.value);
+    if (reals() == Reals::Wide)
+        if (const BigReal *big = big_const(id))
+            return Value{*big};
+    return std::visit(
+        [](const auto &x) -> Value { return Value{x}; }, consts::const_spec(id)->value);
 }
 
 namespace {

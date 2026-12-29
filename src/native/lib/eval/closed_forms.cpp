@@ -1405,7 +1405,7 @@ std::optional<Value> try_closed_form(
     };
     for (const BigInt &n : suspects)
         loop_term(n); // a zero there is the loop's own error
-    const auto value = closed_value(kind, &*term, first, last, calc, unit);
+    auto value = closed_value(kind, &*term, first, last, calc, unit);
     if (around != Reals::Unset || !value || !std::holds_alternative<BigReal>(*value))
         return value; // exact, or for the sum outside to round
     try {
